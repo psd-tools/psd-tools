@@ -409,7 +409,7 @@ class Origination:
     @property
     def invalidated(self) -> bool:
         """
-        Whether the live shape origination is invalidated.
+        Whether the live shape is invalidated.
 
         :return: `bool`
         """
@@ -527,7 +527,7 @@ class Line(Origination):
     @property
     def arrow_conc(self) -> int:
         """
-        Arrow concavity.
+        Line arrow concavity.
 
         :return: `int`
         """

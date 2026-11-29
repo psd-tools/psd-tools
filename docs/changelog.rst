@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [docs] Fix stale prose cross-references and docutils syntax warnings in
+  documentation and docstrings (#1082, #1142)
+
 - [fix] A drop shadow is now cast from a shape's vector stroke as well as its fill when
   the shape is redrawn (``force=True``, or no stored pixels). Before, it followed the
   fill alone, and a stroke-only shape cast nothing (#1070)
@@ -740,7 +743,7 @@ Changelog
   angle, and :py:func:`psd_tools.color_convert.hsb_to_rgb` is now total
   (#757, #764)
 - [fix] Read a 32-bit document with transparency through
-  :py:meth:`~psd_tools.PSDImage.numpy` and
+  :py:meth:`~psd_tools.api.psd_image.PSDImage.numpy` and
   :py:func:`psd_tools.composite.composite`, which raised ``ValueError:
   assignment destination is read-only``. Costs one extra array on 32-bit
   documents, matching the other depths; ``topil()`` was unaffected (#738)

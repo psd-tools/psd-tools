@@ -303,11 +303,11 @@ class Property(BaseElement):
 
 def _unit(value: Unit | Enum | bytes) -> Unit | Enum:
     """
-    Resolve a 4-byte code to :py:class:`~psd_tools.terminology.Unit` or :py:class:`~psd_tools.terminology.Enum`.
+    Resolve a 4-byte code to Unit or Enum.
 
     Photoshop writes a ruler unit such as ``Enum.RulerCm`` in a slot that is
-    otherwise a :py:class:`~psd_tools.terminology.Unit`, so a code outside ``Unit`` is looked up in
-    ``Enum`` before it is rejected.
+    otherwise a :py:class:`~psd_tools.terminology.Unit`, so a code outside ``Unit``
+    is looked up in :py:class:`~psd_tools.terminology.Enum` before it is rejected.
 
     :raises ValueError: if the code is a member of neither.
     """
