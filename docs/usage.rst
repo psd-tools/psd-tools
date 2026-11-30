@@ -35,7 +35,7 @@ Open an image::
     from psd_tools import PSDImage
     psdimage = PSDImage.open('my_image.psd')
 
-Most of the data structure in the ``psd-tools`` suppports pretty
+Most of the data structure in the ``psd-tools`` supports pretty
 printing in IPython environment.
 
 .. code-block:: none
