@@ -4,6 +4,11 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
+  including masked, translucent clips using supported color blend modes and
+  adjustments. Effects without painters no longer prevent this ordering; they
+  remain undrawn. (follow-up to #1055).
+
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)
 

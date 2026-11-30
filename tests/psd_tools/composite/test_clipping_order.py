@@ -4,7 +4,6 @@ The repository's MIT LICENSE applies to these self-authored fixtures.
 """
 
 import copy
-import weakref
 from typing import Literal
 
 import numpy as np
@@ -16,7 +15,7 @@ pytest.importorskip("scipy")
 
 from psd_tools.api.layers import Group, PixelLayer
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.composite.composite import _clips_after_color_overlay
+from psd_tools.composite.composite import _OVERLAY_DRAWS, _clips_after_color_overlay
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.descriptor import Bool, Descriptor, Double, Enumerated, List
 from psd_tools.terminology import Enum, Key
@@ -59,6 +58,96 @@ def test_photoshop_clipping_order(filename: str, force: bool) -> None:
     expected = psd.topil(apply_icc=False)
     assert expected is not None
     np.testing.assert_array_equal(render(psd, force), expected.convert("RGBA"))
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "smart-overlay-10.psd",
+        "smart-complex-no-adjustment.psd",
+        "smart-complex-invert.psd",
+        "smart-partial-both.psd",
+    ],
+)
+def test_photoshop_smart_object_clipping(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    reference = (
+        Image.open(full_name("clipping-order/smart-partial-both.png"))
+        if filename == "smart-partial-both.psd"
+        else psd.topil(apply_icc=False)
+    )
+    assert reference is not None
+    expected = np.asarray(reference.convert("RGBA"), dtype=float)
+    actual = render(psd, force).astype(float)
+    np.testing.assert_array_equal(actual[:, :, 3], expected[:, :, 3])
+    alpha = expected[:, :, 3:4] / 255
+    np.testing.assert_allclose(
+        actual[:, :, :3] * alpha, expected[:, :, :3] * alpha, atol=1
+    )
+
+
+def test_photoshop_clipping_with_glows_and_shadow(force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/smart-complex-four-10.psd"))
+    expected = np.asarray(
+        Image.open(full_name("clipping-order/smart-complex-four-10.png")).convert(
+            "RGBA"
+        ),
+        dtype=float,
+    )
+    actual = render(psd, force).astype(float)
+    # The interior isolates ordering from the undrawn glows/shadow at the edge;
+    # Vibrance is also undrawn, so this is not a whole-image fidelity assertion.
+    np.testing.assert_allclose(actual[16:48, 16:48], expected[16:48, 16:48], atol=5)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("effect_id", [b"IrSh", b"IrGl", b"OrGl", b"ebbl", b"ChFX"])
+def test_undrawn_effects_do_not_change_clipping_order(
+    psd: PSDImage, force: bool, index: int, effect_id: bytes
+) -> None:
+    expected = render(psd, force)
+    data = copy.deepcopy(
+        psd[0].tagged_blocks.get_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO)
+    )
+    if index == 1:
+        del data[b"SoFi"]
+    effect = Descriptor(classID=effect_id)
+    effect[b"present"] = effect[Key.Enabled] = Bool(True)
+    data[b"extra"] = effect
+    psd[index].tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, data)
+    assert any(item.descriptor.classID == effect_id for item in psd[index].effects)
+    np.testing.assert_array_equal(render(psd, force), expected)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("effect_id", [b"GrFl", b"patternFill", b"FrFX", b"DrSh"])
+def test_other_rendered_effects_keep_existing_order(
+    psd: PSDImage, force: bool, index: int, effect_id: bytes
+) -> None:
+    del force
+    data = copy.deepcopy(
+        psd[0].tagged_blocks.get_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO)
+    )
+    if index == 1:
+        del data[b"SoFi"]
+    effect = Descriptor(classID=effect_id)
+    effect[b"present"] = effect[Key.Enabled] = Bool(True)
+    data[b"extra"] = effect
+    psd[index].tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, data)
+    assert not _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+
+
+def test_registered_overlay_changes_clipping_eligibility(
+    psd: PSDImage, force: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del force
+    data = psd[0].tagged_blocks.get_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO)
+    effect = Descriptor(classID=b"ChFX")
+    effect[b"present"] = effect[Key.Enabled] = Bool(True)
+    data[b"extra"] = effect
+    assert _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    monkeypatch.setitem(_OVERLAY_DRAWS, "satin", _OVERLAY_DRAWS["coloroverlay"])
+    assert not _clips_after_color_overlay(psd[0], psd[0].clip_layers)
 
 
 @pytest.mark.parametrize(
@@ -114,14 +203,80 @@ def test_disabled_overlay_skips_shape_scan(
 def test_blending_options(
     psd: PSDImage, force: bool, index: int, property: str, value: int | BlendMode
 ) -> None:
+    expected = render(psd, force).astype(float)
     setattr(psd[index], property, value)
+    if index == 1 and property == "opacity":
+        expected[8:56, 8:56, :3] = (
+            expected[8:56, 8:56, :3] * 128 + np.array([192, 48, 48]) * 127
+        ) / 255
+        np.testing.assert_allclose(render(psd, force), expected, atol=1)
+    elif index == 1 and property == "blend_mode":
+        expected[8:56, 8:56, :3] *= np.array([192, 48, 48]) / 255
+        np.testing.assert_allclose(render(psd, force), expected, atol=1)
+    else:
+        assert_existing_order(psd, force)
+
+
+@pytest.mark.parametrize(
+    "blend_mode", [BlendMode.SCREEN, BlendMode.HUE, BlendMode.COLOR_DODGE]
+)
+@pytest.mark.parametrize("base_alpha", [128, 255])
+def test_clip_blend_uses_styled_base_color(
+    psd: PSDImage, force: bool, blend_mode: BlendMode, base_alpha: int
+) -> None:
+    base = psd[0]
+    replacement = PixelLayer.frompil(
+        Image.new("RGBA", base.size, (32, 64, 128, base_alpha)), psd, left=8, top=8
+    )
+    replacement.tagged_blocks.update(copy.deepcopy(base.tagged_blocks))
+    psd.remove(replacement)
+    psd[0] = replacement
+    pixels = psd[1].topil()
+    assert pixels is not None
+    pixels.putalpha(128)
+    clip = PixelLayer.frompil(pixels, psd, left=8, top=8)
+    psd.remove(clip)
+    psd[1] = clip
+    clip.clipping = True
+    clip.blend_mode = blend_mode
+    clip.opacity = 161
+    clip.create_mask(Image.new("L", clip.size, 128))
+    clip.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 0)
+    record = psd._record.tobytes()
+    actual = render(psd, force)
+    assert psd._record.tobytes() == record
+
+    # An opaque Normal overlay replaces paint, not the base's coverage.
+    flat = PixelLayer.frompil(
+        Image.new("RGBA", replacement.size, (192, 48, 48, base_alpha)),
+        psd,
+        left=8,
+        top=8,
+    )
+    psd.remove(flat)
+    psd[0] = flat
+    np.testing.assert_array_equal(actual, render(psd, force))
+
+
+@pytest.mark.parametrize("blend_mode", [BlendMode.DISSOLVE, BlendMode.PASS_THROUGH])
+def test_non_color_clip_blends_keep_existing_order(
+    psd: PSDImage, force: bool, blend_mode: BlendMode
+) -> None:
+    psd[1].blend_mode = blend_mode
     assert_existing_order(psd, force)
 
 
 @pytest.mark.parametrize("index", [0, 1])
 def test_masks(psd: PSDImage, force: bool, index: int) -> None:
+    expected = render(psd, force).astype(float)
     psd[index].create_mask(Image.new("L", psd[index].size, 128))
-    assert_existing_order(psd, force)
+    if index == 1:
+        expected[8:56, 8:56, :3] = (
+            expected[8:56, 8:56, :3] * 128 + np.array([192, 48, 48]) * 127
+        ) / 255
+        np.testing.assert_allclose(render(psd, force), expected, atol=1)
+    else:
+        assert_existing_order(psd, force)
 
 
 @pytest.mark.parametrize("index", [0, 1])
@@ -236,6 +391,7 @@ def test_pixel_formats(
 
 @pytest.mark.parametrize("index", [0, 1])
 def test_partial_alpha(psd: PSDImage, force: bool, index: int) -> None:
+    expected = render(psd, force).astype(float)
     original = psd[index]
     image = original.topil()
     assert image is not None
@@ -245,7 +401,13 @@ def test_partial_alpha(psd: PSDImage, force: bool, index: int) -> None:
     psd.remove(layer)
     psd[index] = layer
     layer.clipping = index == 1
-    assert_existing_order(psd, force)
+    if index == 0:
+        expected[8:56, 8:56, 3] = 128
+    else:
+        expected[8:56, 8:56, :3] = (
+            expected[8:56, 8:56, :3] * 128 + np.array([192, 48, 48]) * 127
+        ) / 255
+    np.testing.assert_allclose(render(psd, force), expected, atol=1)
 
 
 def test_filter_and_hidden_clip(psd: PSDImage, force: bool) -> None:
@@ -290,24 +452,17 @@ def test_ignored_incompatible_clip(psd: PSDImage, force: bool, ignored_by: str) 
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_shape_scan_releases_each_array(
+def test_clipping_guard_does_not_decode_shape(
     psd: PSDImage, force: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del force
-    shapes: list[weakref.ReferenceType[np.ndarray]] = []
-    retained: list[bool] = []
     original = PixelLayer.numpy
 
     def tracked_numpy(
         layer: PixelLayer, channel: str | None = None, real_mask: bool = True
     ) -> np.ndarray | None:
-        if channel == "shape" and shapes:
-            retained.append(shapes[-1]() is not None)
-        result = original(layer, channel, real_mask)
-        if channel == "shape" and result is not None:
-            shapes.append(weakref.ref(result))
-        return result
+        assert channel != "shape"
+        return original(layer, channel, real_mask)
 
     monkeypatch.setattr(PixelLayer, "numpy", tracked_numpy)
     assert _clips_after_color_overlay(psd[0], psd[0].clip_layers)
-    assert retained == [False]
