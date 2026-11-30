@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [docs] Fix stale prose cross-references and docutils syntax warnings in
+  documentation and docstrings (#1082, #1142)
+
 - [fix] A drop shadow is now cast from a shape's vector stroke as well as its fill when
   the shape is redrawn (``force=True``, or no stored pixels). Before, it followed the
   fill alone, and a stroke-only shape cast nothing (#1070)

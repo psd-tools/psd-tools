@@ -55,3 +55,11 @@ Effects Rendering
 
 Layer effects rendering including strokes, shadows, and glows. Requires
 scipy for the distance transform that places a stroke of any position.
+
+Paint and Fill Rendering
+------------------------
+
+.. automodule:: psd_tools.composite.paint
+    :members:
+
+Paint and fill rendering including solid color, gradients, and patterns.
