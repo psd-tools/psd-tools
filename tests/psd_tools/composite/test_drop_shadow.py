@@ -175,7 +175,12 @@ def test_the_shadow_canvas_holds_the_whole_shadow() -> None:
     bbox = (0, 0, 40, 40)
     shape = np.ones((40, 40, 1), dtype=np.float32)
     for spread in (0.0, 30.0):
-        values = {"distance": 7.0, "angle": 120.0, "size": 12.0, "spread": spread}
+        values: dict[str, Any] = {
+            "distance": 7.0,
+            "angle": 120.0,
+            "size": 12.0,
+            "spread": spread,
+        }
         canvas = effects.drop_shadow_bbox(bbox, 7.0, 120.0, 12.0)
         roomy = (canvas[0] - 20, canvas[1] - 20, canvas[2] + 20, canvas[3] + 20)
         tight = effects.draw_drop_shadow(canvas, paste(canvas, bbox, shape), **values)
@@ -420,6 +425,47 @@ def test_a_drop_shadow_reaches_a_viewport_its_layer_misses() -> None:
     wide = _alone(layer, (left, top, right, bottom + 24))
     assert float(alpha.max()) > 0.01, "the strip lost the shadow"
     assert np.allclose(alpha, wide[bottom + 4 - top :], atol=1e-6)
+
+
+def test_a_distant_layer_casts_its_shadow_into_the_viewport() -> None:
+    """The gap between a layer and where its shadow lands takes no canvas."""
+    psd, layer = _masks_card()
+    psd.max_alloc_bytes = 64 << 20
+    left, top, right, bottom = layer.bbox
+
+    def landed(shift: int) -> np.ndarray:
+        _forge_shadow(
+            layer, angle=135.0, Blur=10.0, Distance=shift * 2**0.5, Opacity=100.0
+        )
+        return _alone(layer, (left + shift, top + shift, right + shift, bottom + shift))
+
+    far = landed(30000)
+    assert float(far.max()) > 0.5, "the shadow was dropped"
+    assert np.allclose(far, landed(1000), atol=1e-4)
+
+
+@pytest.mark.parametrize("knockout", [False, True])
+@pytest.mark.parametrize("angle", [180.0, 150.0, 30.0])
+def test_a_shadow_cast_from_afar_matches_a_viewport_holding_both(
+    angle: float, knockout: bool
+) -> None:
+    """A viewport that holds only where the shadow lands draws the same pixels.
+
+    The offset is longer than the narrow viewport and its blur margin, and
+    shorter than the card, so the card also covers part of where the shadow
+    lands and has to knock it out there.
+    """
+    _, layer = _masks_card()
+    left, top, right, bottom = layer.bbox
+    shadow = _forge_shadow(layer, angle=angle, Blur=10.0, Distance=150.0, Opacity=100.0)
+    shadow[b"layerConceals"] = Bool(knockout)
+    middle = (top + bottom) // 2
+    edge = right if angle != 30.0 else left
+    narrow = (edge - 20, middle, edge + 20, middle + 40)
+    wide = (left - 300, top - 300, right + 300, bottom + 300)
+    expected = paste(narrow, wide, _alone(layer, wide))
+    assert expected.any()
+    assert np.allclose(_alone(layer, narrow), expected, atol=1e-5)
 
 
 def test_a_group_canvas_makes_room_for_a_child_shadow() -> None:

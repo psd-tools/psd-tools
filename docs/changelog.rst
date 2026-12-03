@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A drop shadow cast into view from a layer far outside it is now drawn.
+  Before, the canvas also covered the gap between the two, and could exceed
+  ``max_alloc_bytes``, which dropped the shadow (#1074)
+
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)
 
