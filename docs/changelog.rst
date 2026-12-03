@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Multi-effect lists take precedence over stale single effects for shadows,
+  color and gradient overlays, and strokes, including empty or disabled lists. (#1148)
+
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)
 

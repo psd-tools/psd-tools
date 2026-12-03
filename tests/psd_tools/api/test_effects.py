@@ -1,5 +1,7 @@
 import logging
 from collections.abc import Iterator
+from copy import deepcopy
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -217,6 +219,120 @@ def test_stroke(fixture: PSDImage) -> None:
     # asked about a gradient it does not have, and answers None rather than a
     # gradient type.
     assert effect.type is None
+
+
+@pytest.mark.parametrize(
+    "single_key, multi_key, name",
+    [
+        (b"DrSh", b"dropShadowMulti", "DropShadow"),
+        (b"IrSh", b"innerShadowMulti", "InnerShadow"),
+        (b"SoFi", b"solidFillMulti", "ColorOverlay"),
+        (b"GrFl", b"gradientFillMulti", "GradientOverlay"),
+        (b"FrFX", b"frameFXMulti", "Stroke"),
+    ],
+)
+def test_multi_effects_replace_single_effects(
+    single_key: bytes, multi_key: bytes, name: str
+) -> None:
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    layer = psd[0]
+    data = _effects_block(layer)
+    assert data is not None
+    data.clear()
+    data[b"masterFXSwitch"] = Bool(True)
+    single = Descriptor(classID=single_key)
+    single[Key.Enabled] = Bool(True)
+    single[b"present"] = Bool(True)
+    single[Key.Opacity] = UnitFloat(100, Unit.Percent)
+    data[single_key] = single
+    view = layer.effects
+    assert [effect.descriptor for effect in view] == [single]
+
+    first, second, absent = (deepcopy(single) for _ in range(3))
+    first[Key.Opacity] = UnitFloat(20, Unit.Percent)
+    second[Key.Opacity] = UnitFloat(40, Unit.Percent)
+    second[Key.Enabled] = Bool(False)
+    absent[b"present"] = Bool(False)
+    multiple = List()
+    multiple.extend([first, second, absent])
+    data[multi_key] = multiple
+    raw = data.tobytes()
+
+    assert [effect.name for effect in view] == [name, name]
+    assert [effect.descriptor for effect in view] == [first, second]
+    assert [effect.opacity for effect in view.find(name)] == [20]
+    unfiltered = list(view.find(name, enabled=False))
+    assert [effect.opacity for effect in unfiltered] == [20, 40]
+    assert layer.has_effects(name=name)
+    assert data.tobytes() == raw
+
+    output = BytesIO()
+    psd._record.write(output)
+    output.seek(0)
+    restored = PSDImage.open(output)[0]
+    block = _effects_block(restored)
+    assert block is not None
+    assert block.tobytes() == raw
+    assert single_key in block and multi_key in block
+    assert [effect.opacity for effect in restored.effects] == [20, 40]
+
+    # Descriptor order does not change which representation wins.
+    del data[single_key]
+    assert [effect.descriptor for effect in view] == [first, second]
+    data[single_key] = single
+    assert [effect.descriptor for effect in view] == [first, second]
+
+    multiple[:] = [second]
+    assert len(view) == 1
+    assert not layer.has_effects(name=name)
+    assert layer.has_effects(name=name, enabled=False)
+    multiple[:] = [absent]
+    assert len(view) == 0
+    assert not layer.has_effects(enabled=False)
+    multiple[:] = []
+    assert len(view) == 0
+    assert not layer.has_effects(enabled=False)
+    del data[multi_key]
+    assert [effect.descriptor for effect in view] == [single]
+
+
+def test_multi_precedence_preserves_unrelated_and_malformed_effects() -> None:
+    layer = PSDImage.open(full_name("effects/outside-stroke.psd"))[0]
+    data = _effects_block(layer)
+    assert data is not None
+    data.clear()
+    stroke, shadow, glow, unknown = (
+        Descriptor(classID=class_id)
+        for class_id in (b"FrFX", b"DrSh", b"OrGl", b"XXXX")
+    )
+    for entry in (stroke, shadow, glow, unknown):
+        entry[b"present"] = Bool(True)
+    data[b"FrFX"] = stroke
+    data[b"DrSh"] = shadow
+    data[b"OrGl"] = glow
+    multiple = List()
+    multiple.extend([unknown, String("unreadable"), stroke])
+    data[b"frameFXMulti"] = multiple
+    data[b"dropShadowMulti"] = String("not a list")
+    raw = data.tobytes()
+
+    assert [effect.name for effect in layer.effects] == [
+        "DropShadow",
+        "OuterGlow",
+        "Stroke",
+    ]
+    assert data.tobytes() == raw
+    multiple.pop()
+    assert [effect.descriptor for effect in layer.effects] == [shadow, glow]
+    del data[b"frameFXMulti"]
+    multiple[:] = [stroke]
+    data[b"unknownMulti"] = multiple
+    assert [effect.name for effect in layer.effects] == [
+        "Stroke",
+        "DropShadow",
+        "OuterGlow",
+        "Stroke",
+    ]
 
 
 def test_satin(fixture: PSDImage) -> None:

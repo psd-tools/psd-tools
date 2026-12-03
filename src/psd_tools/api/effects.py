@@ -53,6 +53,14 @@ _EFFECTS_TAGS = (
     Tag.OBJECT_BASED_EFFECTS_LAYER_INFO_V1,
 )
 
+_MULTI_EFFECT_KEYS = {
+    b"DrSh": b"dropShadowMulti",
+    b"IrSh": b"innerShadowMulti",
+    b"SoFi": b"solidFillMulti",
+    b"GrFl": b"gradientFillMulti",
+    b"FrFX": b"frameFXMulti",
+}
+
 
 def _master_switch(data: Descriptor | None) -> bool:
     """Whether the master fx switch is on. False when there is no block."""
@@ -71,6 +79,9 @@ class Effects:
     kept: one that is not present, and one whose effect class has no handler
     here, are both skipped. A layer whose effects block did not parse at all
     has no effects.
+
+    For repeatable effects, a multi-effect list replaces its corresponding
+    single effect, even when the list is empty or has no enabled entries.
 
     The block itself is not this proxy's subject. Photoshop creates it with
     the first effect attached and leaves it behind once the last is removed,
@@ -111,7 +122,14 @@ class Effects:
         items: list[_Effect] = []
         if data is None:
             return items
+        superseded = {
+            single
+            for single, multi in _MULTI_EFFECT_KEYS.items()
+            if isinstance(data.get(multi), List)
+        }
         for key in data:
+            if key in superseded:
+                continue
             value = data[key]
             if not isinstance(value, List):
                 value = [value]
