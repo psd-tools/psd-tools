@@ -5,7 +5,9 @@ Changelog
 -------------------
 
 - [fix] Multi-effect lists take precedence over stale single effects for shadows,
-  color and gradient overlays, and strokes, including empty or disabled lists. (#1148)
+  color and gradient overlays, and strokes, including empty or disabled lists.
+  Files edited across Photoshop versions or by other tools may now list fewer
+  effects and render without the stale one. (#1148)
 
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)

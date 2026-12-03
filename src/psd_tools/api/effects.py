@@ -80,8 +80,10 @@ class Effects:
     here, are both skipped. A layer whose effects block did not parse at all
     has no effects.
 
-    For repeatable effects, a multi-effect list replaces its corresponding
-    single effect, even when the list is empty or has no enabled entries.
+    For drop shadow, inner shadow, color overlay, gradient overlay and stroke,
+    a multi-effect list replaces the single effect, even when the list is empty
+    or has no enabled entries. A multi value that is not a list leaves the
+    single effect in place.
 
     The block itself is not this proxy's subject. Photoshop creates it with
     the first effect attached and leaves it behind once the last is removed,
