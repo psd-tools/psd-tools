@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A drop shadow cast into view from a layer far outside it is now drawn, not
+  dropped for exceeding ``max_alloc_bytes`` (#1074)
+
 - [fix] Multi-effect lists take precedence over stale single effects for shadows,
   color and gradient overlays, and strokes, including empty or disabled lists.
   Files edited across Photoshop versions or by other tools may now list fewer

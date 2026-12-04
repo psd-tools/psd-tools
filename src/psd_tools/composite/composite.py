@@ -34,6 +34,7 @@ from psd_tools.composite.effects import (
     draw_drop_shadow,
     draw_stroke_effect_split,
     drop_shadow_bbox,
+    drop_shadow_move,
     stroke_bbox,
 )
 from psd_tools.composite.widen import make_widen
@@ -3038,7 +3039,9 @@ class Compositor:
         is drawn on its own box, grown from :py:func:`_cast_bbox` so a group's
         has room for its children's effects, and cast from
         :py:meth:`_cast_shape` read on that box, so a layer that runs past the
-        viewport still casts from the part of it out of view (#804).
+        viewport still casts from the part of it out of view (#804). A shadow
+        cast from afar is drawn on a box around that part and placed where it
+        lands, and its knockout reads the silhouette there.
 
         The layer opacity fades the shadow with the layer, as it fades an
         outer stroke. Fill opacity does not: it fades the layer's own paint
@@ -3088,7 +3091,15 @@ class Compositor:
                 continue
             if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
                 continue
+            moved = drop_shadow_move(distance, angle, size, self._viewport)
             silhouette = self._cast_shape(layer, bbox)
+            # Where the shadow lands, which is not where a distant layer is.
+            landing = (
+                bbox[0] + moved[0],
+                bbox[1] + moved[1],
+                bbox[2] + moved[0],
+                bbox[3] + moved[1],
+            )
             try:
                 coverage = draw_drop_shadow(
                     bbox,
@@ -3097,6 +3108,7 @@ class Compositor:
                     angle=angle,
                     size=size,
                     spread=spread,
+                    moved=moved,
                 )
                 color, _ = paint.draw_solid_color_fill(
                     self._viewport, layer._psd.color_mode, shadow.descriptor
@@ -3105,12 +3117,15 @@ class Compositor:
                 logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
                 continue
             if knocks_out:
+                under = silhouette
+                if landing != bbox:
+                    under = self._cast_shape(layer, landing)
                 coverage = coverage * _knockout_survival(
-                    silhouette,
+                    under,
                     fill_opacity * opacity,
-                    self._stroke_effect_cut(layer, bbox, silhouette),
+                    self._stroke_effect_cut(layer, landing, under),
                 )
-            coverage = paste(self._viewport, bbox, coverage)
+            coverage = paste(self._viewport, landing, coverage)
             if coverage.any():
                 self._apply_source(
                     color, coverage, coverage * effect_opacity * opacity, blend_mode
