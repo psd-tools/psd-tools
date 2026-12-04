@@ -9,6 +9,11 @@ Changelog
   Files edited across Photoshop versions or by other tools may now list fewer
   effects and render without the stale one. (#1148)
 
+- [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
+  including masked, translucent clips using supported color blend modes and
+  adjustments. Effects without painters no longer prevent this ordering; they
+  remain undrawn. (#1146)
+
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)
 

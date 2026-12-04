@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from psd_tools.api import numpy_io, pil_io
-from psd_tools.api.effects import ColorOverlay, DropShadow
+from psd_tools.api.effects import ColorOverlay, DropShadow, Stroke
 from psd_tools.api.layers import (
     AdjustmentLayer,
     Artboard,
@@ -29,7 +29,7 @@ from psd_tools.api.utils import (
 )
 from psd_tools.composite import feather, paint, utils, vector
 from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
-from psd_tools.composite.blend import get_blend_func, normal
+from psd_tools.composite.blend import BLEND_FUNC, get_blend_func, normal
 from psd_tools.composite.effects import (
     draw_drop_shadow,
     draw_stroke_effect_split,
@@ -142,45 +142,52 @@ def _readable(layer: Layer, name: str) -> list[_StyledEffect]:
 
 
 def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
-    """Whether clipping can follow a lone opaque Normal Color Overlay."""
+    """Whether clipping can follow the base's opaque Normal Color Overlay."""
     if not clip_layers:
         return False
     try:
-        effects = layer.effects
-        enabled = [effect for effect in effects if effect.enabled]
+        if (
+            layer.blend_mode != BlendMode.NORMAL
+            or layer.opacity != 255
+            or layer.has_mask()
+        ):
+            return False
+        enabled = _rendered_effects(layer)
         if not (
-            effects.enabled
-            and len(enabled) == 1
+            len(enabled) == 1
             and isinstance(enabled[0], ColorOverlay)
             and enabled[0].blend_mode == BlendMode.NORMAL
             and enabled[0].opacity == 100.0
         ):
             return False
-        if any(clip.has_effects() for clip in clip_layers):
-            return False
         for item in (layer, *clip_layers):
             ranges = item._record.blending_ranges
             default_range = [(0, 65535), (0, 65535)]
             if (
-                item.kind != "pixel"
-                or item.blend_mode != BlendMode.NORMAL
-                or item.opacity != 255
+                (
+                    item.kind not in ("pixel", "smartobject")
+                    and not isinstance(item, AdjustmentLayer)
+                )
                 or item.fill_opacity != 255
-                or item.has_mask()
                 or item.has_vector_mask()
+                # Registered color blends leave the base coverage alone;
+                # Dissolve needs coverage sampling, not just a color function.
+                or item.blend_mode not in BLEND_FUNC
+                or item.blend_mode == BlendMode.DISSOLVE
                 or Tag.CHANNEL_BLENDING_RESTRICTIONS_SETTING in item.tagged_blocks
                 or item.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0) != 0
                 or ranges.composite_ranges not in (None, [], default_range)
                 or any(r != default_range for r in ranges.channel_ranges or [])
             ):
                 return False
-        for item in (layer, *clip_layers):
-            alpha = item.numpy("shape")
-            if alpha is not None:
-                opaque = np.min(alpha, initial=1.0) == 1.0
-                del alpha
-                if not opaque:
-                    return False
+            if item is not layer:
+                for effect in _rendered_effects(item):
+                    if not (
+                        isinstance(effect, ColorOverlay)
+                        and effect.blend_mode == BlendMode.NORMAL
+                        and effect.opacity == 100.0
+                    ):
+                        return False
         return True
     except _UNREADABLE:
         return False
@@ -246,6 +253,24 @@ _OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
     "patternoverlay": _draw_pattern_overlay,
     "gradientoverlay": _draw_gradient_overlay,
 }
+
+
+def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
+    """Enabled effects handled by the overlay, stroke, and shadow painters."""
+    effects = layer.effects
+    if not effects.enabled:
+        return []
+    return list(
+        _styled(
+            effect
+            for effect in effects
+            if effect.enabled
+            and (
+                type(effect).__name__.lower() in _OVERLAY_DRAWS
+                or isinstance(effect, (Stroke, DropShadow))
+            )
+        )
+    )
 
 
 def _path_bbox(layer: Layer) -> tuple[int, int, int, int]:
@@ -1591,7 +1616,7 @@ class Compositor:
             source = replace(
                 source,
                 color=self._apply_clip_layers(
-                    clip_layers, source.color, np.ones_like(source.alpha)
+                    clip_layers, source.color, np.ones_like(source.alpha), base=layer
                 ),
             )
         if outer and _composites_as_passthrough(source, layer.blend_mode):
