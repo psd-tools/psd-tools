@@ -248,21 +248,23 @@ def test_multi_effects_replace_single_effects(
     view = layer.effects
     assert [effect.descriptor for effect in view] == [single]
 
-    first, second, absent = (deepcopy(single) for _ in range(3))
+    first, second, absent, unflagged = (deepcopy(single) for _ in range(4))
     first[Key.Opacity] = UnitFloat(20, Unit.Percent)
     second[Key.Opacity] = UnitFloat(40, Unit.Percent)
     second[Key.Enabled] = Bool(False)
-    absent[b"present"] = Bool(False)
+    absent[b"present"] = absent[Key.Enabled] = Bool(False)
+    unflagged[Key.Opacity] = UnitFloat(60, Unit.Percent)
+    unflagged[b"present"] = Bool(False)
     multiple = List()
-    multiple.extend([first, second, absent])
+    multiple.extend([first, second, absent, unflagged])
     data[multi_key] = multiple
     raw = data.tobytes()
 
-    assert [effect.name for effect in view] == [name, name]
-    assert [effect.descriptor for effect in view] == [first, second]
-    assert [effect.opacity for effect in view.find(name)] == [20]
+    assert [effect.name for effect in view] == [name, name, name]
+    assert [effect.descriptor for effect in view] == [first, second, unflagged]
+    assert [effect.opacity for effect in view.find(name)] == [20, 60]
     unfiltered = list(view.find(name, enabled=False))
-    assert [effect.opacity for effect in unfiltered] == [20, 40]
+    assert [effect.opacity for effect in unfiltered] == [20, 40, 60]
     assert layer.has_effects(name=name)
     assert data.tobytes() == raw
 
@@ -274,13 +276,13 @@ def test_multi_effects_replace_single_effects(
     assert block is not None
     assert block.tobytes() == raw
     assert single_key in block and multi_key in block
-    assert [effect.opacity for effect in restored.effects] == [20, 40]
+    assert [effect.opacity for effect in restored.effects] == [20, 40, 60]
 
     # Descriptor order does not change which representation wins.
     del data[single_key]
-    assert [effect.descriptor for effect in view] == [first, second]
+    assert [effect.descriptor for effect in view] == [first, second, unflagged]
     data[single_key] = single
-    assert [effect.descriptor for effect in view] == [first, second]
+    assert [effect.descriptor for effect in view] == [first, second, unflagged]
 
     multiple[:] = [second]
     assert len(view) == 1
@@ -463,37 +465,53 @@ def _effects_block(layer: Layer) -> Descriptor | None:
 def test_a_block_listing_nothing_is_not_effects() -> None:
     """``has_effects(enabled=False)`` follows the fx list, not the block (#830).
 
-    ``Фигура 1`` is one of the layers in ``tests/psd_files`` that carry an
-    effects block listing nothing -- Photoshop writes the block when the first
-    effect is attached and leaves it once the last is removed.
-
-    It discriminates because both its entries are ``enab=True`` with no
-    ``present`` flag: an implementation that read the enabled flag, or the
-    block, would answer True here. Only ``present`` -- what the Photoshop UI
-    lists, and what ``Effects`` already filters on -- answers False.
+    ``KnockoutGroup`` carries an effects block whose entries are all neither
+    present nor enabled -- Photoshop writes the block when the first effect is
+    attached and leaves it once the last is removed.
     """
-    psd = PSDImage.open(full_name("layer_comps.psd"))
-    layer = psd[1]
+    psd = PSDImage.open(full_name("transparency/knockout-deep-normal.psd"))
+    layer = psd[2]
+    assert layer.name == "KnockoutGroup"
 
     block = _effects_block(layer)
     assert block is not None
     assert bool(block.get(b"masterFXSwitch")) is True
-    entries = [block[key] for key in block if isinstance(block[key], Descriptor)]
-    assert [entry.classID for entry in entries] == [b"DrSh", b"ebbl"]
-    assert [bool(entry.get(Key.Enabled)) for entry in entries] == [True, True]
-    assert [bool(entry.get(b"present")) for entry in entries] == [False, False]
+    entries = [
+        entry
+        for key in block
+        for entry in (block[key] if isinstance(block[key], List) else [block[key]])
+        if isinstance(entry, Descriptor)
+    ]
+    assert entries
+    assert [bool(entry.get(Key.Enabled)) for entry in entries] == [False] * len(entries)
+    assert [bool(entry.get(b"present")) for entry in entries] == [False] * len(entries)
 
     assert len(layer.effects) == 0
     assert layer.has_effects() is False
     assert layer.has_effects(enabled=False) is False
-    # The named form asks the fx list too, not the block: this layer is where
-    # the two arms of the same question can come apart.
+    # The named form asks the fx list too, not the block.
     assert layer.has_effects(enabled=False, name="DropShadow") is False
     assert layer.has_effects(enabled=False, name="BevelEmboss") is False
 
 
-def test_a_malformed_present_flag_lists_no_effect() -> None:
-    """The fx list and ``Effect.present`` read the flag the same way."""
+def test_an_enabled_effect_is_listed_whether_or_not_it_is_present() -> None:
+    """Photoshop draws an effect by ``enab`` alone (#1149).
+
+    ``Фигура 1`` is Photoshop-written with a drop shadow and a bevel that are
+    ``present=False`` and ``enab=True``.
+    """
+    layer = PSDImage.open(full_name("layer_comps.psd"))[1]
+    block = _effects_block(layer)
+    assert block is not None
+    entries = [block[key] for key in block if isinstance(block[key], Descriptor)]
+    assert [bool(entry.get(b"present")) for entry in entries] == [False, False]
+
+    assert [effect.name for effect in layer.effects] == ["DropShadow", "BevelEmboss"]
+    assert layer.has_effects() is True
+
+
+def test_malformed_flags_list_no_effect() -> None:
+    """The fx list and ``Effect.present`` read a flag the same way."""
     layer = PSDImage.open(full_name("effects/outside-stroke.psd"))[0]
     block = _effects_block(layer)
     assert block is not None
@@ -501,7 +519,7 @@ def test_a_malformed_present_flag_lists_no_effect() -> None:
     assert len(layer.effects) > 0
 
     for entry in entries:
-        entry[b"present"] = String("y")  # type: ignore[assignment]
+        entry[b"present"] = entry[Key.Enabled] = String("y")  # type: ignore[assignment]
 
     assert len(layer.effects) == 0
 
@@ -554,6 +572,7 @@ def test_effects_follows_a_block_attached_after_it_was_read() -> None:
     assert layer.has_effects(enabled=False) is True
     assert len(view) == 1
     stored[b"solidFill"][b"present"] = Bool(False)  # type: ignore[index]
+    stored[b"solidFill"][Key.Enabled] = Bool(False)  # type: ignore[index]
     assert layer.has_effects(enabled=False) is False
     assert len(view) == 0
 
@@ -891,3 +910,22 @@ def test_photoshop_writes_every_blend_mode_but_pass_through() -> None:
     assert set(_PHOTOSHOP_EFFECT_BLEND_MODES.values()) == set(BlendMode) - {
         BlendMode.PASS_THROUGH
     }
+
+
+def test_clearing_present_does_not_change_the_render() -> None:
+    """The compositor draws an enabled effect whatever ``present`` says (#1149)."""
+    pytest.importorskip("aggdraw")
+    pytest.importorskip("scipy")
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    layer = psd[0]
+    expected = psd.composite(force=True)
+    block = _effects_block(layer)
+    assert block is not None
+    for key in block:
+        entries = block[key] if isinstance(block[key], List) else [block[key]]
+        for entry in entries:
+            if isinstance(entry, Descriptor):
+                entry[b"present"] = Bool(False)
+
+    assert len(layer.effects) > 0
+    assert psd.composite(force=True).tobytes() == expected.tobytes()
