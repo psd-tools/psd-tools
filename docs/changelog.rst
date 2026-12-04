@@ -4,9 +4,18 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
-- [fix] A drop shadow cast into view from a layer far outside it is now drawn.
-  Before, the canvas also covered the gap between the two, and could exceed
-  ``max_alloc_bytes``, which dropped the shadow (#1074)
+- [fix] A drop shadow cast into view from a layer far outside it is now drawn, not
+  dropped for exceeding ``max_alloc_bytes`` (#1074)
+
+- [fix] Multi-effect lists take precedence over stale single effects for shadows,
+  color and gradient overlays, and strokes, including empty or disabled lists.
+  Files edited across Photoshop versions or by other tools may now list fewer
+  effects and render without the stale one. (#1148)
+
+- [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
+  including masked, translucent clips using supported color blend modes and
+  adjustments. Effects without painters no longer prevent this ordering; they
+  remain undrawn. (#1146)
 
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)

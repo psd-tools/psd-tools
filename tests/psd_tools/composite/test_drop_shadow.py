@@ -445,7 +445,7 @@ def test_a_distant_layer_casts_its_shadow_into_the_viewport() -> None:
 
 
 @pytest.mark.parametrize("knockout", [False, True])
-@pytest.mark.parametrize("angle", [180.0, 150.0, 30.0])
+@pytest.mark.parametrize("angle", [180.0, 170.0, 150.0, 30.0])
 def test_a_shadow_cast_from_afar_matches_a_viewport_holding_both(
     angle: float, knockout: bool
 ) -> None:
