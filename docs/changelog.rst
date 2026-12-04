@@ -4,6 +4,11 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Multi-effect lists take precedence over stale single effects for shadows,
+  color and gradient overlays, and strokes, including empty or disabled lists.
+  Files edited across Photoshop versions or by other tools may now list fewer
+  effects and render without the stale one. (#1148)
+
 - [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
   including masked, translucent clips using supported color blend modes and
   adjustments. Effects without painters no longer prevent this ordering; they
