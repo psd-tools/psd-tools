@@ -7,7 +7,7 @@ Changelog
 - [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
   including masked, translucent clips using supported color blend modes and
   adjustments. Effects without painters no longer prevent this ordering; they
-  remain undrawn. (#1146).
+  remain undrawn. (#1146)
 
 - [docs] Fix stale prose cross-references and docutils syntax warnings in
   documentation and docstrings (#1082, #1142)
