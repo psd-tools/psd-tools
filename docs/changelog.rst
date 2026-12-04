@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] An effect that is enabled but not marked present, as other writers and some
+  Photoshop files store it, is now listed and drawn, as Photoshop does. Affects
+  ``layer.effects`` and ``force=True`` renders. (#1149)
+
 - [fix] A drop shadow cast into view from a layer far outside it is now drawn, not
   dropped for exceeding ``max_alloc_bytes`` (#1074)
 

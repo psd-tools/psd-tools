@@ -75,9 +75,9 @@ class Effects:
     descriptor, so an edit made underneath shows through, and :py:attr:`items`
     hands out a fresh list that cannot write back into the proxy.
 
-    Only effects that are present and that this version can interpret are
-    kept: one that is not present, and one whose effect class has no handler
-    here, are both skipped. A layer whose effects block did not parse at all
+    Only effects that this version can interpret are kept: one that is neither
+    present nor enabled, and one whose effect class has no handler here, are
+    both skipped. A layer whose effects block did not parse at all
     has no effects.
 
     For drop shadow, inner shadow, color overlay, gradient overlay and stroke,
@@ -136,10 +136,14 @@ class Effects:
             if not isinstance(value, List):
                 value = [value]
             for item in value:
-                # Keep only present effects.
+                # Photoshop draws an enabled effect whatever ``present`` says,
+                # and writes unused ones as neither (#1149).
                 if not (
                     isinstance(item, Descriptor)
-                    and get_scalar(item, b"present", bool, False)
+                    and (
+                        get_scalar(item, b"present", bool, False)
+                        or get_scalar(item, Key.Enabled, bool, False)
+                    )
                 ):
                     continue
                 kls = _TYPES.get(item.classID)
@@ -251,12 +255,10 @@ class _Effect(_EffectProtocol):
 
     @property
     def present(self) -> bool:
-        """Whether the effect has an entry in the layer's fx list.
+        """The effect's stored ``present`` flag.
 
-        It is the flag :py:class:`Effects` filters on, so it is True for every
-        effect a listing hands out and distinguishes nothing within one. It
-        says so only as of that listing, though: clear it on an effect you are
-        holding and this reports False, while the next listing drops it.
+        Photoshop draws an effect by :py:attr:`enabled` alone, so an enabled
+        effect can report False here.
         """
         return get_scalar(self.descriptor, b"present", bool, False)
 
