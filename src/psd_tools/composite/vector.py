@@ -568,7 +568,7 @@ def _stroke_subpath(
     *into* the plane, which is what keeps the part of it that lies off the
     canvas from being drawn past the edge.
     """
-    import aggdraw  # type: ignore[import-not-found]  # noqa: PLC0415
+    import aggdraw  # noqa: PLC0415
 
     width, height = viewport[2] - viewport[0], viewport[3] - viewport[1]
     mask = Image.new("L", (width, height), 0)
