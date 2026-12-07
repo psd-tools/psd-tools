@@ -1,12 +1,17 @@
+import importlib
+
 import numpy as np
 import pytest
 
 from psd_tools import PSDImage
+from psd_tools.api.mask import Mask
 from psd_tools.composite import feather
 
 from ..utils import full_name
 
 pytest.importorskip("scipy")
+
+composite = importlib.import_module("psd_tools.composite.composite")
 
 # Each fixture is a yellow layer over an opaque cyan background, behind a hard
 # 200x150 mask whose feather Photoshop rendered into the file's own preview.
@@ -197,3 +202,27 @@ def test_shadow_of_a_feathered_fill_is_cast_from_the_blurred_silhouette(
     np.testing.assert_allclose(rendered, _preview(name), atol=PREVIEW_TOLERANCE, rtol=0)
     _, _, right, bottom = MASK_BOX
     assert rendered[bottom + 5, right + 5, 1] < 250
+
+
+@pytest.mark.parametrize(
+    ("force", "real", "grown"),
+    [(False, True, False), (True, True, True), (False, False, True)],
+    ids=["stored-real", "forced-real", "stored-blurred"],
+)
+def test_shadow_canvas_grows_only_where_the_feather_is_drawn(
+    monkeypatch: pytest.MonkeyPatch, force: bool, real: bool, grown: bool
+) -> None:
+    drawn_from = []
+    measure = composite.drop_shadow_bbox
+
+    def spy(cast_from, *args, **kwargs):  # type: ignore[no-untyped-def]
+        # Only the draw passes a viewport; the cull measures without one.
+        if len(args) > 3:
+            drawn_from.append(cast_from)
+        return measure(cast_from, *args, **kwargs)
+
+    monkeypatch.setattr(composite, "drop_shadow_bbox", spy)
+    monkeypatch.setattr(Mask, "has_real", lambda self: real)
+    _render("mask-feather-fill-selection-21-shadow", force)
+    assert drawn_from
+    assert all((box != MASK_BOX) == grown for box in drawn_from)
