@@ -68,6 +68,7 @@ from psd_tools.api.utils import (
     color_channels,
     denormalize_color,
     get_color_channels,
+    has_transparency,
     normalize_color,
     validate_alloc_budget,
 )
@@ -128,7 +129,13 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         # composite's transparency. The layer count records this as a negative
         # sign, but a count of zero has no sign, so a rebuild that momentarily
         # sees no layers would lose it. See _update_record().
-        self._merged_alpha: bool = False
+        # A negative count selects the first extra channel, so seed the flag
+        # only where that is the document's transparency channel.
+        planes = get_color_channels(self)
+        self._merged_alpha: bool = (
+            has_transparency(self)
+            and numpy_io._transparency_slot(self, planes) == planes
+        )
 
         self._psd = self  # For GroupMixin protocol compatibility.
         self._init()
@@ -413,9 +420,16 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:meth:`save` catches it and keeps the stored preview.
         """
         from psd_tools.composite import composite  # noqa: PLC0415
+        from psd_tools.composite.widen import make_widen  # noqa: PLC0415
 
         if self._background_color is not None:
             color, _, alpha = composite(self, color=self._background_color, alpha=1.0)
+            # composite() returns the layers isolated from the backdrop.
+            backdrop = np.asarray(self._background_color, dtype=np.float32)
+            if backdrop.size == 1:
+                backdrop = make_widen(self)(backdrop.reshape(1, 1, 1), color.shape[2])
+            color = color * alpha + backdrop * (1.0 - alpha)
+            alpha = np.ones_like(alpha)
         else:
             color, _, alpha = composite(self)
         self._record.image_data.set_data(
