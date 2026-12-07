@@ -123,13 +123,16 @@ def test_layerless_spot_channel_is_not_promoted_to_transparency() -> None:
     assert spot.getextrema() == (64, 64)
 
 
+def _plane(value: int) -> bytes:
+    return np.full(24, value, np.uint8).tobytes()
+
+
 def test_layerless_spot_channel_before_transparency_survives_first_layer() -> None:
     """Identifiers [1, 0] put transparency after a spot plane the layer count cannot name."""
     psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
     header = psd._record.header
     header.channels = 5
-    plane = lambda value: np.full(24, value, np.uint8).tobytes()  # noqa: E731
-    psd._record.image_data.set_data([plane(0)] * 3 + [plane(77), plane(200)], header)
+    psd._record.image_data.set_data([_plane(0)] * 3 + [_plane(77), _plane(200)], header)
     psd.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
         key=Resource.ALPHA_IDENTIFIERS,
         data=AlphaIdentifiers([1, 0]),  # type: ignore[arg-type,list-item]
@@ -154,8 +157,7 @@ def test_layerless_unnamed_extra_channels_survive_first_layer() -> None:
     psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
     header = psd._record.header
     header.channels = 5
-    plane = lambda value: np.full(24, value, np.uint8).tobytes()  # noqa: E731
-    psd._record.image_data.set_data([plane(0)] * 3 + [plane(77), plane(200)], header)
+    psd._record.image_data.set_data([_plane(0)] * 3 + [_plane(77), _plane(200)], header)
     psd.image_resources.pop(Resource.ALPHA_IDENTIFIERS, None)
     buffer = io.BytesIO()
     psd.save(buffer)
