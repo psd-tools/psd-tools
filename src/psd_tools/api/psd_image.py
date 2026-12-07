@@ -63,13 +63,11 @@ from PIL import Image
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
 from psd_tools.api.protocols import PSDProtocol
 from psd_tools.api.utils import (
-    EXPECTED_CHANNELS,
     AllocBudget,
     ColorInput,
     color_channels,
     denormalize_color,
     get_color_channels,
-    get_transparency_index,
     has_transparency,
     normalize_color,
     validate_alloc_budget,
@@ -133,11 +131,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         # sees no layers would lose it. See _update_record().
         # Layerless documents already describe transparency through their
         # extra channel and resources, before a layer count can carry it. A
-        # negative count selects the first extra channel, so a resource that
-        # places transparency elsewhere cannot be expressed by it.
-        expected = EXPECTED_CHANNELS.get(self.color_mode)
-        self._merged_alpha: bool = has_transparency(self) and (
-            get_transparency_index(self) in (-1, expected)
+        # negative count selects the first extra channel, so it is remembered
+        # only where that is the channel the document names as transparency.
+        planes = get_color_channels(self)
+        self._merged_alpha: bool = (
+            has_transparency(self)
+            and numpy_io._transparency_slot(self, planes) == planes
         )
 
         self._psd = self  # For GroupMixin protocol compatibility.

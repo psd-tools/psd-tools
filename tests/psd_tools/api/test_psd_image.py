@@ -149,6 +149,28 @@ def test_layerless_spot_channel_before_transparency_survives_first_layer() -> No
     assert spot.getextrema() == (77, 77)
 
 
+def test_layerless_unnamed_extra_channels_survive_first_layer() -> None:
+    """Two extra planes without identifiers name no transparency for a layer count."""
+    psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
+    header = psd._record.header
+    header.channels = 5
+    plane = lambda value: np.full(24, value, np.uint8).tobytes()  # noqa: E731
+    psd._record.image_data.set_data([plane(0)] * 3 + [plane(77), plane(200)], header)
+    psd.image_resources.pop(Resource.ALPHA_IDENTIFIERS, None)
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    loaded = PSDImage.open(buffer)
+
+    loaded.create_pixel_layer(Image.new("RGBA", (6, 4), (255, 0, 0, 128)))
+    buffer = io.BytesIO()
+    loaded.save(buffer)
+    buffer.seek(0)
+    spot = PSDImage.open(buffer).topil(channel=3)
+    assert spot is not None
+    assert spot.getextrema() == (77, 77)
+
+
 def test_lab_scalar_background_widens_to_neutral_chroma_on_save() -> None:
     """A scalar background is one lightness component, as it is when compositing."""
     pytest.importorskip("scipy")
