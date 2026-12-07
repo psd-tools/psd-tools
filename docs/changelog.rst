@@ -5,8 +5,8 @@ Changelog
 -------------------
 
 - [fix] A drop shadow in Color Burn, Color Dodge, Linear Burn, Linear Dodge, Linear Light,
-  Vivid Light, Hard Mix or Difference now blends as Photoshop does. Affects ``force=True``
-  renders of layers with such a shadow. (#1076)
+  Vivid Light, Hard Mix or Difference now blends as Photoshop does. Affects any
+  render of a layer with such a shadow. (#1076)
 
 - [fix] An effect that is enabled but not marked present, as other writers and some
   Photoshop files store it, is now listed and drawn, as Photoshop does. Affects
