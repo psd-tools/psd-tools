@@ -2359,6 +2359,7 @@ class Compositor:
             color is not None
             and color.size
             and casting
+            and id(layer) not in self._stored_fallback
             and self._fill_casts_past_canvas(layer)
         ):
             if self._mask_repeats_shape(layer):
