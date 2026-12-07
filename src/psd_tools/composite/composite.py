@@ -383,7 +383,9 @@ def _stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
 
 
 def _cast_bbox(
-    layer: Layer, memo: "_ContentBBoxes | None" = None
+    layer: Layer,
+    memo: "_ContentBBoxes | None" = None,
+    feathered: bool = True,
 ) -> tuple[int, int, int, int]:
     """The box a layer's silhouette can cover, which is what casts its shadow.
 
@@ -392,11 +394,15 @@ def _cast_bbox(
     group's box, which is the union of its children's own. The group's
     content box is every box those contents paint on (#808). A vector stroke
     that is drawn from the path casts too, so it grows the box of an object,
-    out to where an outer stroke's mitred corners can reach.
+    out to where an outer stroke's mitred corners can reach. A solid fill's box
+    grows by its mask's feather when ``feathered``, which is only so when that
+    blur is drawn.
     """
     if layer.is_group():
         return _content_bbox(layer, memo)
     bbox = _vector_stroke_reach(layer)
+    if feathered:
+        bbox = utils.union_bbox(bbox, _feather_reach(layer))
     stroke = layer.stroke if layer.has_vector_mask() else None
     if (
         stroke is not None
@@ -435,22 +441,28 @@ def _shadow_reach(
     shadows = _readable(layer, "dropshadow")
     if not shadows:
         return bbox
-    cast_from = _cast_bbox(layer, memo)
+    # Drawn from the narrow box where the feather is not rendered, so a shadow
+    # the wide box cannot afford is still measured.
+    cast_boxes = dict.fromkeys(
+        (_cast_bbox(layer, memo), _cast_bbox(layer, memo, feathered=False))
+    )
     for effect in shadows:
         shadow = cast(DropShadow, effect)
-        try:
-            bbox = utils.union_bbox(
-                bbox,
-                drop_shadow_bbox(
-                    cast_from,
-                    shadow.distance,
-                    shadow.angle,
-                    shadow.size,
-                    max_dimension=dimension_limit(layer._psd.version),
-                ),
-            )
-        except _UNREADABLE as error:
-            logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
+        for cast_from in cast_boxes:
+            try:
+                bbox = utils.union_bbox(
+                    bbox,
+                    drop_shadow_bbox(
+                        cast_from,
+                        shadow.distance,
+                        shadow.angle,
+                        shadow.size,
+                        max_dimension=dimension_limit(layer._psd.version),
+                    ),
+                )
+                break
+            except _UNREADABLE as error:
+                logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
     return bbox
 
 
@@ -2336,7 +2348,25 @@ class Compositor:
     ) -> np.ndarray:
         """The layer's own coverage on ``viewport``, before its mask."""
         color, shape = self._read_object(layer)
+        if color is not None and color.size and self._fill_reaches_feather(layer):
+            return self._feather_reach_shape(layer, viewport)
         return self._place_object_shape(color, shape, layer.bbox, viewport)
+
+    @staticmethod
+    def _feather_reach_shape(
+        layer: Layer, viewport: tuple[int, int, int, int]
+    ) -> np.ndarray:
+        """Full coverage over the solid fill's box grown by its mask's feather."""
+        shape = np.zeros(
+            (viewport[3] - viewport[1], viewport[2] - viewport[0], 1), np.float32
+        )
+        left, top, right, bottom = utils.intersect(viewport, _feather_reach(layer))
+        if right > left:
+            shape[
+                top - viewport[1] : bottom - viewport[1],
+                left - viewport[0] : right - viewport[0],
+            ] = 1.0
+        return shape
 
     def _has_redrawn_stroke(self, layer: Layer) -> bool:
         """Whether this layer's vector stroke is drawn from the path.
@@ -2363,16 +2393,9 @@ class Compositor:
         """
         color, own_shape = self._read_object(layer)
         if color is not None and color.size and self._fill_reaches_feather(layer):
-            shape = np.zeros((self.height, self.width, 1), dtype=np.float32)
+            shape = self._feather_reach_shape(layer, self._viewport)
             colour = np.zeros((self.height, self.width, color.shape[2]), np.float32)
-            left, top, right, bottom = utils.intersect(
-                self._viewport, _feather_reach(layer)
-            )
-            if right > left:
-                rows = slice(top - self._viewport[1], bottom - self._viewport[1])
-                columns = slice(left - self._viewport[0], right - self._viewport[0])
-                shape[rows, columns] = 1.0
-                colour[rows, columns] = color[0, 0]
+            colour[shape[..., 0] > 0] = color[0, 0]
             color = colour
         else:
             shape = self._place_object_shape(
@@ -3101,7 +3124,11 @@ class Compositor:
         fill_opacity, opacity = self._get_const(layer)
         if opacity <= 0.0:
             return
-        cast_from = _cast_bbox(layer, self._cache.content_bboxes)
+        if isinstance(layer, FillLayer):
+            self._read_object(layer)  # Settles the effective force.
+        cast_from = _cast_bbox(
+            layer, self._cache.content_bboxes, self._fill_reaches_feather(layer)
+        )
         for effect in shadows:
             shadow = cast(DropShadow, effect)
             try:
