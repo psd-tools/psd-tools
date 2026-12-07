@@ -24,6 +24,7 @@ from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import composite, effects, utils
 from psd_tools.composite.composite import (
     Compositor,
+    _cast_bbox,
     _content_bbox,
     _effect_reach,
     _knockout_survival,
@@ -32,7 +33,7 @@ from psd_tools.composite.composite import (
 )
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.base import ByteElement
-from psd_tools.psd.descriptor import Bool, Descriptor, Double
+from psd_tools.psd.descriptor import Bool, Descriptor, Double, Enumerated
 from psd_tools.terminology import Key, Klass
 
 from ..utils import full_name
@@ -174,7 +175,12 @@ def test_the_shadow_canvas_holds_the_whole_shadow() -> None:
     bbox = (0, 0, 40, 40)
     shape = np.ones((40, 40, 1), dtype=np.float32)
     for spread in (0.0, 30.0):
-        values = {"distance": 7.0, "angle": 120.0, "size": 12.0, "spread": spread}
+        values: dict[str, Any] = {
+            "distance": 7.0,
+            "angle": 120.0,
+            "size": 12.0,
+            "spread": spread,
+        }
         canvas = effects.drop_shadow_bbox(bbox, 7.0, 120.0, 12.0)
         roomy = (canvas[0] - 20, canvas[1] - 20, canvas[2] + 20, canvas[3] + 20)
         tight = effects.draw_drop_shadow(canvas, paste(canvas, bbox, shape), **values)
@@ -419,6 +425,47 @@ def test_a_drop_shadow_reaches_a_viewport_its_layer_misses() -> None:
     wide = _alone(layer, (left, top, right, bottom + 24))
     assert float(alpha.max()) > 0.01, "the strip lost the shadow"
     assert np.allclose(alpha, wide[bottom + 4 - top :], atol=1e-6)
+
+
+def test_a_distant_layer_casts_its_shadow_into_the_viewport() -> None:
+    """The gap between a layer and where its shadow lands takes no canvas."""
+    psd, layer = _masks_card()
+    psd.max_alloc_bytes = 64 << 20
+    left, top, right, bottom = layer.bbox
+
+    def landed(shift: int) -> np.ndarray:
+        _forge_shadow(
+            layer, angle=135.0, Blur=10.0, Distance=shift * 2**0.5, Opacity=100.0
+        )
+        return _alone(layer, (left + shift, top + shift, right + shift, bottom + shift))
+
+    far = landed(30000)
+    assert float(far.max()) > 0.5, "the shadow was dropped"
+    assert np.allclose(far, landed(1000), atol=1e-4)
+
+
+@pytest.mark.parametrize("knockout", [False, True])
+@pytest.mark.parametrize("angle", [180.0, 170.0, 150.0, 30.0])
+def test_a_shadow_cast_from_afar_matches_a_viewport_holding_both(
+    angle: float, knockout: bool
+) -> None:
+    """A viewport that holds only where the shadow lands draws the same pixels.
+
+    The offset is longer than the narrow viewport and its blur margin, and
+    shorter than the card, so the card also covers part of where the shadow
+    lands and has to knock it out there.
+    """
+    _, layer = _masks_card()
+    left, top, right, bottom = layer.bbox
+    shadow = _forge_shadow(layer, angle=angle, Blur=10.0, Distance=150.0, Opacity=100.0)
+    shadow[b"layerConceals"] = Bool(knockout)
+    middle = (top + bottom) // 2
+    edge = right if angle != 30.0 else left
+    narrow = (edge - 20, middle, edge + 20, middle + 40)
+    wide = (left - 300, top - 300, right + 300, bottom + 300)
+    expected = paste(narrow, wide, _alone(layer, wide))
+    assert expected.any()
+    assert np.allclose(_alone(layer, narrow), expected, atol=1e-5)
 
 
 def test_a_group_canvas_makes_room_for_a_child_shadow() -> None:
@@ -879,6 +926,137 @@ def test_drop_shadows_render_to_photoshops_preview(
 def test_drop_shadows_render_to_photoshops_preview_when_forced() -> None:
     """``force=True`` redraws masks.psb's cards from their paths: 1.6e-5."""
     assert _error(PSDImage.open(full_name("masks.psb")), None, force=True) <= 3e-5
+
+
+# One shape layer each, with a 60 px square and a 10 px stroke, in Photoshop.
+_STROKED = [
+    "effects/drop-shadow-stroke-outer.psd",
+    "effects/drop-shadow-stroke-hollow.psd",
+    "effects/drop-shadow-stroke-center.psd",
+    "effects/drop-shadow-stroke-inner.psd",
+]
+
+
+@pytest.mark.parametrize("filename", _STROKED)
+def test_a_redrawn_shape_casts_its_shadow_from_fill_and_stroke(filename: str) -> None:
+    """The vector stroke is part of what Photoshop casts, fill on or off."""
+    psd = PSDImage.open(full_name(filename))
+    assert _error(psd, None, force=True) <= 1e-8
+    unshadowed = PSDImage.open(full_name(filename))
+    for layer in unshadowed.descendants():
+        for effect in list(layer.effects.find("dropshadow")):
+            effect.descriptor[Key.Enabled] = False
+    assert _error(unshadowed, None, force=True) >= 1e-2, "the file has no shadow"
+
+
+def _hollow(edit: Callable[[Descriptor], Any]) -> Layer:
+    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-hollow.psd"))
+    layer = next(x for x in psd.descendants() if x.kind == "shape")
+    assert layer.stroke is not None
+    edit(layer.stroke._data)
+    return layer
+
+
+def _unshadowed(layer: Layer) -> Layer:
+    for effect in list(layer.effects.find("dropshadow")):
+        effect.descriptor[Key.Enabled] = False
+    return layer
+
+
+def test_a_stroke_that_is_not_drawn_casts_no_shadow() -> None:
+    """An unreadable stroke fill drops the stroke, and the shadow with it."""
+    unreadable = _hollow(lambda data: data[b"strokeStyleContent"].pop(Key.Color))
+    disabled = _hollow(lambda data: data[b"strokeEnabled"].__setattr__("value", False))
+    viewport = (0, 0, 100, 100)
+    assert _alone(disabled, viewport, force=True).max() == 0.0
+    assert np.array_equal(
+        _alone(unreadable, viewport, force=True),
+        _alone(disabled, viewport, force=True),
+    )
+
+
+def test_a_hollow_inner_stroke_casts_what_it_draws() -> None:
+    """The silhouette is the stroke's rendered alpha, edge pixels included."""
+    layer = _unshadowed(
+        _hollow(
+            lambda data: data.__setitem__(
+                b"strokeStyleLineAlignment",
+                Enumerated(b"strokeStyleLineAlignment", b"strokeStyleAlignInside"),
+            )
+        )
+    )
+    viewport = (0, 0, 100, 100)
+    compositor = Compositor(
+        viewport,
+        np.ones((100, 100, 3), dtype=np.float32),
+        np.zeros((100, 100, 1), dtype=np.float32),
+        force=True,
+    )
+    cast = compositor._cast_shape(layer, viewport)
+    drawn = _alone(layer, viewport, force=True)
+    assert drawn.max() > 0.0
+    assert np.allclose(cast, drawn, atol=1e-6)
+
+
+def test_the_cast_box_reaches_an_outer_strokes_mitred_corner() -> None:
+    """A mitre reaches 1.5 widths from the path, and the box has to hold it."""
+    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
+    layer = next(x for x in psd.descendants() if x.kind == "shape")
+    assert layer.stroke is not None
+    width = layer.stroke.line_width
+    left, top, right, bottom = layer.bbox
+    reach = int(np.ceil(1.5 * width))
+    assert _cast_bbox(layer) == (
+        left - reach,
+        top - reach,
+        right + reach,
+        bottom + reach,
+    )
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_stroke_effect_does_not_grow_the_silhouette_its_shadow_is_cast_from(
+    force: bool,
+) -> None:
+    """Photoshop casts from the fill alone, so the shadow outruns the stroke band."""
+    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-effect.psd"))
+    assert _error(psd, None, force=force) <= 1e-4
+
+
+def test_a_knockout_adds_the_stroke_beside_a_partly_covered_fill() -> None:
+    """Half fill and half stroke cover the pixel, so no shadow is left."""
+    silhouette = np.full((1, 1, 1), 0.5, np.float32)
+    stroke = np.full((1, 1, 1), 0.5, np.float32)
+    survival = _knockout_survival(silhouette, 1.0, stroke)
+    assert survival.item() == pytest.approx(0.0)
+
+
+def test_a_stroke_band_over_no_silhouette_is_all_beside_it() -> None:
+    """A band the layer's silhouette does not cover is cut under whole."""
+    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-effect-knockout.psd"))
+    layer = next(x for x in psd.descendants() if x.name == "Layer 1")
+    for effect in layer.effects.find("stroke"):
+        effect.descriptor[Key.Style] = Enumerated(b"FStl", b"InsF")
+    box = psd.viewbox
+    height, width = box[3] - box[1], box[2] - box[0]
+    compositor = Compositor(
+        box,
+        np.ones((height, width, 3), dtype=np.float32),
+        np.zeros((height, width, 1), dtype=np.float32),
+    )
+    empty = np.zeros((height, width, 1), dtype=np.float32)
+    fill = compositor._cast_shape(layer, box)
+    over_nothing = compositor._stroke_effect_cut(layer, box, empty)
+    over_fill = compositor._stroke_effect_cut(layer, box, fill)
+    assert over_nothing is not None and over_fill is not None
+    assert (over_nothing - over_fill).max() > 0.5
+    assert (fill + over_fill).max() <= 1.0 + 1e-6
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_knockout_is_cut_under_a_stroke_effect(force: bool) -> None:
+    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-effect-knockout.psd"))
+    assert _error(psd, None, force=force) <= 1e-4
 
 
 # -- Photoshop-authored grids ---------------------------------------------- #

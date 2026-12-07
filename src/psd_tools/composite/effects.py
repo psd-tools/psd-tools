@@ -13,11 +13,14 @@ such as strokes, shadows, glows, and overlays.
 Currently supported effects:
 
 - **Stroke**: Outline around layer shape or pixels
+
   - Supports solid color, gradient, and pattern fills
   - Position: inside, outside, or centered
   - Limited compared to Photoshop's full implementation
+
 - **Drop shadow**: The layer's silhouette, spread, blurred and offset, painted
   behind the layer
+
   - Solid color; honors distance, angle (including global light), size,
     spread, opacity, blend mode and "layer knocks out drop shadow"
   - The blur is a gaussian approximation of Photoshop's own, and contour and
@@ -352,7 +355,7 @@ def _signed_distance(alpha: np.ndarray, reach: float | None = None) -> np.ndarra
     stays approximate is that a partial pixel's ``near`` is applied along the
     line to that pixel rather than along the boundary's own normal, which
     parts company with the truth around a curve the way
-    :py:func:`_distance_band` does when it paints the arc.
+    ``_distance_band`` does when it paints the arc.
 
     A mask that is flat at 0 or 1 has no boundary at all. That is not a case
     to fall through: ``distance_transform_edt`` is undefined on an input with
@@ -456,7 +459,7 @@ def draw_stroke_effect_split(
 
     The split is a share of the band rather than two bands drawn separately, so
     the two always sum to what :py:func:`draw_stroke_effect` returns. Drawn
-    separately they would not: :py:func:`_distance_band` multiplies the two
+    separately they would not: ``_distance_band`` multiplies the two
     edges' ramps, which is the area of a pixel cut by a straight edge only
     while the band is at least a pixel wide, and halving a band halves both
     halves' widths.
@@ -575,6 +578,34 @@ def _shadow_offset(distance: float, angle: float) -> tuple[float, float]:
     )
 
 
+def _shadow_margin(size: float) -> int:
+    """How far past a silhouette its shadow's canvas runs, before the offset."""
+    return math.ceil(min(max(size, 0.0), _MAX_SHADOW_SIZE)) + 2
+
+
+def drop_shadow_move(
+    distance: float,
+    angle: float,
+    size: float,
+    viewport: tuple[int, int, int, int],
+) -> tuple[int, int]:
+    """The whole pixels between where a silhouette is read and its shadow lands.
+
+    ``(0, 0)`` while the viewport and the viewport moved back against the
+    offset, each grown by the shadow's margin, meet: one canvas holds both.
+    Once they are apart, the offset's whole pixels, so that
+    :py:func:`drop_shadow_bbox` sizes a canvas around the second alone and
+    the result of :py:func:`draw_drop_shadow` belongs on that canvas moved by
+    this much.
+    """
+    dx, dy = _shadow_offset(distance, angle)
+    margin = _shadow_margin(size)
+    left, top, right, bottom = viewport
+    if abs(dx) <= right - left + 2 * margin and abs(dy) <= bottom - top + 2 * margin:
+        return (0, 0)
+    return (math.floor(dx), math.floor(dy))
+
+
 def drop_shadow_bbox(
     bbox: tuple[int, int, int, int],
     distance: float,
@@ -596,7 +627,9 @@ def drop_shadow_bbox(
     With a ``viewport``, the box is cut to the part that can reach it: the
     viewport and the viewport moved back against the offset, grown by the same
     margin. Nothing outside lands in the viewport, so a huge size or distance
-    does not allocate a canvas for it. The result may be empty. Raises
+    does not allocate a canvas for it. Where those two are apart, as
+    :py:func:`drop_shadow_move` tells, the box is cut to the second alone, so
+    the gap between them takes no canvas either. The result may be empty. Raises
     :class:`ValueError` when that canvas is over the per-axis limit or
     ``max_alloc_bytes``, which the caller reads as an unreadable shadow.
 
@@ -606,7 +639,7 @@ def drop_shadow_bbox(
     if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
         return bbox
     dx, dy = _shadow_offset(distance, angle)
-    margin = math.ceil(min(max(size, 0.0), _MAX_SHADOW_SIZE)) + 2
+    margin = _shadow_margin(size)
     grown = (
         math.floor(bbox[0] + min(dx, 0.0)) - margin,
         math.floor(bbox[1] + min(dy, 0.0)) - margin,
@@ -616,11 +649,19 @@ def drop_shadow_bbox(
     if viewport is None:
         return grown
     left, top, right, bottom = viewport
+    # One box holds the viewport and the viewport moved back against the offset
+    # while they meet, and the moved one alone once they are apart.
+    if drop_shadow_move(distance, angle, size, viewport) == (0, 0):
+        low_x, low_y = max(dx, 0.0), max(dy, 0.0)
+        high_x, high_y = min(dx, 0.0), min(dy, 0.0)
+    else:
+        low_x = high_x = dx
+        low_y = high_y = dy
     reach = (
-        math.floor(min(left, left - dx)) - margin,
-        math.floor(min(top, top - dy)) - margin,
-        math.ceil(max(right, right - dx)) + margin,
-        math.ceil(max(bottom, bottom - dy)) + margin,
+        math.floor(left - low_x) - margin,
+        math.floor(top - low_y) - margin,
+        math.ceil(right - high_x) + margin,
+        math.ceil(bottom - high_y) + margin,
     )
     clipped = (
         max(grown[0], reach[0]),
@@ -706,12 +747,15 @@ def draw_drop_shadow(
     angle: float,
     size: float,
     spread: float,
+    moved: tuple[int, int] = (0, 0),
 ) -> np.ndarray:
     """The coverage a drop shadow casts from ``shape``, on ``viewport``.
 
     ``shape`` is the layer's silhouette on the same canvas, which
     :py:func:`drop_shadow_bbox` sizes. The result is ``(height, width, 1)``;
     the caller tints it, knocks the layer out of it and composites it.
+    ``moved``, from :py:func:`drop_shadow_move`, is the part of the offset the
+    caller applies by placing the result that far from ``shape``'s canvas.
 
     ``spread`` is a percentage of ``size``, which is how Photoshop's dialog
     states it, even though the descriptor labels the value in pixels. It
@@ -758,6 +802,7 @@ def draw_drop_shadow(
             alpha, sigma, mode="constant", cval=0.0, truncate=radius / sigma
         )
     dx, dy = _shadow_offset(distance, angle)
+    dx, dy = dx - moved[0], dy - moved[1]
     if dx or dy:
         alpha = ndimage.shift(alpha, (dy, dx), order=1, mode="constant", cval=0.0)
     return np.clip(alpha, 0.0, 1.0)[:, :, None]

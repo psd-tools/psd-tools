@@ -63,11 +63,13 @@ from PIL import Image
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
 from psd_tools.api.protocols import PSDProtocol
 from psd_tools.api.utils import (
+    EXPECTED_CHANNELS,
     AllocBudget,
     ColorInput,
     color_channels,
     denormalize_color,
     get_color_channels,
+    get_transparency_index,
     has_transparency,
     normalize_color,
     validate_alloc_budget,
@@ -103,7 +105,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
     """
     Photoshop PSD/PSB document.
 
-    The low-level data structure is accessible at :py:attr:`PSDImage._record`.
+    The low-level data structure is accessible at ``PSDImage._record``.
 
     Example::
 
@@ -130,8 +132,13 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         # sign, but a count of zero has no sign, so a rebuild that momentarily
         # sees no layers would lose it. See _update_record().
         # Layerless documents already describe transparency through their
-        # extra channel and resources, before a layer count can carry it.
-        self._merged_alpha: bool = has_transparency(self)
+        # extra channel and resources, before a layer count can carry it. A
+        # negative count selects the first extra channel, so a resource that
+        # places transparency elsewhere cannot be expressed by it.
+        expected = EXPECTED_CHANNELS.get(self.color_mode)
+        self._merged_alpha: bool = has_transparency(self) and (
+            get_transparency_index(self) in (-1, expected)
+        )
 
         self._psd = self  # For GroupMixin protocol compatibility.
         self._init()
@@ -416,14 +423,16 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:meth:`save` catches it and keeps the stored preview.
         """
         from psd_tools.composite import composite  # noqa: PLC0415
+        from psd_tools.composite.widen import make_widen  # noqa: PLC0415
 
         if self._background_color is not None:
             color, _, alpha = composite(self, color=self._background_color, alpha=1.0)
             # composite() returns the layers isolated from the backdrop.
             # The saved preview includes the requested opaque background.
-            color = color * alpha + np.asarray(
-                self._background_color, dtype=np.float32
-            ) * (1.0 - alpha)
+            backdrop = np.asarray(self._background_color, dtype=np.float32)
+            if backdrop.size == 1:
+                backdrop = make_widen(self)(backdrop.reshape(1, 1, 1), color.shape[2])
+            color = color * alpha + backdrop * (1.0 - alpha)
             alpha = np.ones_like(alpha)
         else:
             color, _, alpha = composite(self)
@@ -442,7 +451,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             image. See :py:class:`~psd_tools.constants.ChannelID`. When `None`,
             the method returns all the channels supported by PIL modes.
         :param apply_icc: Whether to apply ICC profile conversion to sRGB.
-        :return: :py:class:`PIL.Image`, or `None` if the composed image is not
+        :return: :py:class:`PIL.Image.Image`, or `None` if the composed image is not
             available.
         """
         if self.has_preview():
@@ -496,8 +505,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         :param alpha: Backdrop alpha in [0.0, 1.0].
         :param layer_filter: Callable that takes a layer as argument and
             returns whether if the layer is composited. Default is
-            :py:func:`~psd_tools.api.layers.PixelLayer.is_visible`.
-        :return: :py:class:`PIL.Image`.
+            :py:meth:`~psd_tools.api.layers.Layer.is_visible`.
+        :return: :py:class:`PIL.Image.Image`.
         """
         from psd_tools.composite import composite_pil  # noqa: PLC0415
 

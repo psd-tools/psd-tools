@@ -8,12 +8,12 @@ F = TypeVar("F", bound=Callable)
 
 if TYPE_CHECKING:
     # Type checkers see these as always available
-    import aggdraw  # type: ignore[import-not-found]
+    import aggdraw
     from scipy import interpolate  # type: ignore[import-untyped]
 
 # Check for optional dependencies
 try:
-    import aggdraw  # noqa: F401  # type: ignore[import-not-found,no-redef]
+    import aggdraw  # noqa: F401
 
     HAS_AGGDRAW = True
 except ImportError:

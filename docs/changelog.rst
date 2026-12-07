@@ -4,8 +4,52 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] An effect that is enabled but not marked present, as other writers and some
+  Photoshop files store it, is now listed and drawn, as Photoshop does. Affects
+  ``layer.effects`` and ``force=True`` renders. (#1149)
+
+- [fix] A drop shadow cast into view from a layer far outside it is now drawn, not
+  dropped for exceeding ``max_alloc_bytes`` (#1074)
+
+- [fix] Multi-effect lists take precedence over stale single effects for shadows,
+  color and gradient overlays, and strokes, including empty or disabled lists.
+  Files edited across Photoshop versions or by other tools may now list fewer
+  effects and render without the stale one. (#1148)
+
+- [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
+  including masked, translucent clips using supported color blend modes and
+  adjustments. Effects without painters no longer prevent this ordering; they
+  remain undrawn. (#1146)
+
+- [docs] Fix stale prose cross-references and docutils syntax warnings in
+  documentation and docstrings (#1082, #1142)
+
+- [fix] A drop shadow is now cast from a shape's vector stroke as well as its fill when
+  the shape is redrawn (``force=True``, or no stored pixels). Before, it followed the
+  fill alone, and a stroke-only shape cast nothing (#1070)
+
+- [fix] A drop shadow set to knock out is now also cut under the layer's stroke
+  effect. Before, the shadow showed through a semi-transparent stroke band (#1139)
+
+- [fix] Aligned vertical Smooth and full-smoothness Classic gradient overlays
+  with zero offsets and integer endpoints now use layer height rather than width.
+  Color interpolation remains approximate (#1138)
+
+- [fix] ``composite()`` now renders a layer mask's Feather. A layer with both a user and
+  a vector mask, a vector mask over a fill, or a mask read from a real channel still
+  renders unfeathered (#326)
+
+- [fix] A document with fewer merged-image planes than its header declares, such as a
+  truncated bitmap, now raises ``ValueError`` from ``numpy()`` and ``composite()``
+  instead of ``IndexError`` (#1123)
+
+- [fix] A gradient fill layer with a forged bbox now raises ``ValueError`` over
+  ``max_alloc_bytes`` instead of allocating until the process is killed. A very large
+  gradient layer, over about 33 megapixels at the default budget, now needs a higher
+  ``max_alloc_bytes`` (#1129)
+
 - [fix] Adding layers to a layerless RGBA or LA document retains its merged
-  transparency, including after saving and reopening the empty document (#1120)
+  transparency, including after saving and reopening the empty document (#1120, #1127)
 
 - [fix] A tagged block parser that fails with any exception now falls back to the raw
   bytes instead of aborting ``PSDImage.open()``; layer-structure blocks still raise (#1112)
@@ -32,6 +76,9 @@ Changelog
 - [fix] A shape or fill layer that falls back to its stored pixels when its fill
   cannot be read is no longer masked or stroked a second time under
   ``force=True`` (#1059, #1116)
+
+- [fix] An inner stroke on a curved edge no longer fully covers pixels at its
+  inner ridge that should be only partly covered (#957, #1125)
 
 1.27.0 (2026-11-18)
 -------------------

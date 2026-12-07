@@ -1,14 +1,18 @@
 """Allocations a descriptor's size grows are checked before they are made."""
 
+import io
 import logging
 import tracemalloc
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from psd_tools.api import numpy_io, utils
+from psd_tools.api.adjustments import GradientFill
 from psd_tools.api.layers import Layer
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.api.utils import dimension_limit
 from psd_tools.composite import effects, paint
 from psd_tools.composite.composite import _stroke_reach
 from psd_tools.composite.paint import draw_pattern_fill
@@ -373,3 +377,72 @@ def test_a_viewport_with_one_empty_axis_allocates_nothing_along_the_other(
     assert color is not None and color.size == 0
     assert color.shape == (viewport[3], viewport[2], color.shape[2])
     assert peak < 1_000_000
+
+
+def test_a_gradient_fill_is_checked_at_its_layer_box() -> None:
+    psd = PSDImage.open(full_name("layers-minimal/gradient-fill.psd"))
+    layer = psd[0]
+    fill = layer.width * layer.height * paint.GRADIENT_FILL_BYTES
+
+    psd._max_alloc_bytes = fill
+    layer.composite(force=True)
+    psd._max_alloc_bytes = fill - 1
+    with pytest.raises(ValueError, match="over the configured budget"):
+        layer.composite(force=True)
+
+
+def test_a_gradient_fill_wider_than_the_format_allows_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psd = PSDImage.open(full_name("layers-minimal/gradient-fill.psd"))
+    layer = psd[0]
+    monkeypatch.setattr(
+        type(layer), "bbox", property(lambda _: (-(2**30), 0, 2**30, 4))
+    )
+    with pytest.raises(ValueError, match="per axis"):
+        layer.composite(force=True)
+
+
+def test_a_vertical_gradient_overlay_is_checked_at_its_layer_box() -> None:
+    psd = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
+    layer = psd[0]
+    desc = next(iter(layer.effects)).descriptor
+    assert paint._vertical_overlay_geometry(layer, desc) is not None
+    fill = layer.width * layer.height * paint.GRADIENT_FILL_BYTES
+
+    psd._max_alloc_bytes = fill
+    paint.draw_gradient_overlay(layer, desc)
+    psd._max_alloc_bytes = fill - 1
+    with pytest.raises(ValueError, match="over the configured budget"):
+        paint.draw_gradient_overlay(layer, desc)
+
+
+@pytest.mark.parametrize("viewport", [(0, 0, 10**8, 0), (0, 0, 0, 10**8)])
+def test_a_gradient_viewport_with_one_empty_axis_is_bounded_along_the_other(
+    viewport: tuple[int, int, int, int],
+) -> None:
+    psd = PSDImage.open(full_name("layers-minimal/gradient-fill.psd"))
+    with pytest.raises(ValueError, match="per axis"):
+        paint._check_gradient_size(psd[0], viewport)
+    paint._check_gradient_size(psd[0], (0, 0, 0, 0))
+
+
+def test_a_stroke_gradient_on_a_one_pixel_high_box_is_bounded_along_its_width() -> None:
+    psd = PSDImage.open(full_name("stroke.psd"))
+    layer = next(x for x in psd if x.name == "Shape 1")
+    assert layer.stroke is not None
+    content = layer.stroke._data[b"strokeStyleContent"]
+    assert content.classID == b"gradientLayer"
+    with pytest.raises(ValueError, match="per axis"):
+        paint.create_fill_desc(layer, content, (0, 0, 10**8, 0))
+
+
+def test_a_lab_gradient_fill_with_a_forged_box_is_rejected_at_once() -> None:
+    """One byte of the layer record makes the box far taller than the format allows (#1124)."""
+    data = bytearray(Path(full_name("colormodes/4x4_16bit_lab.psd")).read_bytes())
+    data[17536] = 57
+    psd = PSDImage.open(io.BytesIO(bytes(data)))
+    layer = next(x for x in psd.descendants() if isinstance(x, GradientFill))
+    assert layer.height > dimension_limit(psd.version)
+    with pytest.raises(ValueError, match="per axis"):
+        psd.composite(force=True)

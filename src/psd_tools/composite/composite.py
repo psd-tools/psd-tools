@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from psd_tools.api import numpy_io, pil_io
-from psd_tools.api.effects import ColorOverlay, DropShadow
+from psd_tools.api.effects import ColorOverlay, DropShadow, Stroke
 from psd_tools.api.layers import (
     AdjustmentLayer,
     Artboard,
@@ -27,13 +27,14 @@ from psd_tools.api.utils import (
     dimension_limit,
     get_color_channels,
 )
-from psd_tools.composite import paint, utils, vector
+from psd_tools.composite import feather, paint, utils, vector
 from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
-from psd_tools.composite.blend import get_blend_func, normal
+from psd_tools.composite.blend import BLEND_FUNC, get_blend_func, normal
 from psd_tools.composite.effects import (
     draw_drop_shadow,
     draw_stroke_effect_split,
     drop_shadow_bbox,
+    drop_shadow_move,
     stroke_bbox,
 )
 from psd_tools.composite.widen import make_widen
@@ -74,6 +75,10 @@ class _StyledEffect(Protocol):
 def _styled(effects: Iterator[Any]) -> Iterator[_StyledEffect]:
     return cast(Iterator[_StyledEffect], effects)
 
+
+# The most a rendered mask may differ from its vector path, in coverage, and
+# still be taken for that path.
+_VECTOR_MATCH = 0.1
 
 # How many times the larger of the viewport and the layer a vector stroke's
 # fill may grow to, past the floor check_growth() allows.
@@ -138,45 +143,52 @@ def _readable(layer: Layer, name: str) -> list[_StyledEffect]:
 
 
 def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
-    """Whether clipping can follow a lone opaque Normal Color Overlay."""
+    """Whether clipping can follow the base's opaque Normal Color Overlay."""
     if not clip_layers:
         return False
     try:
-        effects = layer.effects
-        enabled = [effect for effect in effects if effect.enabled]
+        if (
+            layer.blend_mode != BlendMode.NORMAL
+            or layer.opacity != 255
+            or layer.has_mask()
+        ):
+            return False
+        enabled = _rendered_effects(layer)
         if not (
-            effects.enabled
-            and len(enabled) == 1
+            len(enabled) == 1
             and isinstance(enabled[0], ColorOverlay)
             and enabled[0].blend_mode == BlendMode.NORMAL
             and enabled[0].opacity == 100.0
         ):
             return False
-        if any(clip.has_effects() for clip in clip_layers):
-            return False
         for item in (layer, *clip_layers):
             ranges = item._record.blending_ranges
             default_range = [(0, 65535), (0, 65535)]
             if (
-                item.kind != "pixel"
-                or item.blend_mode != BlendMode.NORMAL
-                or item.opacity != 255
+                (
+                    item.kind not in ("pixel", "smartobject")
+                    and not isinstance(item, AdjustmentLayer)
+                )
                 or item.fill_opacity != 255
-                or item.has_mask()
                 or item.has_vector_mask()
+                # Registered color blends leave the base coverage alone;
+                # Dissolve needs coverage sampling, not just a color function.
+                or item.blend_mode not in BLEND_FUNC
+                or item.blend_mode == BlendMode.DISSOLVE
                 or Tag.CHANNEL_BLENDING_RESTRICTIONS_SETTING in item.tagged_blocks
                 or item.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0) != 0
                 or ranges.composite_ranges not in (None, [], default_range)
                 or any(r != default_range for r in ranges.channel_ranges or [])
             ):
                 return False
-        for item in (layer, *clip_layers):
-            alpha = item.numpy("shape")
-            if alpha is not None:
-                opaque = np.min(alpha, initial=1.0) == 1.0
-                del alpha
-                if not opaque:
-                    return False
+            if item is not layer:
+                for effect in _rendered_effects(item):
+                    if not (
+                        isinstance(effect, ColorOverlay)
+                        and effect.blend_mode == BlendMode.NORMAL
+                        and effect.opacity == 100.0
+                    ):
+                        return False
         return True
     except _UNREADABLE:
         return False
@@ -244,6 +256,24 @@ _OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
 }
 
 
+def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
+    """Enabled effects handled by the overlay, stroke, and shadow painters."""
+    effects = layer.effects
+    if not effects.enabled:
+        return []
+    return list(
+        _styled(
+            effect
+            for effect in effects
+            if effect.enabled
+            and (
+                type(effect).__name__.lower() in _OVERLAY_DRAWS
+                or isinstance(effect, (Stroke, DropShadow))
+            )
+        )
+    )
+
+
 def _path_bbox(layer: Layer) -> tuple[int, int, int, int]:
     """The box of the layer's vector mask in document pixels.
 
@@ -264,6 +294,11 @@ def _path_bbox(layer: Layer) -> tuple[int, int, int, int]:
         )
     except (OverflowError, ValueError):
         return layer.bbox
+
+
+# An outer stroke is drawn as a pen of twice its width, so a mitre reaches
+# ``vector._MITER_REACH`` widths from the path, one of which the stroke's reach has.
+_MITER_EXTRA = vector._MITER_REACH - 1.0
 
 
 def _vector_stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
@@ -343,11 +378,26 @@ def _cast_bbox(
     A layer's own box, except for a group: its silhouette is its composited
     contents, effects included, and a child's stroke or shadow runs past the
     group's box, which is the union of its children's own. The group's
-    content box is every box those contents paint on (#808).
+    content box is every box those contents paint on (#808). A vector stroke
+    that is drawn from the path casts too, so it grows the box of an object,
+    out to where an outer stroke's mitred corners can reach.
     """
     if layer.is_group():
         return _content_bbox(layer, memo)
-    return layer.bbox
+    bbox = _vector_stroke_reach(layer)
+    stroke = layer.stroke if layer.has_vector_mask() else None
+    if (
+        stroke is not None
+        and stroke.enabled
+        and stroke.line_alignment is StrokeAlignment.OUTER
+    ):
+        try:
+            extra = math.ceil(vector.stroke_width_px(stroke._data) * _MITER_EXTRA)
+        except (OverflowError, ValueError, TypeError):
+            return bbox
+        extra = max(extra, 0)
+        return (bbox[0] - extra, bbox[1] - extra, bbox[2] + extra, bbox[3] + extra)
+    return bbox
 
 
 def _shadow_reach(
@@ -392,6 +442,30 @@ def _shadow_reach(
     return bbox
 
 
+def _feather_reach(layer: Layer) -> tuple[int, int, int, int]:
+    """``layer.bbox`` grown by the feather of a solid fill's mask.
+
+    Wider than what is drawn when the mask is a real channel the compositor
+    leaves unblurred, which is the safe direction for a cull or a group canvas.
+    """
+    bbox = layer.bbox
+    mask = layer.mask
+    if (
+        not isinstance(layer, FillLayer)
+        or layer.kind != "solidcolorfill"
+        or layer.vector_mask is not None
+        or mask is None
+        or mask.disabled
+        or mask.parameters is None
+        or bbox[0] >= bbox[2]
+        or bbox[1] >= bbox[3]
+    ):
+        return bbox
+    return feather.grown_viewport(
+        bbox, feather.feather_radius(mask.parameters.user_mask_feather)
+    )
+
+
 def _effect_reach(
     layer: Layer, memo: "_ContentBBoxes | None" = None
 ) -> tuple[int, int, int, int]:
@@ -402,7 +476,10 @@ def _effect_reach(
     shadow loses it as surely as one that clips its stroke, and a layer whose
     own box has cleared the viewport can still cast a shadow back into it.
     """
-    return utils.union_bbox(_stroke_reach(layer), _shadow_reach(layer, memo))
+    return utils.union_bbox(
+        utils.union_bbox(_stroke_reach(layer), _shadow_reach(layer, memo)),
+        _feather_reach(layer),
+    )
 
 
 _ContentBBoxes = dict[int, tuple[int, int, int, int]]
@@ -717,10 +794,12 @@ def composite(
         as_layer: If True, treat the group as a layer (apply blend mode to backdrop)
 
     Returns:
-        Tuple of (color, shape, alpha) as float32 ndarrays with shape (height, width, channels):
-            - color: RGB/CMYK/Grayscale values in range [0.0, 1.0]
-            - shape: Layer shape/coverage mask in range [0.0, 1.0]
-            - alpha: Composite alpha channel in range [0.0, 1.0]
+        Tuple ``(color, shape, alpha)`` of float32 ndarrays with shape
+        ``(height, width, channels)``:
+
+        - ``color``: RGB/CMYK/Grayscale values in range [0.0, 1.0]
+        - ``shape``: Layer shape/coverage mask in range [0.0, 1.0]
+        - ``alpha``: Composite alpha channel in range [0.0, 1.0]
 
     Examples:
         >>> from psd_tools import PSDImage
@@ -905,17 +984,22 @@ def _is_background_layer(layer: "LayerProtocol") -> bool:
     )
 
 
-def _knockout_survival(silhouette: np.ndarray, paint_opacity: float) -> np.ndarray:
+def _knockout_survival(
+    silhouette: np.ndarray, paint_opacity: float, cut: np.ndarray | None = None
+) -> np.ndarray:
     """The share of a drop shadow left beneath a layer that knocks it out.
 
     ``paint_opacity`` is the fill opacity times the layer opacity. The layer is
     composited over the shadow by ``silhouette * paint_opacity``, and what the
     backdrop shows of the shadow through it is ``1 - silhouette`` whatever the
     paint opacity: a layer at full opacity cuts nothing until it is opaque, and
-    one with no paint cuts by its whole silhouette.
+    one with no paint cuts by its whole silhouette. ``cut`` is the coverage
+    that is knocked out beside the silhouette, a stroke effect's outside band.
     """
     covered = silhouette * paint_opacity
     remaining = np.float32(1.0) - covered
+    if cut is not None:
+        silhouette = np.minimum(silhouette + cut, np.float32(1.0))
     survival = np.divide(
         np.float32(1.0) - silhouette,
         remaining,
@@ -1450,6 +1534,7 @@ class Compositor:
         self._layer_filter = layer_filter
         self._force = force
         self._mask_repeats: dict[int, bool] = {}
+        self._vector_stored: dict[int, bool] = {}
         self._stored_fallback: set[int] = set()
         # How a one-channel array becomes this compositor's width. Carried
         # rather than derived because the four sites that need it below are
@@ -1532,7 +1617,7 @@ class Compositor:
             source = replace(
                 source,
                 color=self._apply_clip_layers(
-                    clip_layers, source.color, np.ones_like(source.alpha)
+                    clip_layers, source.color, np.ones_like(source.alpha), base=layer
                 ),
             )
         if outer and _composites_as_passthrough(source, layer.blend_mode):
@@ -2241,12 +2326,26 @@ class Compositor:
         vector mask, which a centred or outer stroke reaches past.
         """
         color, own_shape = self._read_object(layer)
-        shape = self._place_object_shape(color, own_shape, layer.bbox, self._viewport)
-
-        if color is None:
-            color = np.ones((self.height, self.width, 1), dtype=np.float32)
+        if color is not None and color.size and self._fill_reaches_feather(layer):
+            shape = np.zeros((self.height, self.width, 1), dtype=np.float32)
+            colour = np.zeros((self.height, self.width, color.shape[2]), np.float32)
+            left, top, right, bottom = utils.intersect(
+                self._viewport, _feather_reach(layer)
+            )
+            if right > left:
+                rows = slice(top - self._viewport[1], bottom - self._viewport[1])
+                columns = slice(left - self._viewport[0], right - self._viewport[0])
+                shape[rows, columns] = 1.0
+                colour[rows, columns] = color[0, 0]
+            color = colour
         else:
-            color = paste(self._viewport, layer.bbox, color, 1.0)
+            shape = self._place_object_shape(
+                color, own_shape, layer.bbox, self._viewport
+            )
+            if color is None:
+                color = np.ones((self.height, self.width, 1), dtype=np.float32)
+            else:
+                color = paste(self._viewport, layer.bbox, color, 1.0)
 
         alpha = shape * 1.0  # Constant factor is always 1.
         fill_off = utils.is_fill_disabled(layer)
@@ -2353,6 +2452,7 @@ class Compositor:
             or self._redraws(layer)
             or mask.real_flags is not None
             or mask.bbox != layer.bbox
+            or any(self._mask_feathers(layer))
         ):
             return False
         if mask.parameters and any(
@@ -2376,6 +2476,94 @@ class Compositor:
             and bool(np.array_equal(shape, stored))
         )
 
+    def _fill_reaches_feather(self, layer: Layer) -> bool:
+        """Whether a solid fill is to cover what its feathered mask bleeds onto.
+
+        The stored box of a solid fill is only as large as the mask it was made
+        with, and the fill itself has no edge: a mask blurred past that box
+        shows the colour there. Other fills lay their geometry out across
+        their box, so they keep it.
+        """
+        return (
+            isinstance(layer, FillLayer)
+            and layer.kind == "solidcolorfill"
+            and layer.vector_mask is None
+            and not utils.is_fill_disabled(layer)
+            and self._mask_feathers(layer)[0] > 0.0
+        )
+
+    def _mask_feathers(self, layer: Layer) -> tuple[float, float]:
+        """The user and vector mask feather this layer renders, ``0.0`` for none.
+
+        The real user mask channel is read as it stands, as is the stored
+        channel of a mask rendered from a vector mask: neither is blurred here.
+        """
+        mask = layer.mask
+        if (
+            mask is None
+            or mask.disabled
+            or mask.parameters is None
+            or (mask.has_real() and not self._effective_force(layer))
+        ):
+            return 0.0, 0.0
+        user = feather.feather_radius(mask.parameters.user_mask_feather)
+        vector_feather = feather.feather_radius(mask.parameters.vector_mask_feather)
+        if mask.flags.user_mask_from_render and layer.vector_mask is not None:
+            user = 0.0
+        return user, vector_feather
+
+    def _feather_domain(self, layer: Layer) -> tuple[int, int, int, int] | None:
+        """The canvas, for a mask that meets it; its edge pixel continues past it."""
+        assert layer.mask is not None
+        canvas = (0, 0, layer._psd.width, layer._psd.height)
+        if utils.intersect(canvas, layer.mask.bbox) == (0, 0, 0, 0):
+            return None
+        return canvas
+
+    @staticmethod
+    def _stored_geometry(layer: Layer) -> tuple[tuple[int, int, int, int], float]:
+        """The box and background of the stored user mask channel, not the real one."""
+        assert layer.mask is not None
+        data = layer.mask._data
+        return (data.left, data.top, data.right, data.bottom), (
+            data.background_color / 255.0
+        )
+
+    def _mask_is_vector(self, layer: Layer) -> bool:
+        """Whether the stored mask is the vector path alone, over the canvas."""
+        known = self._vector_stored.get(id(layer))
+        if known is None:
+            assert layer.mask is not None
+            canvas = (0, 0, layer._psd.width, layer._psd.height)
+            self._feather_check(layer)(canvas[2], canvas[3])
+            stored = layer.numpy("mask", real_mask=False)
+            box, background = self._stored_geometry(layer)
+            known = stored is not None and bool(
+                np.abs(
+                    paste(canvas, box, stored, background)
+                    - vector.draw_vector_mask(layer, canvas)
+                ).max()
+                <= _VECTOR_MATCH
+            )
+            self._vector_stored[id(layer)] = known
+        return known
+
+    def _feather_check(self, layer: Layer) -> Callable[[int, int], None]:
+        """The allocation guard for a feather blur's working arrays."""
+
+        def check(columns: int, rows: int) -> None:
+            check_pixel_size(
+                columns,
+                rows,
+                1,
+                layer._psd._max_alloc_bytes,
+                estimated_bytes=columns * rows * feather.BLUR_BYTES,
+                warn=False,
+                max_dimension=dimension_limit(layer._psd.version),
+            )
+
+        return check
+
     def _get_mask(
         self,
         layer: Layer,
@@ -2395,19 +2583,61 @@ class Compositor:
         if viewport is None:
             viewport = self._viewport
         shape: float | np.ndarray = 1.0
+        user_feather, vector_feather = self._mask_feathers(layer)
+        vector_drawn: np.ndarray | None = None
+        vector_box = viewport
+        stored_is_vector = False
+        if (
+            vector_feather
+            and clip_to_path
+            and layer.mask is not None
+            and layer.vector_mask is not None
+            and not layer.vector_mask.disabled
+            and (self._redraws(layer) or not utils.has_fill(layer))
+        ):
+            # Photoshop stores a vector mask as a rendered user mask, so the
+            # stored channel already holds the path, hard. It is the path
+            # alone when it matches the path as drawn; alongside a user mask
+            # the two cannot be told apart, and neither is feathered.
+            vector_box = feather.grown_viewport(viewport, vector_feather)
+            check = self._feather_check(layer)
+            check(vector_box[2] - vector_box[0], vector_box[3] - vector_box[1])
+            vector_drawn = vector.draw_vector_mask(layer, vector_box)
+            if layer.mask.flags.user_mask_from_render:
+                stored_is_vector = self._mask_is_vector(layer)
+                if not stored_is_vector:
+                    vector_feather = 0.0
+                    vector_drawn = None
         if (
             layer.mask is not None
             and not layer.mask.disabled
+            and not stored_is_vector
             and not self._mask_repeats_shape(layer)
         ):
             mask = layer.numpy("mask", real_mask=not self._effective_force(layer))
             if mask is not None:
-                shape = paste(
-                    viewport,
-                    layer.mask.bbox,
-                    mask,
-                    layer.mask.background_color / 255.0,
-                )
+                if user_feather:
+                    box, background = (
+                        (layer.mask.bbox, layer.mask.background_color / 255.0)
+                        if not self._effective_force(layer)
+                        else self._stored_geometry(layer)
+                    )
+                    shape = feather.blurred_coverage(
+                        viewport,
+                        box,
+                        mask,
+                        background,
+                        user_feather,
+                        domain=self._feather_domain(layer),
+                        check=self._feather_check(layer),
+                    )
+                else:
+                    shape = paste(
+                        viewport,
+                        layer.mask.bbox,
+                        mask,
+                        layer.mask.background_color / 255.0,
+                    )
             if layer.mask.parameters:
                 density = layer.mask.parameters.user_mask_density
                 if density is None:
@@ -2424,6 +2654,7 @@ class Compositor:
             and not layer.vector_mask.disabled
             and (
                 self._redraws(layer)
+                or stored_is_vector
                 or (
                     not utils.has_fill(layer)
                     and layer.mask is not None
@@ -2431,7 +2662,17 @@ class Compositor:
                 )
             )
         ):
-            shape *= vector.draw_vector_mask(layer, viewport)
+            if vector_drawn is None:
+                shape *= vector.draw_vector_mask(layer, viewport)
+            else:
+                shape *= feather.blurred_coverage(
+                    viewport,
+                    vector_box,
+                    vector_drawn,
+                    0.0,
+                    vector_feather,
+                    check=self._feather_check(layer),
+                )
 
             if layer.mask is not None and layer.mask.parameters:
                 density_v = layer.mask.parameters.vector_mask_density
@@ -2451,9 +2692,12 @@ class Compositor:
         return float(shape), opacity
 
     def _get_stroke(
-        self, layer: Layer, path: np.ndarray | None = None
+        self,
+        layer: Layer,
+        path: np.ndarray | None = None,
+        viewport: tuple[int, int, int, int] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Get stroke source.
+        """Get stroke source, on ``viewport`` or this compositor's.
 
         The fill is drawn on the layer's box grown by the stroke width and
         pasted onto this compositor's viewport, but laid out across the path's
@@ -2466,6 +2710,8 @@ class Compositor:
         """
         if layer.stroke is None:
             raise ValueError("Layer does not have stroke data.")
+        if viewport is None:
+            viewport = self._viewport
         desc = layer.stroke._data
         try:
             width = math.ceil(vector.stroke_width_px(desc))
@@ -2482,7 +2728,7 @@ class Compositor:
         if fill_bbox[0] < fill_bbox[2] and fill_bbox[1] < fill_bbox[3]:
             check_growth(
                 (fill_bbox[2] - fill_bbox[0]) * (fill_bbox[3] - fill_bbox[1]),
-                max(_pixels(self._viewport), _pixels(layer.bbox)),
+                max(_pixels(viewport), _pixels(layer.bbox)),
                 _STROKE_GROWTH,
             )
             check_pixel_size(
@@ -2513,8 +2759,8 @@ class Compositor:
             raise ValueError(
                 "Unsupported stroke fill descriptor in layer strokeStyleContent"
             )
-        color = paste(self._viewport, fill_bbox, color, 1.0)
-        shape = vector.draw_stroke(layer, self._viewport, path)
+        color = paste(viewport, fill_bbox, color, 1.0)
+        shape = vector.draw_stroke(layer, viewport, path)
         opacity = desc.get("strokeStyleOpacity", 100.0) / 100.0
         alpha = shape * opacity
         return color, shape, alpha
@@ -2591,6 +2837,13 @@ class Compositor:
         if vx0 <= x0 and vy0 <= y0 and x1 <= vx1 and y1 <= vy1:
             return paste(viewport, self._viewport, shape)
 
+        return self._read_traced(layer, viewport, traces_mask)
+
+    def _read_traced(
+        self, layer: Layer, viewport: tuple[int, int, int, int], traces_mask: bool
+    ) -> np.ndarray:
+        """The coverage a stroke effect is traced from, read on ``viewport``."""
+        x0, y0, x1, y1 = viewport
         # TODO: a group whose stroke traces its mask -- ``force`` with a vector
         # mask on the group -- gets the mask outline alone, which for a group
         # bears no relation to where its contents are. Pre-existing, unreachable
@@ -2727,13 +2980,57 @@ class Compositor:
         """
         if layer.is_group():
             own = self._get_group_shape(layer, viewport, alpha=True)
-        else:
-            own = self._get_object_shape(layer, viewport)
-            # A redrawn shape with its fill off has no coverage of its own.
-            if utils.is_fill_disabled(layer) and self._redraws(layer):
-                own = own * 0.0
+            return utils.clip(own * self._get_mask(layer, viewport))
+        object_shape = own = self._get_object_shape(layer, viewport)
+        # A redrawn shape with its fill off has no coverage of its own.
+        fill_off = utils.is_fill_disabled(layer) and self._redraws(layer)
+        if fill_off:
+            own = own * 0.0
         mask = self._get_mask(layer, viewport)
-        return utils.clip(own * mask)
+        silhouette = own * mask
+        if self._has_redrawn_stroke(layer):
+            try:
+                silhouette = silhouette + self._cast_stroke(
+                    layer, viewport, own, object_shape * mask, fill_off
+                )
+            except paint._UnreadableDescriptor as error:
+                logger.debug("Cannot read the stroke of %s: %s", layer, error)
+            except _UNREADABLE as error:
+                logger.debug("Cannot cast the stroke of %s: %s", layer, error)
+        return utils.clip(silhouette)
+
+    def _cast_stroke(
+        self,
+        layer: Layer,
+        viewport: tuple[int, int, int, int],
+        fill: np.ndarray,
+        masked_object: np.ndarray,
+        fill_off: bool,
+    ) -> np.ndarray:
+        """What a redrawn vector stroke adds to the silhouette beyond ``fill``.
+
+        The stroke's own alpha, where the fill leaves any, as
+        :py:meth:`_get_object` composites it, and only where that paints one:
+        an inner stroke is held inside the path, a centred or outer one is not
+        clipped to it, and with the fill off an inner one is the object's own
+        coverage times the stroke's (``masked_object``).
+        """
+        assert layer.stroke is not None
+        path = vector.draw_vector_mask(layer, viewport)
+        _, stroke, alpha = self._get_stroke(layer, path, viewport)
+        inner = layer.stroke.line_alignment is StrokeAlignment.INNER
+        if fill_off and inner:
+            return masked_object * alpha
+        if inner:
+            alpha = alpha * np.divide(
+                np.minimum(stroke, path),
+                stroke,
+                out=np.zeros_like(stroke),
+                where=stroke > 0,
+            )
+        covered = fill if inner else fill * path
+        alpha = alpha * (1.0 - covered)
+        return alpha * self._get_mask(layer, viewport, clip_to_path=False)
 
     def _apply_drop_shadows(self, layer: Layer) -> None:
         """Composite every drop shadow of the layer, beneath the layer.
@@ -2742,7 +3039,9 @@ class Compositor:
         is drawn on its own box, grown from :py:func:`_cast_bbox` so a group's
         has room for its children's effects, and cast from
         :py:meth:`_cast_shape` read on that box, so a layer that runs past the
-        viewport still casts from the part of it out of view (#804).
+        viewport still casts from the part of it out of view (#804). A shadow
+        cast from afar is drawn on a box around that part and placed where it
+        lands, and its knockout reads the silhouette there.
 
         The layer opacity fades the shadow with the layer, as it fades an
         outer stroke. Fill opacity does not: it fades the layer's own paint
@@ -2751,7 +3050,8 @@ class Compositor:
         shadow is cut under the silhouette it is cast from rather than under
         the layer's paint, as :py:func:`_knockout_survival` measures, so a
         layer faded by fill opacity shows the backdrop through itself and not
-        its shadow.
+        its shadow. The cut also takes in a stroke effect's band, which casts
+        nothing.
 
         Each effect is guarded as the strokes are, with the silhouette read
         outside both guards so that a fault compositing a group's contents is
@@ -2791,7 +3091,15 @@ class Compositor:
                 continue
             if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
                 continue
+            moved = drop_shadow_move(distance, angle, size, self._viewport)
             silhouette = self._cast_shape(layer, bbox)
+            # Where the shadow lands, which is not where a distant layer is.
+            landing = (
+                bbox[0] + moved[0],
+                bbox[1] + moved[1],
+                bbox[2] + moved[0],
+                bbox[3] + moved[1],
+            )
             try:
                 coverage = draw_drop_shadow(
                     bbox,
@@ -2800,6 +3108,7 @@ class Compositor:
                     angle=angle,
                     size=size,
                     spread=spread,
+                    moved=moved,
                 )
                 color, _ = paint.draw_solid_color_fill(
                     self._viewport, layer._psd.color_mode, shadow.descriptor
@@ -2808,14 +3117,57 @@ class Compositor:
                 logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
                 continue
             if knocks_out:
+                under = silhouette
+                if landing != bbox:
+                    under = self._cast_shape(layer, landing)
                 coverage = coverage * _knockout_survival(
-                    silhouette, fill_opacity * opacity
+                    under,
+                    fill_opacity * opacity,
+                    self._stroke_effect_cut(layer, landing, under),
                 )
-            coverage = paste(self._viewport, bbox, coverage)
+            coverage = paste(self._viewport, landing, coverage)
             if coverage.any():
                 self._apply_source(
                     color, coverage, coverage * effect_opacity * opacity, blend_mode
                 )
+
+    def _stroke_effect_cut(
+        self, layer: Layer, bbox: tuple[int, int, int, int], silhouette: np.ndarray
+    ) -> np.ndarray | None:
+        """The part of the layer's stroke effects beside ``silhouette``, or None.
+
+        A knockout is cut under the stroked layer, though the shadow is cast
+        from the fill alone.
+        """
+        if layer.is_group():
+            return None
+        traces_mask = (self._effective_force(layer) and layer.has_vector_mask()) or (
+            not layer.has_pixels() and utils.has_fill(layer)
+        )
+        cut: np.ndarray | None = None
+        for effect in _readable(layer, "stroke"):
+            try:
+                box = stroke_bbox(
+                    layer.bbox,
+                    effect.descriptor,
+                    layer._psd._max_alloc_bytes,
+                    max_dimension=dimension_limit(layer._psd.version),
+                )
+                if box[0] >= box[2] or box[1] >= box[3]:
+                    continue
+                traced = self._read_traced(layer, box, traces_mask)
+                _, band, inside = draw_stroke_effect_split(
+                    box, traced, effect.descriptor, layer._psd
+                )
+            except _UNREADABLE as error:
+                logger.debug("Cannot cut under a stroke effect of %s: %s", layer, error)
+                continue
+            band = paste(bbox, box, band)
+            inside = paste(bbox, box, inside)
+            beside = np.minimum(band - np.minimum(inside, silhouette), 1.0 - silhouette)
+            beside = np.maximum(beside, 0.0)
+            cut = beside if cut is None else np.minimum(cut + beside, 1.0)
+        return cut
 
     def _add_stroke_effects(
         self,

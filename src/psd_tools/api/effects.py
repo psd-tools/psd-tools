@@ -53,6 +53,14 @@ _EFFECTS_TAGS = (
     Tag.OBJECT_BASED_EFFECTS_LAYER_INFO_V1,
 )
 
+_MULTI_EFFECT_KEYS = {
+    b"DrSh": b"dropShadowMulti",
+    b"IrSh": b"innerShadowMulti",
+    b"SoFi": b"solidFillMulti",
+    b"GrFl": b"gradientFillMulti",
+    b"FrFX": b"frameFXMulti",
+}
+
 
 def _master_switch(data: Descriptor | None) -> bool:
     """Whether the master fx switch is on. False when there is no block."""
@@ -67,10 +75,15 @@ class Effects:
     descriptor, so an edit made underneath shows through, and :py:attr:`items`
     hands out a fresh list that cannot write back into the proxy.
 
-    Only effects that are present and that this version can interpret are
-    kept: one that is not present, and one whose effect class has no handler
-    here, are both skipped. A layer whose effects block did not parse at all
+    Only effects that this version can interpret are kept: one that is neither
+    present nor enabled, and one whose effect class has no handler here, are
+    both skipped. A layer whose effects block did not parse at all
     has no effects.
+
+    For drop shadow, inner shadow, color overlay, gradient overlay and stroke,
+    a multi-effect list replaces the single effect, even when the list is empty
+    or has no enabled entries. A multi value that is not a list leaves the
+    single effect in place.
 
     The block itself is not this proxy's subject. Photoshop creates it with
     the first effect attached and leaves it behind once the last is removed,
@@ -111,15 +124,26 @@ class Effects:
         items: list[_Effect] = []
         if data is None:
             return items
+        superseded = {
+            single
+            for single, multi in _MULTI_EFFECT_KEYS.items()
+            if isinstance(data.get(multi), List)
+        }
         for key in data:
+            if key in superseded:
+                continue
             value = data[key]
             if not isinstance(value, List):
                 value = [value]
             for item in value:
-                # Keep only present effects.
+                # Photoshop draws an enabled effect whatever ``present`` says,
+                # and writes unused ones as neither (#1149).
                 if not (
                     isinstance(item, Descriptor)
-                    and get_scalar(item, b"present", bool, False)
+                    and (
+                        get_scalar(item, b"present", bool, False)
+                        or get_scalar(item, Key.Enabled, bool, False)
+                    )
                 ):
                     continue
                 kls = _TYPES.get(item.classID)
@@ -231,12 +255,10 @@ class _Effect(_EffectProtocol):
 
     @property
     def present(self) -> bool:
-        """Whether the effect has an entry in the layer's fx list.
+        """The effect's stored ``present`` flag.
 
-        It is the flag :py:class:`Effects` filters on, so it is True for every
-        effect a listing hands out and distinguishes nothing within one. It
-        says so only as of that listing, though: clear it on an effect you are
-        holding and this reports False, while the next listing drops it.
+        Photoshop draws an effect by :py:attr:`enabled` alone, so an enabled
+        effect can report False here.
         """
         return get_scalar(self.descriptor, b"present", bool, False)
 

@@ -123,6 +123,47 @@ def test_layerless_spot_channel_is_not_promoted_to_transparency() -> None:
     assert spot.getextrema() == (64, 64)
 
 
+def test_layerless_spot_channel_before_transparency_survives_first_layer() -> None:
+    """Identifiers [1, 0] put transparency after a spot plane the layer count cannot name."""
+    psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
+    header = psd._record.header
+    header.channels = 5
+    plane = lambda value: np.full(24, value, np.uint8).tobytes()  # noqa: E731
+    psd._record.image_data.set_data([plane(0)] * 3 + [plane(77), plane(200)], header)
+    psd.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
+        key=Resource.ALPHA_IDENTIFIERS,
+        data=AlphaIdentifiers([1, 0]),  # type: ignore[arg-type,list-item]
+    )
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    loaded = PSDImage.open(buffer)
+    assert get_transparency_index(loaded) == 4
+
+    loaded.create_pixel_layer(Image.new("RGBA", (6, 4), (255, 0, 0, 128)))
+    buffer = io.BytesIO()
+    loaded.save(buffer)
+    buffer.seek(0)
+    spot = PSDImage.open(buffer).topil(channel=3)
+    assert spot is not None
+    assert spot.getextrema() == (77, 77)
+
+
+def test_lab_scalar_background_widens_to_neutral_chroma_on_save() -> None:
+    """A scalar background is one lightness component, as it is when compositing."""
+    pytest.importorskip("scipy")
+    psd = PSDImage.new("RGB", (4, 2))
+    psd._record.header.color_mode = ColorMode.LAB
+    psd.background_color = 1.0
+    psd.create_pixel_layer(Image.new("RGBA", (2, 2), (0, 0, 0, 255)))
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    uncovered = PSDImage.open(buffer).toarray("color")[:, 3]
+    neutral = 128 / 255
+    np.testing.assert_allclose(uncovered, [[1.0, neutral, neutral]] * 2, atol=1 / 255)
+
+
 @pytest.mark.parametrize(
     "filename",
     [
