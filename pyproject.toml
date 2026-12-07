@@ -124,7 +124,7 @@ convention = "pep257"
 files = ["src/psd_tools", "tests", "tools", "docs/conf.py"]
 
 [[tool.mypy.overrides]]
-module = ["IPython.*"]
+module = ["IPython.*", "aggdraw"]
 ignore_missing_imports = true
 
 [tool.cibuildwheel]
