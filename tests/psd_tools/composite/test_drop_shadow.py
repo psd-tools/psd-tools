@@ -1090,19 +1090,6 @@ _UNSETTLED: dict[tuple[str, str], str] = {
         "effects/drop-shadow-spread.psd",
         "soft-spread100",
     ): "spread on a soft edge (#1075)",
-    **{
-        ("effects/drop-shadow-blend-modes.psd", mode): "eight blend modes (#1076)"
-        for mode in (
-            "colorBurn",
-            "colorDodge",
-            "linearBurn",
-            "linearDodge",
-            "linearLight",
-            "vividLight",
-            "hardMix",
-            "difference",
-        )
-    },
 }
 
 
