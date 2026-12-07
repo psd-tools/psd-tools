@@ -396,7 +396,7 @@ def _cast_bbox(
     """
     if layer.is_group():
         return _content_bbox(layer, memo)
-    bbox = _vector_stroke_reach(layer)
+    bbox = utils.union_bbox(_vector_stroke_reach(layer), _feather_reach(layer))
     stroke = layer.stroke if layer.has_vector_mask() else None
     if (
         stroke is not None
@@ -2336,7 +2336,25 @@ class Compositor:
     ) -> np.ndarray:
         """The layer's own coverage on ``viewport``, before its mask."""
         color, shape = self._read_object(layer)
+        if color is not None and color.size and self._fill_reaches_feather(layer):
+            return self._feather_reach_shape(layer, viewport)
         return self._place_object_shape(color, shape, layer.bbox, viewport)
+
+    @staticmethod
+    def _feather_reach_shape(
+        layer: Layer, viewport: tuple[int, int, int, int]
+    ) -> np.ndarray:
+        """Full coverage over the solid fill's box grown by its mask's feather."""
+        shape = np.zeros(
+            (viewport[3] - viewport[1], viewport[2] - viewport[0], 1), np.float32
+        )
+        left, top, right, bottom = utils.intersect(viewport, _feather_reach(layer))
+        if right > left:
+            shape[
+                top - viewport[1] : bottom - viewport[1],
+                left - viewport[0] : right - viewport[0],
+            ] = 1.0
+        return shape
 
     def _has_redrawn_stroke(self, layer: Layer) -> bool:
         """Whether this layer's vector stroke is drawn from the path.
@@ -2363,16 +2381,9 @@ class Compositor:
         """
         color, own_shape = self._read_object(layer)
         if color is not None and color.size and self._fill_reaches_feather(layer):
-            shape = np.zeros((self.height, self.width, 1), dtype=np.float32)
+            shape = self._feather_reach_shape(layer, self._viewport)
             colour = np.zeros((self.height, self.width, color.shape[2]), np.float32)
-            left, top, right, bottom = utils.intersect(
-                self._viewport, _feather_reach(layer)
-            )
-            if right > left:
-                rows = slice(top - self._viewport[1], bottom - self._viewport[1])
-                columns = slice(left - self._viewport[0], right - self._viewport[0])
-                shape[rows, columns] = 1.0
-                colour[rows, columns] = color[0, 0]
+            colour[shape[..., 0] > 0] = color[0, 0]
             color = colour
         else:
             shape = self._place_object_shape(

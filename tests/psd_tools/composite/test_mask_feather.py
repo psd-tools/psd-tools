@@ -185,3 +185,15 @@ def test_mask_beyond_the_canvas_does_not_clamp_its_feather_away() -> None:
     rendered = psd.composite(force=True, ignore_preview=True).convert("RGB")
     red = np.asarray(rendered, dtype=float)[:, :, 0]
     assert red[110, 0] > 0
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_shadow_of_a_feathered_fill_is_cast_from_the_blurred_silhouette(
+    force: bool,
+) -> None:
+    # A black 20 px shadow at 135 degrees under a fill cropped to its mask box.
+    name = "mask-feather-fill-selection-21-shadow"
+    rendered = _render(name, force)
+    np.testing.assert_allclose(rendered, _preview(name), atol=PREVIEW_TOLERANCE, rtol=0)
+    _, _, right, bottom = MASK_BOX
+    assert rendered[bottom + 5, right + 5, 1] < 250

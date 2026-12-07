@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A drop shadow of a solid fill with a feathered mask is now cast from the
+  blurred silhouette, bleed included, not clipped to the layer's box. Affects
+  ``force=True`` renders and any fill whose box is cropped to its mask. (#1137)
+
 - [fix] A drop shadow in Color Burn, Color Dodge, Linear Burn, Linear Dodge, Linear Light,
   Vivid Light, Hard Mix or Difference now blends as Photoshop does. Affects any
   render of a layer with such a shadow. (#1076)
