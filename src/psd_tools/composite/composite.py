@@ -2344,10 +2344,26 @@ class Compositor:
         return covered
 
     def _get_object_shape(
-        self, layer: Layer, viewport: tuple[int, int, int, int]
+        self,
+        layer: Layer,
+        viewport: tuple[int, int, int, int],
+        casting: bool = False,
     ) -> np.ndarray:
-        """The layer's own coverage on ``viewport``, before its mask."""
+        """The layer's own coverage on ``viewport``, before its mask.
+
+        ``casting`` reads the coverage a shadow is cast from, which is whole for
+        a fill :py:meth:`_fill_casts_past_canvas`.
+        """
         color, shape = self._read_object(layer)
+        if (
+            color is not None
+            and color.size
+            and casting
+            and self._fill_casts_past_canvas(layer)
+        ):
+            return np.ones(
+                (viewport[3] - viewport[1], viewport[2] - viewport[0], 1), np.float32
+            )
         if color is not None and color.size and self._fill_reaches_feather(layer):
             return self._feather_reach_shape(layer, viewport)
         return self._place_object_shape(color, shape, layer.bbox, viewport)
@@ -2550,6 +2566,27 @@ class Compositor:
             and not utils.is_fill_disabled(layer)
             and self._mask_feathers(layer)[0] > 0.0
         )
+
+    def _fill_casts_past_canvas(self, layer: Layer) -> bool:
+        """Whether a solid fill's shadow is cast from beyond the canvas edge.
+
+        A fill has no edge of its own, so a layer box that meets the canvas
+        does not end there: what its mask leaves covered past the canvas,
+        which is the mask's background, is shifted onto the canvas edge by the
+        shadow's offset.
+        """
+        if (
+            not isinstance(layer, FillLayer)
+            or layer.kind != "solidcolorfill"
+            or layer.vector_mask is not None
+            or utils.is_fill_disabled(layer)
+            or layer.mask is None
+            or layer.mask.disabled
+            or layer.mask.background_color <= 0
+        ):
+            return False
+        canvas = (0, 0, layer._psd.width, layer._psd.height)
+        return utils.intersect(canvas, layer.bbox) == canvas
 
     def _mask_feathers(self, layer: Layer) -> tuple[float, float]:
         """The user and vector mask feather this layer renders, ``0.0`` for none.
@@ -3040,7 +3077,7 @@ class Compositor:
         if layer.is_group():
             own = self._get_group_shape(layer, viewport, alpha=True)
             return utils.clip(own * self._get_mask(layer, viewport))
-        object_shape = own = self._get_object_shape(layer, viewport)
+        object_shape = own = self._get_object_shape(layer, viewport, casting=True)
         # A redrawn shape with its fill off has no coverage of its own.
         fill_off = utils.is_fill_disabled(layer) and self._redraws(layer)
         if fill_off:
@@ -3129,6 +3166,7 @@ class Compositor:
         cast_from = _cast_bbox(
             layer, self._cache.content_bboxes, self._fill_reaches_feather(layer)
         )
+        casts_past_canvas = self._fill_casts_past_canvas(layer)
         for effect in shadows:
             shadow = cast(DropShadow, effect)
             try:
@@ -3139,8 +3177,17 @@ class Compositor:
                 effect_opacity = min(max(shadow.opacity, 0.0), 100.0) / 100.0
                 blend_mode = shadow.blend_mode
                 knocks_out = shadow.layer_knocks_out
+                source = cast_from
+                if casts_past_canvas:
+                    reach = math.ceil(abs(distance) + max(size, 0.0)) + 2
+                    source = (
+                        cast_from[0] - reach,
+                        cast_from[1] - reach,
+                        cast_from[2] + reach,
+                        cast_from[3] + reach,
+                    )
                 bbox = drop_shadow_bbox(
-                    cast_from,
+                    source,
                     distance,
                     angle,
                     size,
