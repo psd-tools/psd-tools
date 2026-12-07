@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from psd_tools import PSDImage
+from psd_tools.composite.composite import Compositor
 
 from ..utils import full_name
 
@@ -38,3 +39,26 @@ def test_shadow_of_a_full_canvas_fill_shades_the_opposite_edges(
         np.testing.assert_allclose(
             rendered[strip], expected[strip], atol=PREVIEW_TOLERANCE, rtol=0
         )
+
+
+def test_cast_shape_keeps_a_mask_the_stored_shape_repeats(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psd = PSDImage.open(full_name("masks/mask-fill-canvas-edge-shadow-135.psd"))
+    layer = next(layer for layer in psd.descendants() if layer.kind == "solidcolorfill")
+    box = (0, 0, psd.width, psd.height)
+    compositor = Compositor(
+        box,
+        np.ones((psd.height, psd.width, 3), dtype=np.float32),
+        np.zeros((psd.height, psd.width, 1), dtype=np.float32),
+    )
+    stored = np.zeros((psd.height, psd.width, 1), dtype=np.float32)
+    stored[75:225, 100:300] = 1.0
+    color = np.ones((1, 1, 3), dtype=np.float32)
+    monkeypatch.setattr(compositor, "_read_object", lambda _: (color, stored))
+    monkeypatch.setattr(compositor, "_mask_repeats_shape", lambda _: True)
+    grown = (-20, -20, psd.width + 20, psd.height + 20)
+    cast = compositor._get_object_shape(layer, grown, casting=True)
+    assert cast[20 + 150, 20 + 200, 0] == 1.0
+    assert cast[20 + 10, 20 + 150, 0] == 0.0
+    assert cast[0, 0, 0] == 1.0

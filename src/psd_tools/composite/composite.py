@@ -2361,6 +2361,15 @@ class Compositor:
             and casting
             and self._fill_casts_past_canvas(layer)
         ):
+            if self._mask_repeats_shape(layer):
+                # The stored shape is the mask, which is not applied again.
+                assert layer.mask is not None and shape is not None
+                return paste(
+                    viewport,
+                    layer.bbox,
+                    shape,
+                    layer.mask.background_color / 255.0,
+                )
             return np.ones(
                 (viewport[3] - viewport[1], viewport[2] - viewport[0], 1), np.float32
             )
