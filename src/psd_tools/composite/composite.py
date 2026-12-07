@@ -103,6 +103,18 @@ def _pixels(bbox: tuple[int, int, int, int]) -> int:
 # Not here, deliberately: ``ImportError``, which names the package that would
 # have drawn the effect, and ``AssertionError``, which states an invariant of
 # this module rather than a property of the file (#826).
+# Modes whose neutral source leaves the backdrop alone. A drop shadow blends
+# the source pulled toward it by its coverage, not the full source mixed in.
+_NEUTRAL_SOURCE = {
+    BlendMode.COLOR_BURN: 1.0,
+    BlendMode.LINEAR_BURN: 1.0,
+    BlendMode.COLOR_DODGE: 0.0,
+    BlendMode.LINEAR_DODGE: 0.0,
+    BlendMode.DIFFERENCE: 0.0,
+    BlendMode.LINEAR_LIGHT: 0.5,
+    BlendMode.VIVID_LIGHT: 0.5,
+}
+
 _UNREADABLE = (
     AttributeError,
     KeyError,
@@ -1964,6 +1976,7 @@ class Compositor:
         blend_mode: BlendMode,
         knockout: Knockout = Knockout.NONE,
         dodge_factor: float | np.ndarray | None = None,
+        scale_source: bool = False,
     ) -> None:
         color = self._fit_source(color)
         knockout_color, knockout_alpha = self._knockout_backdrop(knockout)
@@ -1991,6 +2004,29 @@ class Compositor:
                 dodge_factor,
                 out=np.zeros_like(blended),
                 where=dodge_factor > 0,
+            )
+        elif scale_source and (
+            blend_mode == BlendMode.HARD_MIX or blend_mode in _NEUTRAL_SOURCE
+        ):
+            if blend_mode == BlendMode.HARD_MIX:
+                # Linear burn and dodge pushed by alpha / (1 - alpha), which
+                # reaches the hard threshold as alpha reaches 1.
+                weight = np.divide(
+                    alpha, 1.0 - alpha, out=np.zeros_like(alpha), where=alpha < 1.0
+                )
+                scaled = np.where(
+                    alpha < 1.0,
+                    np.clip(color_b + weight * (color_b + color - 1.0), 0.0, 1.0),
+                    blend_fn(color_b, color),
+                )
+            else:
+                neutral = np.float32(_NEUTRAL_SOURCE[blend_mode])
+                scaled = blend_fn(color_b, neutral + alpha * (color - neutral))
+            blended = color_b + np.divide(
+                scaled - color_b,
+                alpha,
+                out=np.zeros_like(scaled),
+                where=alpha > 0,
             )
         else:
             blended = blend_fn(color_b, color)
@@ -3128,7 +3164,11 @@ class Compositor:
             coverage = paste(self._viewport, landing, coverage)
             if coverage.any():
                 self._apply_source(
-                    color, coverage, coverage * effect_opacity * opacity, blend_mode
+                    color,
+                    coverage,
+                    coverage * effect_opacity * opacity,
+                    blend_mode,
+                    scale_source=True,
                 )
 
     def _stroke_effect_cut(
