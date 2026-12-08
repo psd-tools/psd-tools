@@ -114,8 +114,7 @@ def test_export_alpha_endpoint_tolerance(
     monkeypatch.setattr(composite_module, "composite", rendered)
     image = psd.composite(ignore_preview=True, force=force, apply_icc=False)
     expected_alpha = (255 * alpha[:, :, 0]).astype(np.uint8)
-    if mode == "RGB" and depth == 8:
-        expected_alpha[:, 4:] = 255
+    expected_alpha[:, 4:] = 255
     np.testing.assert_array_equal(np.asarray(image)[:, :, -1], expected_alpha)
     np.testing.assert_array_equal(
         np.asarray(image)[:, :, :-1], (255 * color).astype(np.uint8)
@@ -149,3 +148,29 @@ def test_opaque_union_export_backdrop(force: bool, backdrop: str) -> None:
         np.testing.assert_array_equal(np.asarray(image)[:, :, 3], 255)
     np.testing.assert_array_equal(alpha, original_alpha)
     np.testing.assert_array_equal(color, original_color)
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("mode", ["CMYK", "LAB"])
+def test_export_alpha_endpoint_tolerance_deferred_modes(
+    monkeypatch: pytest.MonkeyPatch, force: bool, mode: str
+) -> None:
+    alpha = np.array([0.5, np.nextafter(np.float32(1), np.float32(0))], np.float32)
+    alpha = alpha.reshape(1, -1, 1)
+    channels = 4 if mode == "CMYK" else 3
+    color = np.zeros((1, 2, channels), dtype=np.float32)
+    psd = PSDImage.new(mode, (2, 1))
+    monkeypatch.setattr(
+        composite_module, "composite", lambda *a, **k: (color, alpha, alpha)
+    )
+    seen: list[np.ndarray] = []
+    original = composite_module.pil_io.post_process
+
+    def capture(image: Image.Image, alpha_image: Image.Image | None, *a: object):
+        assert alpha_image is not None
+        seen.append(np.asarray(alpha_image)[0])
+        return original(image, alpha_image, *a)
+
+    monkeypatch.setattr(composite_module.pil_io, "post_process", capture)
+    psd.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert seen[0].tolist() == [127, 255]
