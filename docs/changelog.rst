@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A drop shadow with Spread on a feathered or semi-transparent layer now grows
+  from the faintest edge, as Photoshop does, not from its brightest. Affects any
+  render of such a layer with Spread above 0. (#1075)
+
 - [fix] A drop shadow of a full-canvas solid fill under a mask is now cast from past
   the canvas edge, as Photoshop does, so it shades the edges opposite its offset.
   Affects any render of such a layer. (#1156)
