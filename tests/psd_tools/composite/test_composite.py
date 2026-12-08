@@ -2,6 +2,7 @@ import dataclasses
 import io
 import logging
 import sys
+from functools import partial
 from typing import Any, cast
 
 import numpy as np
@@ -22,15 +23,17 @@ from psd_tools.api.layers import (
 from psd_tools.api.mask import Mask
 from psd_tools.api.numpy_io import _image_data_peak_bytes
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.composite import composite, paint, utils, vector
+from psd_tools.composite import composite, paint, reach, utils, vector
 from psd_tools.composite.composite import (
     Compositor,
-    _content_bbox,
     _read_knockout,
-    _stroke_reach,
-    _vector_stroke_reach,
 )
 from psd_tools.composite.effects import stroke_bbox
+from psd_tools.composite.reach import (
+    content_bbox,
+    stroke_reach,
+    vector_stroke_reach,
+)
 from psd_tools.constants import (
     BlendMode,
     ColorMode,
@@ -1493,7 +1496,7 @@ def test_a_centered_vector_stroke_covers_both_sides_of_the_path() -> None:
     assert layer.stroke.line_alignment == "center"
 
     bbox = layer.bbox
-    assert _stroke_reach(layer) == (
+    assert stroke_reach(layer) == (
         bbox[0] - 30,
         bbox[1] - 30,
         bbox[2] + 30,
@@ -1544,7 +1547,7 @@ def test_accepts_keeps_a_layer_whose_stroke_reaches_into_the_viewport() -> None:
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
     layer = psd[0]
     assert layer.bbox == (8, 8, 24, 24)
-    assert _stroke_reach(layer) == (4, 4, 28, 28)
+    assert stroke_reach(layer) == (4, 4, 28, 28)
 
     def compositor_on(viewport: tuple[int, int, int, int]) -> Compositor:
         height, width = viewport[3] - viewport[1], viewport[2] - viewport[0]
@@ -1559,7 +1562,7 @@ def test_accepts_keeps_a_layer_whose_stroke_reaches_into_the_viewport() -> None:
     assert compositor_on(reaches_in)._accepts(layer, clip_compositing=False)
 
     clears_it = (0, 0, 4, 32)
-    assert utils.intersect(clears_it, _stroke_reach(layer)) == (0, 0, 0, 0)
+    assert utils.intersect(clears_it, stroke_reach(layer)) == (0, 0, 0, 0)
     assert not compositor_on(clears_it)._accepts(layer, clip_compositing=False)
 
 
@@ -1673,7 +1676,7 @@ def test_a_shapeless_layer_off_the_viewport_does_not_flood_it() -> None:
 def test_an_unmeasurable_stroke_falls_back_to_the_layer_box(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A descriptor ``_stroke_reach()`` cannot read must not break the cull.
+    """A descriptor ``stroke_reach()`` cannot read must not break the cull.
 
     #808 reaches the fallback only while measuring a group's children, but the
     cull runs it for every non-group layer of every document, so a descriptor
@@ -1697,8 +1700,8 @@ def test_an_unmeasurable_stroke_falls_back_to_the_layer_box(
     for effect in broken:
         effect.descriptor[Key.SizeKey] = "wide"
 
-    with caplog.at_level(logging.DEBUG, logger="psd_tools.composite.composite"):
-        assert _stroke_reach(layer) == layer.bbox, "measurement gave up"
+    with caplog.at_level(logging.DEBUG, logger="psd_tools.composite.reach"):
+        assert stroke_reach(layer) == layer.bbox, "measurement gave up"
     assert any(
         "Cannot measure a stroke effect" in record.message for record in caplog.records
     ), "the box matching bbox has to be the fallback, not an unmeasured layer"
@@ -1737,14 +1740,12 @@ def test_one_unmeasurable_stroke_keeps_the_reach_of_the_other() -> None:
     psd = PSDImage.open(full_name("effects/double-stroke-effects.psd"))
     layer = psd[1]
     outset, inset = list(layer.effects.find("stroke"))
-    assert _stroke_reach(layer) == (0, -1, 32, 31), "both strokes measured"
+    assert stroke_reach(layer) == (0, -1, 32, 31), "both strokes measured"
 
     outset.descriptor[Key.SizeKey] = "wide"
-    assert _stroke_reach(layer) == (1, 0, 31, 30), "the inset stroke's own box"
+    assert stroke_reach(layer) == (1, 0, 31, 30), "the inset stroke's own box"
     inset.descriptor[Key.SizeKey] = "wide"
-    assert _stroke_reach(layer) == _vector_stroke_reach(layer), (
-        "nothing left to measure"
-    )
+    assert stroke_reach(layer) == vector_stroke_reach(layer), "nothing left to measure"
 
 
 def test_accepts_honours_the_layer_filter() -> None:
@@ -2229,7 +2230,7 @@ def test_an_isolated_group_composites_on_its_contents_reach() -> None:
     outer = _grouped(psd, [inner], "Outer")
 
     assert outer.bbox == (8, 8, 24, 24), "the box the group used to composite on"
-    assert _content_bbox(outer) == (4, 4, 28, 28), "the 3 px outset stroke, two deep"
+    assert content_bbox(outer) == (4, 4, 28, 28), "the 3 px outset stroke, two deep"
 
 
 def test_content_bbox_counts_a_nested_groups_own_stroke() -> None:
@@ -2260,10 +2261,10 @@ def test_content_bbox_counts_a_nested_groups_own_stroke() -> None:
     outer = _grouped(psd, [inner], "Outer")
     inner.tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, effects)
 
-    assert _stroke_reach(layer) == (14, 14, 34, 34), "the layer's own size 1"
-    assert _stroke_reach(inner) == (11, 11, 37, 37), "the group's borrowed size 7"
+    assert stroke_reach(layer) == (14, 14, 34, 34), "the layer's own size 1"
+    assert stroke_reach(inner) == (11, 11, 37, 37), "the group's borrowed size 7"
     assert outer.bbox == (16, 16, 32, 32)
-    assert _content_bbox(outer) == (11, 11, 37, 37)
+    assert content_bbox(outer) == (11, 11, 37, 37)
 
 
 def test_content_bbox_spans_every_child_not_just_one() -> None:
@@ -2281,7 +2282,7 @@ def test_content_bbox_spans_every_child_not_just_one() -> None:
     group = _grouped(psd, [first, last], "Both")
 
     assert group.bbox == (16, 16, 160, 32)
-    assert _content_bbox(group) == (14, 11, 165, 37)
+    assert content_bbox(group) == (14, 11, 165, 37)
 
 
 def test_content_bbox_ignores_a_hidden_or_clipping_child() -> None:
@@ -2301,7 +2302,7 @@ def test_content_bbox_ignores_a_hidden_or_clipping_child() -> None:
         other.clipping = clip
 
         assert group.bbox == (16, 16, 32, 32), (hide, clip)
-        assert _content_bbox(group) == (14, 14, 34, 34), (hide, clip)
+        assert content_bbox(group) == (14, 14, 34, 34), (hide, clip)
 
 
 def test_content_bbox_is_not_dragged_to_the_origin_by_an_empty_child() -> None:
@@ -2321,7 +2322,7 @@ def test_content_bbox_is_not_dragged_to_the_origin_by_an_empty_child() -> None:
     group = _grouped(psd, [empty, stroked], "Both")
 
     assert group.bbox == (144, 16, 160, 32)
-    assert _content_bbox(group) == (139, 11, 165, 37)
+    assert content_bbox(group) == (139, 11, 165, 37)
 
 
 def test_content_bbox_of_a_group_whose_children_are_all_hidden() -> None:
@@ -2336,7 +2337,7 @@ def test_content_bbox_of_a_group_whose_children_are_all_hidden() -> None:
     layer.visible = False
 
     assert group.bbox == (0, 0, 0, 0)
-    assert _content_bbox(group) == (0, 0, 0, 0)
+    assert content_bbox(group) == (0, 0, 0, 0)
 
 
 def test_group_contents_are_measured_once_per_composite(
@@ -2350,13 +2351,13 @@ def test_group_contents_are_measured_once_per_composite(
     isolated groups, so depth 8 costs 36 measurements instead of 8.
 
     The 8 is the seven *inner* groups plus the one leaf layer, not the eight
-    groups: ``_get_group()`` asks ``_content_bbox()`` about the outermost group
+    groups: ``_get_group()`` asks ``content_bbox()`` about the outermost group
     directly, and only the children it descends to go through
-    ``_paint_bbox()``.
+    ``paint_bbox()``.
 
-    ``_paint_bbox()`` is the probe rather than the ``_stroke_reach()`` inside
-    it, because the memo under test is ``_content_bbox()``'s and
-    ``_content_bbox()`` is ``_paint_bbox()``'s only caller. ``_stroke_reach()``
+    ``paint_bbox()`` is the probe rather than the ``stroke_reach()`` inside
+    it, because the memo under test is ``content_bbox()``'s and
+    ``content_bbox()`` is ``paint_bbox()``'s only caller. ``stroke_reach()``
     has a second one -- the viewport cull calls it per layer (#815) -- so
     counting it would fold the cull's calls into a number that is meant to
     measure the memo alone.
@@ -2365,18 +2366,14 @@ def test_group_contents_are_measured_once_per_composite(
     any depth a real document reaches, and a timing assertion would be flaky
     without measuring anything the call count does not.
     """
-    # By name, because ``psd_tools.composite.composite`` as an attribute is the
-    # re-exported ``composite()`` function, not the module holding it.
-    module = sys.modules["psd_tools.composite.composite"]
-
     calls = []
-    real = module._paint_bbox
+    real = reach.paint_bbox
 
     def counting(layer: Layer, memo: Any) -> tuple[int, int, int, int]:
         calls.append(layer)
         return cast(tuple[int, int, int, int], real(layer, memo))
 
-    monkeypatch.setattr(module, "_paint_bbox", counting)
+    monkeypatch.setattr(reach, "paint_bbox", counting)
 
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
     node: Any = psd[0]
@@ -2414,7 +2411,7 @@ def test_an_artboard_still_clips_its_contents_to_its_frame() -> None:
     assert isinstance(artboard, Artboard)
     assert artboard.bbox == (0, 0, 64, 64)
     assert Group.extract_bbox(artboard) == (-1, -1, 65, 65), "children overhang"
-    assert _content_bbox(artboard) == artboard.bbox
+    assert content_bbox(artboard) == artboard.bbox
 
     image = psd.composite(ignore_preview=True, force=True)
     assert image is not None
@@ -2443,7 +2440,7 @@ def test_a_traced_group_shape_matches_the_one_it_composites_with() -> None:
             inner = (
                 compositor._viewport
                 if group.blend_mode == BlendMode.PASS_THROUGH
-                else utils.intersect(compositor._viewport, _content_bbox(group))
+                else utils.intersect(compositor._viewport, content_bbox(group))
             )
             if inner == (0, 0, 0, 0):
                 continue
@@ -2482,7 +2479,7 @@ def test_a_traced_group_shape_applies_the_groups_own_mask() -> None:
 def test_a_traced_artboard_keeps_its_frame_clip() -> None:
     """The re-read narrows its box exactly the way ``_get_group()`` does (#808).
 
-    ``_content_bbox()`` hands back an ``Artboard``'s frame verbatim, and
+    ``content_bbox()`` hands back an ``Artboard``'s frame verbatim, and
     intersecting with it is how the artboard clip is implemented, so a trace
     that skipped that step would follow the children out past the frame.
 
@@ -2497,7 +2494,7 @@ def test_a_traced_artboard_keeps_its_frame_clip() -> None:
     artboard = psd[0]
     assert isinstance(artboard, Artboard)
     assert artboard.blend_mode == BlendMode.PASS_THROUGH
-    assert _content_bbox(artboard) == artboard.bbox
+    assert content_bbox(artboard) == artboard.bbox
     assert Group.extract_bbox(artboard) == (-736, -356, 1420, 1061)
 
     left, top, right, bottom = artboard.bbox
@@ -2530,7 +2527,7 @@ def test_a_traced_group_keeps_its_boxes_apart() -> None:
     read it as though it started somewhere it does not.
 
     An isolated group is not a substitute here. Both of its boxes narrow to the
-    same ``_content_bbox()``, so it shares one cached array by design and only
+    same ``content_bbox()``, so it shares one cached array by design and only
     the ``paste()`` back differs -- which is correct, and measures nothing about
     the key.
     """
@@ -2646,18 +2643,18 @@ def test_a_layer_whose_repr_raises_does_not_abort_the_composite(
         )
     )
 
-    logger = logging.getLogger("psd_tools.composite.composite")
     records = _CountingHandler()
-    monkeypatch.setattr(logger, "propagate", False)
-    monkeypatch.setattr(logger, "handlers", [records])
+    for name in ("composite", "reach", "utils"):
+        logger = logging.getLogger(f"psd_tools.composite.{name}")
+        monkeypatch.setattr(logger, "propagate", False)
+        monkeypatch.setattr(logger, "handlers", [records])
 
-    # ``setLevel()``, not ``logger.level = level``: assigning the attribute
-    # leaves ``logging``'s per-level cache holding the previous answer, so
-    # after the WARNING case this one emitted nothing at all and passed
-    # without the handler ever formatting anything (PR review).
-    original = logger.level
-    request.addfinalizer(lambda: logger.setLevel(original))
-    logger.setLevel(level)
+        # ``setLevel()``, not ``logger.level = level``: assigning the attribute
+        # leaves ``logging``'s per-level cache holding the previous answer, so
+        # after the WARNING case this one emitted nothing at all and passed
+        # without the handler ever formatting anything (PR review).
+        request.addfinalizer(partial(logger.setLevel, logger.level))
+        logger.setLevel(level)
 
     monkeypatch.setattr(Layer, "__repr__", raises)
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))

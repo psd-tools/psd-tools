@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from psd_tools.api.utils import AllocBudget, check_pixel_size
-from psd_tools.composite import paint
+from psd_tools.composite import paint, utils
 from psd_tools.composite._compat import HAS_SCIPY
 from psd_tools.composite.utils import divide
 from psd_tools.psd.descriptor import Descriptor
@@ -182,7 +182,7 @@ def stroke_bbox(
     the per-axis limit or ``max_alloc_bytes``, which the callers read as an
     unreadable stroke.
     """
-    if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+    if utils.is_empty(bbox):
         return bbox
     limits = _BANDS.get(_enum(desc, Key.Style), _UNRECOGNISED)
     reach = limits[1]
@@ -641,7 +641,7 @@ def drop_shadow_bbox(
     An empty ``bbox`` is returned untouched, as :py:func:`stroke_bbox` does:
     there is no silhouette to cast.
     """
-    if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+    if utils.is_empty(bbox):
         return bbox
     dx, dy = _shadow_offset(distance, angle)
     margin = _shadow_margin(size)
@@ -674,7 +674,7 @@ def drop_shadow_bbox(
         min(grown[2], reach[2]),
         min(grown[3], reach[3]),
     )
-    if clipped[0] >= clipped[2] or clipped[1] >= clipped[3]:
+    if utils.is_empty(clipped):
         return (0, 0, 0, 0)
     width, height = clipped[2] - clipped[0], clipped[3] - clipped[1]
     per_pixel = _STROKE_BYTES if spread > 0.0 and size > 0.0 else _SHADOW_BYTES

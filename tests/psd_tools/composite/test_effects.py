@@ -17,8 +17,6 @@ from psd_tools.composite import composite, effects, paint, vector
 from psd_tools.composite.composite import (
     Compositor,
     _is_shape_layer,
-    _readable,
-    _stroke_reach,
 )
 from psd_tools.composite.effects import (
     _BANDS,
@@ -27,6 +25,8 @@ from psd_tools.composite.effects import (
     _signed_distance,
     stroke_bbox,
 )
+from psd_tools.composite.reach import stroke_reach
+from psd_tools.composite.utils import readable
 from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, List
 from psd_tools.terminology import Enum, Key, Klass
@@ -64,7 +64,7 @@ def test_a_shape_layers_stroke_leaves_its_faded_interior_alone(name: str) -> Non
     color, _, alpha = composite(psd)
     result = np.concatenate((color, alpha), axis=2)
 
-    x0, y0, x1, y1 = _stroke_reach(layer)
+    x0, y0, x1, y1 = stroke_reach(layer)
     x0, y0 = max(x0, 0), max(y0, 0)
     x1, y1 = min(x1, psd.width), min(y1, psd.height)
     error = _mse(reference[y0:y1, x0:x1], result[y0:y1, x0:x1])
@@ -103,7 +103,7 @@ def test_a_forced_outside_stroke_is_as_wide_as_the_stroke(force: bool) -> None:
     """The outside stroke ends ``size`` px past the path's right edge (#953)."""
     psd = PSDImage.open(full_name("effects/shape-stroke-raster-mask.psd"))
     layer = next(sub for sub in psd.descendants() if sub.has_mask())
-    effect = next(iter(_readable(layer, "stroke")))
+    effect = next(iter(readable(layer, "stroke")))
     size = int(effect.descriptor[b"Sz  "].value)
     assert layer.vector_mask is not None
     right = round(layer.vector_mask.bbox[2] * psd.width)
@@ -120,7 +120,7 @@ def test_a_shape_layer_without_a_stroke_does_not_rasterize_its_path(
     """The path is only read for a layer that has a stroke to trace (#886)."""
     psd = PSDImage.open(full_name("blend-modes/color-burn.psd"))
     layers = [sub for sub in psd.descendants() if _is_shape_layer(sub)]
-    assert layers and not any(_readable(sub, "stroke") for sub in layers)
+    assert layers and not any(readable(sub, "stroke") for sub in layers)
 
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("path rasterized for a layer with no stroke")
@@ -685,7 +685,7 @@ def test_a_soft_edged_pixel_layer_renders_its_stroke_to_the_preview(
 
     # Clamped: a stroke reaches past the canvas, and a negative index would
     # wrap the slice round to the far side of it.
-    x0, y0, x1, y1 = _stroke_reach(layer)
+    x0, y0, x1, y1 = stroke_reach(layer)
     x0, y0 = max(x0, 0), max(y0, 0)
     x1, y1 = min(x1, psd.width), min(y1, psd.height)
     error = _mse(reference[y0:y1, x0:x1], result[y0:y1, x0:x1])
@@ -1417,7 +1417,7 @@ def _disable(desc: Descriptor) -> None:
 
 # Every way an effect descriptor can defeat the reads that draw it, short of
 # the ones the drawing reads past. The first is the stroke's own width,
-# the other two are the paint's, which ``_stroke_reach()`` never looks at at
+# the other two are the paint's, which ``stroke_reach()`` never reads at
 # all -- so hardening the measurement cannot catch them.
 _UNDRAWABLE = {
     "size": lambda desc: desc.__setitem__(Key.SizeKey, "wide"),
@@ -1439,7 +1439,7 @@ def test_an_unreadable_stroke_is_dropped_and_the_document_still_renders(
     which validating the *type* does not catch). The other two
     are the paint's and reach the guard that draws it -- a missing colour
     descriptor, and a colour class that is none of the five -- which
-    ``_stroke_reach()`` never reads at all, so hardening the measurement
+    ``stroke_reach()`` never reads at all, so hardening the measurement
     cannot find them (#826).
 
     Asserted against the same document with the stroke switched off, not

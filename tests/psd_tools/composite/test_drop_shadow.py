@@ -24,12 +24,14 @@ from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import composite, effects, utils
 from psd_tools.composite.composite import (
     Compositor,
-    _cast_bbox,
-    _content_bbox,
-    _effect_reach,
     _knockout_survival,
-    _shadow_reach,
     paste,
+)
+from psd_tools.composite.reach import (
+    cast_bbox,
+    content_bbox,
+    effect_reach,
+    shadow_reach,
 )
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.base import ByteElement
@@ -412,7 +414,7 @@ def test_a_drop_shadow_reaches_a_viewport_its_layer_misses() -> None:
     left, top, right, bottom = layer.bbox
     strip = (left, bottom + 4, right, bottom + 24)
     assert utils.intersect(strip, layer.bbox) == (0, 0, 0, 0)
-    assert utils.intersect(strip, _effect_reach(layer)) != (0, 0, 0, 0)
+    assert utils.intersect(strip, effect_reach(layer)) != (0, 0, 0, 0)
 
     alpha = _alone(layer, strip)
     wide = _alone(layer, (left, top, right, bottom + 24))
@@ -473,9 +475,9 @@ def test_a_group_canvas_makes_room_for_a_child_shadow() -> None:
     header = next(layer for layer in psd if layer.name == "Header")
     band = next(layer for layer in psd.descendants() if layer.name == "Rectangle 2")
     assert band.parent is header
-    reach = _shadow_reach(band)
+    reach = shadow_reach(band)
     assert reach[3] > header.bbox[3]
-    assert _content_bbox(header)[3] >= reach[3]
+    assert content_bbox(header)[3] >= reach[3]
 
 
 def _header(blend_mode: BlendMode) -> tuple[Layer, Layer]:
@@ -999,7 +1001,7 @@ def test_the_cast_box_reaches_an_outer_strokes_mitred_corner() -> None:
     width = layer.stroke.line_width
     left, top, right, bottom = layer.bbox
     reach = int(np.ceil(1.5 * width))
-    assert _cast_bbox(layer) == (
+    assert cast_bbox(layer) == (
         left - reach,
         top - reach,
         right + reach,
