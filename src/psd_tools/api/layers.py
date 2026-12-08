@@ -849,7 +849,8 @@ class Layer(LayerProtocol):
         If the image has an alpha channel (e.g. RGBA, LA), the alpha channel
         is used as the mask data. Otherwise the image is converted to
         grayscale (``L`` mode). White (255) means fully unmasked, black (0)
-        means fully masked.
+        means fully masked. A stored real mask (the combined user and vector
+        mask) is dropped, so the new mask is the one that applies.
 
         :param image: New source :py:class:`~PIL.Image.Image` for the mask.
         :param top: New top offset of the mask. Defaults to current mask top.
@@ -872,7 +873,8 @@ class Layer(LayerProtocol):
         """
         Update the pixel mask of this layer from an array, at the document's depth.
 
-        See :py:meth:`create_mask_from_array` for the accepted arrays.
+        See :py:meth:`create_mask_from_array` for the accepted arrays. A stored
+        real mask is dropped, as in :py:meth:`update_mask`.
 
         :param array: New mask array.
         :param top: New top offset of the mask. Defaults to current mask top.
@@ -915,10 +917,25 @@ class Layer(LayerProtocol):
                 self._record.channel_info[i].length = channel_data._length
                 break
 
+        self._drop_real_mask(mask_data)
+
         if hasattr(self, "_mask"):
             del self._mask
         self._psd.mark_updated()
         return self.mask  # type: ignore[return-value]
+
+    def _drop_real_mask(self, mask_data: MaskData) -> None:
+        for i, ci in enumerate(self._record.channel_info):
+            if ci.id == ChannelID.REAL_USER_LAYER_MASK:
+                self._record.channel_info.pop(i)
+                self._channels.pop(i)
+                break
+        mask_data.real_flags = None
+        mask_data.real_background_color = None
+        mask_data.real_top = None
+        mask_data.real_left = None
+        mask_data.real_bottom = None
+        mask_data.real_right = None
 
     def has_vector_mask(self) -> bool:
         """
