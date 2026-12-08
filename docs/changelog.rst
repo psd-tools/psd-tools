@@ -17,6 +17,10 @@ Changelog
   artboard's ``bbox`` (pixels) and of ``SmartObject.resolution`` (pixels per inch).
   No behaviour changes. (#1086, #1087, #1088, #1089)
 
+- [docs] The API reference now documents the previously missing enums, classes and
+  helpers that other pages already cross-reference, including the adjustment,
+  typesetting and descriptor-block types. No behaviour changes. (#1082, #1143)
+
 - [fix] A drop shadow with Spread on a feathered or semi-transparent layer now grows
   from the faintest edge, as Photoshop does, not from its brightest. Affects any
   render of such a layer with Spread above 0. (#1075)
