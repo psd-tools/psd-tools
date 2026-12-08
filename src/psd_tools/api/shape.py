@@ -381,7 +381,9 @@ class Origination:
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
-        """Bounding box of the live shape; zeros if the file does not record one.
+        """Bounding box of the live shape in pixels; zeros if the file does not record one.
+
+        The box is in pixels at any document resolution, unlike a stroke width.
 
         :return: `tuple` of `float`
         """

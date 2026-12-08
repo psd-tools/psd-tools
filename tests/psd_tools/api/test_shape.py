@@ -285,3 +285,11 @@ def test_stroke_line_alignment(code: bytes, expected: StrokeAlignment | None) ->
     )
     assert stroke.line_alignment is expected
     assert expected is None or stroke.line_alignment == expected.value
+
+
+@pytest.mark.parametrize("name", ["pixels", "points"])
+def test_live_shape_bbox_is_in_pixels_at_300_dpi(name: str) -> None:
+    psd = PSDImage.open(full_name(f"effects/stroke-width-{name}-300dpi.psd"))
+    layer = next(layer for layer in psd.descendants() if layer.kind == "shape")
+
+    assert layer.origination[0].bbox == (60.0, 60.0, 140.0, 140.0)
