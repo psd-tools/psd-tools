@@ -192,8 +192,8 @@ def test_the_shadow_canvas_holds_the_whole_shadow() -> None:
 def test_spread_treats_a_partial_silhouette_as_solid(alpha: float) -> None:
     """A half-covered silhouette grows into an opaque matte, on either side of 128/255.
 
-    Photoshop stretches coverage steeply before growing it, so a faint tail
-    spreads as far as a solid edge (#1075).
+    Photoshop's own render of a uniform partial-alpha square agrees, in
+    ``drop-shadow-spread-plateau.psd``.
     """
     shape = np.zeros((41, 41, 1), dtype=np.float32)
     shape[15:26, 15:26] = alpha
@@ -1065,6 +1065,7 @@ _GRIDS = {
     "effects/drop-shadow-knockout.psd": 100,
     "effects/drop-shadow-groups.psd": 160,
     "effects/drop-shadow-spread.psd": 140,
+    "effects/drop-shadow-spread-plateau.psd": 140,
     "effects/drop-shadow-blend-modes.psd": 64,
 }
 _IMPROVEMENT = 20
