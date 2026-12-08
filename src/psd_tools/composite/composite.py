@@ -1273,6 +1273,42 @@ class Compositor:
         self._color = self._color_0
         self._alpha = self._alpha_0
 
+    def child(
+        self,
+        viewport: tuple[int, int, int, int],
+        color: np.ndarray,
+        alpha: np.ndarray,
+        **overrides: Any,
+    ) -> "Compositor":
+        """A sub-compositor on a canvas of its own, sharing this one's settings and pass cache."""
+        return Compositor(
+            viewport,
+            color,
+            alpha,
+            **{
+                "layer_filter": self._layer_filter,
+                "force": self._force,
+                "widen": self._widen,
+                "color_mode": self._color_mode,
+                "cache": self._cache,
+                **overrides,
+            },
+        )
+
+    def scratch(
+        self,
+        color: np.ndarray,
+        alpha: np.ndarray,
+    ) -> "Compositor":
+        """A compositor over this viewport that paints one source and shares nothing but the channel widening."""
+        return Compositor(
+            self._viewport,
+            color,
+            alpha,
+            widen=self._widen,
+            color_mode=self._color_mode,
+        )
+
     def apply(self, layer: Layer, clip_compositing: bool = False) -> None:
         """Composite a layer into the stack."""
         logger.debug("Compositing %s", layer)
@@ -1891,17 +1927,12 @@ class Compositor:
                 dtype=np.float32,
             )
         )
-        group_compositor = Compositor(
+        group_compositor = self.child(
             viewport,
-            color=paste(viewport, self._viewport, color_b, 1.0),
-            alpha=group_alpha,
-            layer_filter=self._layer_filter,
-            force=self._force,
+            paste(viewport, self._viewport, color_b, 1.0),
+            group_alpha,
             adjustment_isolated=self._adjustment_isolated or isolate_adjustments,
             document_backdrop=document_backdrop,
-            widen=self._widen,
-            color_mode=self._color_mode,
-            cache=self._cache,
         )
 
         for sublayer in cast(GroupMixin, layer):
@@ -2128,13 +2159,7 @@ class Compositor:
             # fill's own alpha, so the stroke is painted onto it whole (#883).
             assert path is not None
             covered = alpha if inner else alpha * path
-            compositor = Compositor(
-                self._viewport,
-                self._widen(color, self.channels),
-                covered,
-                widen=self._widen,
-                color_mode=self._color_mode,
-            )
+            compositor = self.scratch(self._widen(color, self.channels), covered)
             # Photoshop paints a vector stroke Normal whatever its
             # ``strokeStyleBlendMode`` says, against the fill and the backdrop alike.
             compositor._apply_source(color_s, shape_s, alpha_s, BlendMode.NORMAL)
@@ -2169,15 +2194,10 @@ class Compositor:
         base: Layer | None = None,
     ) -> np.ndarray:
         # TODO: Support BLEND_CLIPPING_ELEMENTS beyond _clips_after_color_overlay().
-        compositor = Compositor(
+        compositor = self.child(
             self._viewport,
             self._widen(color, self.channels),
             alpha,
-            layer_filter=self._layer_filter,
-            force=self._force,
-            widen=self._widen,
-            color_mode=self._color_mode,
-            cache=self._cache,
             clip_base=base,
         )
         for clip_layer in clip_layers:
@@ -2718,15 +2738,10 @@ class Compositor:
         shape = cached.get(key)
         if shape is None:
             inner_h, inner_w = inner[3] - inner[1], inner[2] - inner[0]
-            group_compositor = Compositor(
+            group_compositor = self.child(
                 inner,
                 np.ones((inner_h, inner_w, self._channels), dtype=np.float32),
                 np.zeros((inner_h, inner_w, 1), dtype=np.float32),
-                layer_filter=self._layer_filter,
-                force=self._force,
-                widen=self._widen,
-                color_mode=self._color_mode,
-                cache=self._cache,
             )
             for sublayer in cast(GroupMixin, layer):
                 group_compositor.apply(sublayer)
