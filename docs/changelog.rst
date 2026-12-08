@@ -5,8 +5,8 @@ Changelog
 -------------------
 
 - [fix] ``composite()`` exports alpha 255 for float roundoff just below opaque in every
-  color mode and bit depth, not only 8-bit RGB. Genuine fractional alphas still
-  truncate. (#1064)
+  bit depth and in every mode whose returned image carries alpha, not only 8-bit RGB.
+  Genuine fractional alphas still truncate. (#1064)
 
 - [fix] ``update_mask()`` and ``update_mask_from_array()`` now drop a stored real mask,
   so the new mask is what ``toarray("mask")`` and compositing use. Affects layers whose
