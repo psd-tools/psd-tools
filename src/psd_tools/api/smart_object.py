@@ -318,7 +318,7 @@ class SmartObject:
 
     @property
     def resolution(self) -> float | None:
-        """Resolution of the object, or `None` if the file does not record one."""
+        """Resolution in pixels per inch, or `None` if the file does not record one."""
         if self._config is None:
             raise ValueError("Smart object config not found")
         return get_scalar(self._config.data, b"Rslt", float, None)

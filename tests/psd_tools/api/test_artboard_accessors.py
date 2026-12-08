@@ -169,3 +169,12 @@ def test_background_non_numeric_type_is_transparent() -> None:
     artboard = PSDImage.open(full_name("artboard-bgcolor.psd")).artboards[0]
     _set_background_type(artboard, String("x"))
     assert artboard.background == ArtboardBackground("transparent", None, 0.0)
+
+
+def test_artboard_bbox_is_in_pixels_at_300_dpi() -> None:
+    psd = PSDImage.open(full_name("artboard.psd"))
+    resolution = psd.image_resources.get_data(1005)
+    artboard = psd.artboards[0]
+
+    assert round(resolution.horizontal / 65536) == 300
+    assert artboard.bbox == (238, 77, psd.width, psd.height)

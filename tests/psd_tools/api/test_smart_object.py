@@ -691,3 +691,13 @@ def test_open_of_a_dominant_embedded_payload_holds_one_copy(tmp_path: Path) -> N
     buffer = io.BytesIO()
     psd.save(buffer)
     assert buffer.getvalue() == document
+
+
+def test_smart_object_resolution_is_the_document_ppi() -> None:
+    psd = PSDImage.open(full_name("placedLayer.psd"))
+    ppi = psd.image_resources.get_data(1005).horizontal / 65536
+    layer = next(layer for layer in psd.descendants() if layer.kind == "smartobject")
+    assert isinstance(layer, SmartObjectLayer)
+
+    assert ppi == 144.0
+    assert layer.smart_object.resolution == ppi

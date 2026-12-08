@@ -525,7 +525,7 @@ def _vertical_overlay_geometry(
         box = left, top, right, bottom
     height = box[3] - box[1]
     scale = float(desc.get(Key.Scale, 100)) / 100
-    offset = desc.get(b"Ofst", {})
+    offset = desc.get(b"Ofst", {})  # always a percentage of the box
     horizontal = float(offset.get(b"Hrzn", 0))
     vertical = float(offset.get(b"Vrtc", 0))
     # Smooth interpolation remains approximate; its geometry is verified only

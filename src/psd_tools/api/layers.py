@@ -2930,7 +2930,7 @@ class Artboard(Group):
 
     @property
     def bbox(self) -> tuple[int, int, int, int]:
-        """(left, top, right, bottom) tuple."""
+        """(left, top, right, bottom) tuple in pixels."""
         if self._bbox is None:
             data = self._artboard_data()
             if data is None:
