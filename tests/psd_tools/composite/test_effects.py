@@ -1417,7 +1417,7 @@ def _disable(desc: Descriptor) -> None:
 
 # Every way an effect descriptor can defeat the reads that draw it, short of
 # the ones the drawing reads past. The first is the stroke's own width,
-# the other two are the paint's, which ``stroke_reach()`` never looks at at
+# the other two are the paint's, which ``stroke_reach()`` never reads at
 # all -- so hardening the measurement cannot catch them.
 _UNDRAWABLE = {
     "size": lambda desc: desc.__setitem__(Key.SizeKey, "wide"),
