@@ -274,10 +274,14 @@ def test_every_sub_compositor_inherits_the_document_facts(monkeypatch) -> None:
     def spy(self, *args, **kwargs):
         original(self, *args, **kwargs)
         # Frame 1 is whatever called ``Compositor(...)``: the constructor is
-        # reached through ``type.__call__``, which adds no Python frame.
+        # reached through ``type.__call__``, which adds no Python frame. The
+        # ``child()`` and ``scratch()`` builders are looked through to their caller.
+        frame = sys._getframe(1)
+        if frame.f_code.co_name in ("child", "scratch"):
+            frame = frame.f_back
         seen.append(
             (
-                sys._getframe(1).f_code.co_name,
+                frame.f_code.co_name,
                 self._widen is _widen,
                 # Against the document's own mode rather than merely against
                 # None, so that a site hardcoding a mode of its own fails here
