@@ -274,7 +274,7 @@ _OUTER_PAINTED = frozenset({"stroke", "dropshadow"})
 
 def _painted_effects() -> frozenset[str]:
     """Lower-cased class names of every effect the compositor paints."""
-    return _OUTER_PAINTED | _OVERLAY_DRAWS.keys()
+    return _OUTER_PAINTED | frozenset(_OVERLAY_DRAWS)
 
 
 def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
