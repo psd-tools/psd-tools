@@ -145,6 +145,7 @@ def check_icc_composite_quality(
         ),
         # ('vector-mask.psd', ),  # 32-bit blending not working.
         ("vector-mask-disabled.psd",),
+        ("vector-mask2.psd",),
         ("vector-mask3.psd",),
     ],
 )
@@ -156,7 +157,6 @@ def test_composite_quality(filename: str) -> None:
     ("filename",),
     [
         ("advanced-blending.psd",),
-        ("vector-mask2.psd",),
     ],
 )
 @pytest.mark.xfail
