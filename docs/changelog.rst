@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [docs] The API reference now states the unit of a live shape's ``bbox`` and an
+  artboard's ``bbox`` (pixels) and of ``SmartObject.resolution`` (pixels per inch).
+  No behaviour changes. (#1086, #1087, #1088, #1089)
+
 - [fix] A drop shadow with Spread on a feathered or semi-transparent layer now grows
   from the faintest edge, as Photoshop does, not from its brightest. Affects any
   render of such a layer with Spread above 0. (#1075)
