@@ -7,7 +7,7 @@ import pytest
 
 from psd_tools import PSDImage
 from psd_tools.composite import paint
-from psd_tools.composite.composite import _path_bbox
+from psd_tools.composite.reach import path_bbox
 from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor
 
@@ -108,7 +108,7 @@ def test_a_gradient_stroke_is_laid_out_on_the_path_whatever_its_width() -> None:
     }
     psd = _forged(10.4)
     layer = next(x for x in psd.descendants() if x.name == "Plain")
-    assert layer.bbox != _path_bbox(layer)
+    assert layer.bbox != path_bbox(layer)
     left, top, _right, bottom = layer.bbox
     row = (top + bottom) // 2
     # The columns both widths stroke are painted the same: the ramp does not

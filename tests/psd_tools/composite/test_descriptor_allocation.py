@@ -14,8 +14,8 @@ from psd_tools.api.layers import Layer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.utils import dimension_limit
 from psd_tools.composite import effects, paint
-from psd_tools.composite.composite import _stroke_reach
 from psd_tools.composite.paint import draw_pattern_fill
+from psd_tools.composite.reach import stroke_reach
 from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, UnitFloat
 from psd_tools.terminology import Enum, Key
@@ -197,8 +197,8 @@ def test_a_stroke_over_budget_is_dropped_from_the_reach_and_the_render(
     """Both callers read the failed box as an unreadable stroke."""
     psd, layer, _ = _stroke_desc(HUGE)
     psd._max_alloc_bytes = 1_000_000
-    with caplog.at_level(logging.DEBUG, logger="psd_tools.composite.composite"):
-        assert _stroke_reach(layer) == layer.bbox
+    with caplog.at_level(logging.DEBUG, logger="psd_tools.composite.reach"):
+        assert stroke_reach(layer) == layer.bbox
         forged = np.asarray(psd.composite(ignore_preview=True).convert("RGBA"))
     assert any("Cannot measure a stroke effect" in r.message for r in caplog.records)
 

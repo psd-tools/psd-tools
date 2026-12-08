@@ -2,9 +2,9 @@
 
 import logging
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, NamedTuple, Protocol, cast
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 from PIL import Image
@@ -13,7 +13,6 @@ from psd_tools.api import numpy_io, pil_io
 from psd_tools.api.effects import ColorOverlay, DropShadow
 from psd_tools.api.layers import (
     AdjustmentLayer,
-    Artboard,
     FillLayer,
     GroupMixin,
     Layer,
@@ -27,7 +26,7 @@ from psd_tools.api.utils import (
     dimension_limit,
     get_color_channels,
 )
-from psd_tools.composite import feather, paint, utils, vector
+from psd_tools.composite import feather, paint, reach, utils, vector
 from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
 from psd_tools.composite.blend import BLEND_FUNC, get_blend_func, normal
 from psd_tools.composite.effects import (
@@ -47,33 +46,8 @@ from psd_tools.constants import (
     StrokeAlignment,
     Tag,
 )
-from psd_tools.psd.descriptor import Descriptor
 
 logger = logging.getLogger(__name__)
-
-
-class _StyledEffect(Protocol):
-    """What the compositor needs from an overlay or stroke effect.
-
-    ``Effects.find()`` looks effects up by name at runtime and is typed as
-    returning the base ``_Effect``, which does not declare ``blend_mode`` --
-    that lives on the mixins the concrete classes bring in. Every name looked
-    up in this module resolves to a class that has one, so the iterators are
-    narrowed to this rather than each use being cast separately.
-    """
-
-    @property
-    def descriptor(self) -> Descriptor: ...
-
-    @property
-    def opacity(self) -> float: ...
-
-    @property
-    def blend_mode(self) -> BlendMode: ...
-
-
-def _styled(effects: Iterator[Any]) -> Iterator[_StyledEffect]:
-    return cast(Iterator[_StyledEffect], effects)
 
 
 # The most a rendered mask may differ from its vector path, in coverage, and
@@ -89,20 +63,6 @@ def _pixels(bbox: tuple[int, int, int, int]) -> int:
     return max(0, bbox[2] - bbox[0]) * max(0, bbox[3] - bbox[1])
 
 
-# What an effect descriptor psd-tools did not write can raise on the way to
-# being read, and then used: a key that is absent, so the read lands on the
-# ``None`` ``Descriptor.get()`` returns (AttributeError); a key holding
-# something other than what the read expects (TypeError, ValueError); a colour
-# class that is none of the five (KeyError); and a number that parses but does
-# not survive the arithmetic it is put through -- an infinite stroke size
-# (OverflowError out of ``math.ceil``), a gradient scaled to zero
-# (ZeroDivisionError). They all mean one thing -- this effect cannot be read --
-# and none of them is worth losing the rest of the document over, so every
-# guard below catches the whole set rather than the arm it happens to have met.
-#
-# Not here, deliberately: ``ImportError``, which names the package that would
-# have drawn the effect, and ``AssertionError``, which states an invariant of
-# this module rather than a property of the file (#826).
 # Modes whose neutral source leaves the backdrop alone. A drop shadow blends
 # the source pulled toward it by its coverage, not the full source mixed in.
 _NEUTRAL_SOURCE = {
@@ -115,18 +75,9 @@ _NEUTRAL_SOURCE = {
     BlendMode.VIVID_LIGHT: 0.5,
 }
 
-_UNREADABLE = (
-    AttributeError,
-    KeyError,
-    OverflowError,
-    TypeError,
-    ValueError,
-    ZeroDivisionError,
-)
-
 
 # A fill's own budget error is a ``ValueError`` too and must still raise, so
-# unlike ``_UNREADABLE`` this names only the faults of a malformed descriptor.
+# unlike ``utils.UNREADABLE`` this names only the faults of a malformed descriptor.
 _UNREADABLE_FILL = (
     AttributeError,
     KeyError,
@@ -135,23 +86,6 @@ _UNREADABLE_FILL = (
     ZeroDivisionError,
     paint._UnreadableDescriptor,
 )
-
-
-def _readable(layer: Layer, name: str) -> list[_StyledEffect]:
-    """The layer's enabled effects of one kind, empty if they cannot be listed.
-
-    ``Effects`` re-reads the layer's block on every access, so the walk
-    ``find()`` makes can fail before it yields anything. The callers guard each
-    effect they read; this covers the listing they stand on (#828).
-    """
-    try:
-        return list(_styled(layer.effects.find(name)))
-    except _UNREADABLE as error:
-        # Lazy arguments, not ``%``: a path that degrades must not depend on
-        # formatting the layer it is degrading. ``logging`` absorbs a failed
-        # format; ``%`` would re-raise it out of the handler.
-        logger.debug("Cannot list the %s effects of %s: %s", name, layer, error)
-        return []
 
 
 def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
@@ -202,7 +136,7 @@ def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bo
                     ):
                         return False
         return True
-    except _UNREADABLE:
+    except utils.UNREADABLE:
         return False
 
 
@@ -277,13 +211,13 @@ def _painted_effects() -> frozenset[str]:
     return _OUTER_PAINTED | frozenset(_OVERLAY_DRAWS)
 
 
-def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
+def _rendered_effects(layer: Layer) -> list[utils.StyledEffect]:
     """Enabled effects handled by the overlay, stroke, and shadow painters."""
     effects = layer.effects
     if not effects.enabled:
         return []
     return list(
-        _styled(
+        utils.styled(
             effect
             for effect in effects
             if effect.enabled and type(effect).__name__.lower() in _painted_effects()
@@ -291,227 +225,6 @@ def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
     )
 
 
-def _path_bbox(layer: Layer) -> tuple[int, int, int, int]:
-    """The box of the layer's vector mask in document pixels.
-
-    ``layer.bbox`` follows the layer record, which can be wider than the path.
-    A layer without a path to measure keeps ``layer.bbox``.
-    """
-    mask = layer.vector_mask if layer.has_vector_mask() else None
-    if mask is None or not any(len(path) for path in mask.paths):
-        return layer.bbox
-    left, top, right, bottom = mask.bbox
-    width, height = layer._psd.width, layer._psd.height
-    try:
-        return (
-            round(left * width),
-            round(top * height),
-            round(right * width),
-            round(bottom * height),
-        )
-    except (OverflowError, ValueError):
-        return layer.bbox
-
-
-# An outer stroke is drawn as a pen of twice its width, so a mitre reaches
-# ``vector._MITER_REACH`` widths from the path, one of which the stroke's reach has.
-_MITER_EXTRA = vector._MITER_REACH - 1.0
-
-
-def _vector_stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
-    """``layer.bbox`` grown by the width of a centred or outer vector stroke.
-
-    An inner stroke stays inside the path. A width that cannot be read leaves
-    the box as it is, since this runs for every layer the cull visits.
-    """
-    bbox = layer.bbox
-    stroke = layer.stroke if layer.has_vector_mask() else None
-    if (
-        stroke is None
-        or not stroke.enabled
-        or stroke.line_alignment is StrokeAlignment.INNER
-    ):
-        return bbox
-    try:
-        width = max(math.ceil(vector.stroke_width_px(stroke._data)), 0)
-    except (OverflowError, ValueError, TypeError):
-        return bbox
-    return (bbox[0] - width, bbox[1] - width, bbox[2] + width, bbox[3] + width)
-
-
-def _stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
-    """``layer.bbox`` grown to every box its strokes are drawn on.
-
-    A stroke is one of the two effects in this module that reach outside the
-    layer, and :py:func:`_shadow_reach` measures the other: the three overlays
-    draw on ``layer.bbox`` and are pasted from it, and glow, satin and bevel are
-    not implemented. :py:func:`_effect_reach` is the two together, and is what
-    the callers below ask.
-
-    ``find("stroke")`` rather than a descriptor walk, so this stays in lockstep
-    with the loop in :py:meth:`Compositor._add_stroke_effects` that actually
-    draws them: both skip a disabled effect and both skip every effect when the
-    layer's master switch is off.
-
-    Two callers ask it for different reasons: :py:func:`_paint_bbox`, how wide
-    a canvas a group has to composite its children on (#808), and
-    :py:meth:`Compositor._accepts`, whether a layer paints inside the viewport
-    at all (#815). The second reaches every non-group layer the cull visits,
-    not just a group's children, so the degradation has to stay total -- and
-    total per effect, not for the whole loop: an effect whose box cannot be
-    read is skipped rather than taken as a verdict on the layer, so a stroke
-    beside it still grows the box. That leaves the box wider than what gets
-    drawn, never narrower, since ``_add_stroke_effects`` calls
-    ``stroke_bbox()`` on the same descriptor, drops the same effect, and can
-    only drop one more over the paint this never reads. Wider is the safe
-    direction for both callers: it costs a group canvas nobody draws on, where
-    narrower clips a stroke or culls a layer that has one (#826).
-    """
-    bbox = layer.bbox
-    if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
-        return bbox
-    bbox = _vector_stroke_reach(layer)
-    for effect in _readable(layer, "stroke"):
-        try:
-            bbox = utils.union_bbox(
-                bbox,
-                stroke_bbox(
-                    layer.bbox,
-                    effect.descriptor,
-                    layer._psd._max_alloc_bytes,
-                    max_dimension=dimension_limit(layer._psd.version),
-                ),
-            )
-        except _UNREADABLE as error:
-            logger.debug("Cannot measure a stroke effect of %s: %s", layer, error)
-    return bbox
-
-
-def _cast_bbox(
-    layer: Layer,
-    memo: "_ContentBBoxes | None" = None,
-    feathered: bool = True,
-) -> tuple[int, int, int, int]:
-    """The box a layer's silhouette can cover, which is what casts its shadow.
-
-    A layer's own box, except for a group: its silhouette is its composited
-    contents, effects included, and a child's stroke or shadow runs past the
-    group's box, which is the union of its children's own. The group's
-    content box is every box those contents paint on (#808). A vector stroke
-    that is drawn from the path casts too, so it grows the box of an object,
-    out to where an outer stroke's mitred corners can reach. A solid fill's box
-    grows by its mask's feather when ``feathered``, which is only so when that
-    blur is drawn.
-    """
-    if layer.is_group():
-        return _content_bbox(layer, memo)
-    bbox = _vector_stroke_reach(layer)
-    if feathered:
-        bbox = utils.union_bbox(bbox, _feather_reach(layer))
-    stroke = layer.stroke if layer.has_vector_mask() else None
-    if (
-        stroke is not None
-        and stroke.enabled
-        and stroke.line_alignment is StrokeAlignment.OUTER
-    ):
-        try:
-            extra = math.ceil(vector.stroke_width_px(stroke._data) * _MITER_EXTRA)
-        except (OverflowError, ValueError, TypeError):
-            return bbox
-        extra = max(extra, 0)
-        return (bbox[0] - extra, bbox[1] - extra, bbox[2] + extra, bbox[3] + extra)
-    return bbox
-
-
-def _shadow_reach(
-    layer: Layer, memo: "_ContentBBoxes | None" = None
-) -> tuple[int, int, int, int]:
-    """``layer.bbox`` grown to every box its drop shadows are drawn on.
-
-    The shadow's half of :py:func:`_effect_reach`, measured the way
-    :py:func:`_stroke_reach` measures a stroke and degrading the same way: an
-    effect whose box cannot be read is skipped, which leaves the box wider
-    than what gets drawn and never narrower, because
-    :py:meth:`Compositor._apply_drop_shadows` calls ``drop_shadow_bbox()`` on
-    the same box and values and drops the same effect.
-
-    The box is grown from :py:func:`_cast_bbox`, not from ``layer.bbox``, so a
-    group's shadow is measured from everything the group casts it from. The
-    group's own shadow list is read first, so a group with no shadow never
-    measures its contents here.
-    """
-    bbox = layer.bbox
-    if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
-        return bbox
-    shadows = _readable(layer, "dropshadow")
-    if not shadows:
-        return bbox
-    # Drawn from the narrow box where the feather is not rendered, so a shadow
-    # the wide box cannot afford is still measured.
-    cast_boxes = dict.fromkeys(
-        (_cast_bbox(layer, memo), _cast_bbox(layer, memo, feathered=False))
-    )
-    for effect in shadows:
-        shadow = cast(DropShadow, effect)
-        for cast_from in cast_boxes:
-            try:
-                bbox = utils.union_bbox(
-                    bbox,
-                    drop_shadow_bbox(
-                        cast_from,
-                        shadow.distance,
-                        shadow.angle,
-                        shadow.size,
-                        max_dimension=dimension_limit(layer._psd.version),
-                    ),
-                )
-                break
-            except _UNREADABLE as error:
-                logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
-    return bbox
-
-
-def _feather_reach(layer: Layer) -> tuple[int, int, int, int]:
-    """``layer.bbox`` grown by the feather of a solid fill's mask.
-
-    Wider than what is drawn when the mask is a real channel the compositor
-    leaves unblurred, which is the safe direction for a cull or a group canvas.
-    """
-    bbox = layer.bbox
-    mask = layer.mask
-    if (
-        not isinstance(layer, FillLayer)
-        or layer.kind != "solidcolorfill"
-        or layer.vector_mask is not None
-        or mask is None
-        or mask.disabled
-        or mask.parameters is None
-        or bbox[0] >= bbox[2]
-        or bbox[1] >= bbox[3]
-    ):
-        return bbox
-    return feather.grown_viewport(
-        bbox, feather.feather_radius(mask.parameters.user_mask_feather)
-    )
-
-
-def _effect_reach(
-    layer: Layer, memo: "_ContentBBoxes | None" = None
-) -> tuple[int, int, int, int]:
-    """``layer.bbox`` grown to every box its effects are drawn on.
-
-    Both callers need the whole outward reach, for the reasons
-    :py:func:`_stroke_reach` gives: a group canvas that clips a child's
-    shadow loses it as surely as one that clips its stroke, and a layer whose
-    own box has cleared the viewport can still cast a shadow back into it.
-    """
-    return utils.union_bbox(
-        utils.union_bbox(_stroke_reach(layer), _shadow_reach(layer, memo)),
-        _feather_reach(layer),
-    )
-
-
-_ContentBBoxes = dict[int, tuple[int, int, int, int]]
 _GroupShapes = dict[tuple[int, tuple[int, int, int, int]], np.ndarray]
 
 
@@ -523,7 +236,7 @@ class _PassCache:
     cache on the layer they cannot go stale against an edit, and the document
     stays reachable throughout, so no id can be reused under them.
 
-    ``content_bboxes`` holds every ``_content_bbox()`` computed so far. Without
+    ``content_bboxes`` holds every ``reach.content_bbox()`` computed so far. Without
     it the walk repeats at every level: the outermost group measures the whole
     subtree, then compositing descends and each group inside measures its own
     subtree again -- O(nodes x depth), and exactly quadratic down a chain.
@@ -553,62 +266,9 @@ class _PassCache:
     one.
     """
 
-    content_bboxes: _ContentBBoxes = field(default_factory=dict)
+    content_bboxes: reach.ContentBBoxes = field(default_factory=dict)
     group_shapes: _GroupShapes = field(default_factory=dict)
     group_alphas: _GroupShapes = field(default_factory=dict)
-
-
-def _paint_bbox(layer: Layer, memo: _ContentBBoxes) -> tuple[int, int, int, int]:
-    """Every box ``layer`` and everything inside it can put paint on."""
-    bbox = _effect_reach(layer, memo)
-    if isinstance(layer, GroupMixin):
-        bbox = utils.union_bbox(bbox, _content_bbox(layer, memo))
-    return bbox
-
-
-def _content_bbox(
-    group: Layer, memo: _ContentBBoxes | None = None
-) -> tuple[int, int, int, int]:
-    """The box an isolated group has to composite its contents on.
-
-    ``Group.bbox`` is the union of its children's own bounding boxes and
-    excludes effect coverage, so a child's outset or centered stroke reaches
-    past its own box and therefore past the group's. Compositing the group on
-    that box clips the stroke away with no viewport the caller could widen to
-    get it back (#808).
-
-    An ``Artboard`` stops the descent. Its ``bbox`` is the artboard rectangle
-    rather than a union of its children -- the children routinely run past it
-    -- and intersecting with it is how the artboard clip is implemented here.
-    Growing it to fit a child would paint into the gap between two artboards,
-    which Photoshop's own render leaves empty.
-
-    The children counted are the ones ``Group.extract_bbox()`` counts, so the
-    box can only grow and never move. A clipping child is left out because it
-    cannot paint outside the layer it clips to:
-    :py:meth:`Compositor._apply_clip_layers` keeps its color and discards its
-    coverage, and that layer is a non-clipping child already counted.
-
-    Visibility is read the way ``Group.bbox`` reads it and not the way
-    ``layer_filter`` does, so a child the filter excludes is measured here. It
-    was already inside the old box for the same reason -- ``extract_bbox()``
-    does not consult the filter either -- and all this adds on top is that
-    child's own stroke margin, so the two stay consistent rather than one
-    being narrowed alone.
-    """
-    bbox = group.bbox
-    if isinstance(group, Artboard):
-        return bbox
-    if memo is None:
-        memo = {}
-    elif id(group) in memo:
-        return memo[id(group)]
-    for child in cast(GroupMixin, group):
-        if not child.is_visible() or child.clipping:
-            continue
-        bbox = utils.union_bbox(bbox, _paint_bbox(child, memo))
-    memo[id(group)] = bbox
-    return bbox
 
 
 def composite_pil(
@@ -1670,12 +1330,12 @@ class Compositor:
     def _accepts(self, layer: Layer, clip_compositing: bool) -> bool:
         """Whether this layer contributes to the composite at all.
 
-        The cull measures ``_effect_reach()`` and not ``layer.bbox``, because
+        The cull measures ``reach.effect_reach()`` and not ``layer.bbox``, because
         a stroke or drop shadow reaches outside the layer: a layer whose own
         box has cleared the viewport can still paint the part of its effect
         that falls back inside, and rejecting it here would lose the effect
-        along with the layer (#815). ``_effect_reach()`` rather than
-        ``_paint_bbox()`` because the group half of that measurement is
+        along with the layer (#815). ``reach.effect_reach()`` rather than
+        ``reach.paint_bbox()`` because the group half of that measurement is
         unreachable from here: a group is exempt from the cull, so the box is
         only ever measured for a layer that has no contents to recurse into.
         That is also why the exemption is tested first -- the reach is not
@@ -1695,7 +1355,12 @@ class Compositor:
             return False
         if not (
             isinstance(layer, AdjustmentLayer) or layer.is_group()
-        ) and utils.intersect(self._viewport, _effect_reach(layer)) == (0, 0, 0, 0):
+        ) and utils.intersect(self._viewport, reach.effect_reach(layer)) == (
+            0,
+            0,
+            0,
+            0,
+        ):
             logger.debug("Out of viewport %s", layer)
             return False
         # A clipping layer is composited by its base, through _apply_clip_layers().
@@ -1735,7 +1400,7 @@ class Compositor:
                 lambda: any(self._accepts(clip, True) for clip in clip_layers),
                 self._clip_base_has_binary_shape,
             )
-        except _UNREADABLE as error:
+        except utils.UNREADABLE as error:
             logger.debug("Cannot read the Color Dodge Fill of %s: %s", layer, error)
             dodge_factor = None
         shape_mask = self._get_mask(layer)
@@ -1843,7 +1508,7 @@ class Compositor:
         traced: float | np.ndarray = source.shape
         if traces_mask:
             traced = source.shape_mask
-        elif _is_shape_layer(layer) and _readable(layer, "stroke"):
+        elif _is_shape_layer(layer) and utils.readable(layer, "stroke"):
             traced = self._path_interior(
                 layer, self._viewport, source.shape_mask, source.shape
             )
@@ -2184,7 +1849,7 @@ class Compositor:
             self._viewport
             if is_passthrough
             else utils.intersect(
-                self._viewport, _content_bbox(layer, self._cache.content_bboxes)
+                self._viewport, reach.content_bbox(layer, self._cache.content_bboxes)
             )
         )
         if knockout:
@@ -2391,7 +2056,7 @@ class Compositor:
         shape = np.zeros(
             (viewport[3] - viewport[1], viewport[2] - viewport[0], 1), np.float32
         )
-        left, top, right, bottom = utils.intersect(viewport, _feather_reach(layer))
+        left, top, right, bottom = utils.intersect(viewport, reach.feather_reach(layer))
         if right > left:
             shape[
                 top - viewport[1] : bottom - viewport[1],
@@ -2600,7 +2265,7 @@ class Compositor:
             or layer.mask.background_color <= 0
         ):
             return False
-        canvas = (0, 0, layer._psd.width, layer._psd.height)
+        canvas = utils.document_box(layer)
         return utils.intersect(canvas, layer.bbox) == canvas
 
     def _mask_feathers(self, layer: Layer) -> tuple[float, float]:
@@ -2626,7 +2291,7 @@ class Compositor:
     def _feather_domain(self, layer: Layer) -> tuple[int, int, int, int] | None:
         """The canvas, for a mask that meets it; its edge pixel continues past it."""
         assert layer.mask is not None
-        canvas = (0, 0, layer._psd.width, layer._psd.height)
+        canvas = utils.document_box(layer)
         if utils.intersect(canvas, layer.mask.bbox) == (0, 0, 0, 0):
             return None
         return canvas
@@ -2645,7 +2310,7 @@ class Compositor:
         known = self._vector_stored.get(id(layer))
         if known is None:
             assert layer.mask is not None
-            canvas = (0, 0, layer._psd.width, layer._psd.height)
+            canvas = utils.document_box(layer)
             self._feather_check(layer)(canvas[2], canvas[3])
             stored = layer.numpy("mask", real_mask=False)
             box, background = self._stored_geometry(layer)
@@ -2860,7 +2525,7 @@ class Compositor:
             )
         try:
             color, _ = paint.create_fill_desc(
-                layer, desc.get("strokeStyleContent"), fill_bbox, _path_bbox(layer)
+                layer, desc.get("strokeStyleContent"), fill_bbox, reach.path_bbox(layer)
             )
         except _UNREADABLE_FILL as error:
             raise paint._UnreadableDescriptor(
@@ -2894,7 +2559,7 @@ class Compositor:
         step earlier (#826).
         """
         draw = _OVERLAY_DRAWS[effect_name]
-        for effect in _readable(layer, effect_name):
+        for effect in utils.readable(layer, effect_name):
             # The draw is guarded and the coverage arithmetic below is not,
             # which keeps the shared half of this loop -- identical for all
             # three kinds -- out of the clause, so a fault there still
@@ -2905,7 +2570,7 @@ class Compositor:
                 fill, shape_e = draw(layer, effect.descriptor, self.channels)
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug(
                     "Skipping an unreadable %s effect in %s: %s",
                     effect_name,
@@ -3008,7 +2673,7 @@ class Compositor:
         composite its children again on that box (#808).
 
         The box is narrowed the way :py:meth:`_get_group` narrows it, and for
-        the same reason: ``_content_bbox()`` returns an ``Artboard``'s frame
+        the same reason: ``reach.content_bbox()`` returns an ``Artboard``'s frame
         verbatim, and intersecting with it is how the artboard clip is
         implemented, so a trace that skipped it would follow the children's
         coverage out past the artboard rectangle. The pass-through branch is
@@ -3042,7 +2707,7 @@ class Compositor:
         inner = viewport
         if layer.blend_mode != BlendMode.PASS_THROUGH:
             inner = utils.intersect(
-                viewport, _content_bbox(layer, self._cache.content_bboxes)
+                viewport, reach.content_bbox(layer, self._cache.content_bboxes)
             )
         height, width = viewport[3] - viewport[1], viewport[2] - viewport[0]
         if inner == (0, 0, 0, 0):
@@ -3106,7 +2771,7 @@ class Compositor:
                 )
             except paint._UnreadableDescriptor as error:
                 logger.debug("Cannot read the stroke of %s: %s", layer, error)
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot cast the stroke of %s: %s", layer, error)
         return utils.clip(silhouette)
 
@@ -3147,7 +2812,7 @@ class Compositor:
         """Composite every drop shadow of the layer, beneath the layer.
 
         Called before the layer is resolved: see :py:meth:`apply`. The shadow
-        is drawn on its own box, grown from :py:func:`_cast_bbox` so a group's
+        is drawn on its own box, grown from :py:func:`reach.cast_bbox` so a group's
         has room for its children's effects, and cast from
         :py:meth:`_cast_shape` read on that box, so a layer that runs past the
         viewport still casts from the part of it out of view (#804). A shadow
@@ -3170,7 +2835,7 @@ class Compositor:
         infinity is unreadable too: nothing on the way raises for it, and
         composited it would take every pixel of the canvas with it.
         """
-        shadows = _readable(layer, "dropshadow")
+        shadows = utils.readable(layer, "dropshadow")
         if not shadows:
             return
         fill_opacity, opacity = self._get_const(layer)
@@ -3178,7 +2843,7 @@ class Compositor:
             return
         if isinstance(layer, FillLayer):
             self._read_object(layer)  # Settles the effective force.
-        cast_from = _cast_bbox(
+        cast_from = reach.cast_bbox(
             layer, self._cache.content_bboxes, self._fill_reaches_feather(layer)
         )
         casts_past_canvas = self._fill_casts_past_canvas(layer)
@@ -3194,13 +2859,8 @@ class Compositor:
                 knocks_out = shadow.layer_knocks_out
                 source = cast_from
                 if casts_past_canvas:
-                    reach = math.ceil(abs(distance) + max(size, 0.0)) + 2
-                    source = (
-                        cast_from[0] - reach,
-                        cast_from[1] - reach,
-                        cast_from[2] + reach,
-                        cast_from[3] + reach,
-                    )
+                    margin = math.ceil(abs(distance) + max(size, 0.0)) + 2
+                    source = utils.grow(cast_from, margin)
                 bbox = drop_shadow_bbox(
                     source,
                     distance,
@@ -3211,7 +2871,7 @@ class Compositor:
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 )
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
                 continue
             if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
@@ -3238,7 +2898,7 @@ class Compositor:
                 color, _ = paint.draw_solid_color_fill(
                     self._viewport, layer._psd.color_mode, shadow.descriptor
                 )
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
                 continue
             if knocks_out:
@@ -3274,7 +2934,7 @@ class Compositor:
             not layer.has_pixels() and utils.has_fill(layer)
         )
         cut: np.ndarray | None = None
-        for effect in _readable(layer, "stroke"):
+        for effect in utils.readable(layer, "stroke"):
             try:
                 box = stroke_bbox(
                     layer.bbox,
@@ -3282,13 +2942,13 @@ class Compositor:
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 )
-                if box[0] >= box[2] or box[1] >= box[3]:
+                if utils.is_empty(box):
                     continue
                 traced = self._read_traced(layer, box, traces_mask)
                 _, band, inside = draw_stroke_effect_split(
                     box, traced, effect.descriptor, layer._psd
                 )
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot cut under a stroke effect of %s: %s", layer, error)
                 continue
             band = paste(bbox, box, band)
@@ -3325,7 +2985,7 @@ class Compositor:
         # this effect being unreadable. What is inside the second guard is the
         # drawing as well as the reading, so a stroke whose pattern data will
         # not decode is lost here too, rather than taking the document.
-        for effect in _readable(layer, "stroke"):
+        for effect in utils.readable(layer, "stroke"):
             try:
                 # Effect must happen at the layer viewport, grown so an outset
                 # or centered stroke has room for the part of itself that
@@ -3336,10 +2996,10 @@ class Compositor:
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 )
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot measure a stroke effect of %s: %s", layer, error)
                 continue
-            if bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+            if utils.is_empty(bbox):
                 continue
             shape_in_bbox = self._trace_shape(layer, bbox, shape, traces_mask)
             try:
@@ -3348,7 +3008,7 @@ class Compositor:
                 )
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode
-            except _UNREADABLE as error:
+            except utils.UNREADABLE as error:
                 logger.debug("Cannot draw a stroke effect of %s: %s", layer, error)
                 continue
             color = paste(self._viewport, bbox, color)

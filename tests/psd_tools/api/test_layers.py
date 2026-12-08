@@ -1,5 +1,4 @@
 import logging
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,7 @@ from psd_tools.api.layers import (
 )
 from psd_tools.api.pil_io import get_pil_channels, get_pil_depth, post_process
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.composite import reach
 from psd_tools.constants import (
     BlendMode,
     ColorMode,
@@ -2211,14 +2211,12 @@ def test_effects_bbox_of_a_group_covers_its_children_effects() -> None:
 def test_an_artboards_own_effect_does_not_widen_its_effects_bbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    composite_module = sys.modules["psd_tools.composite.composite"]
-
     psd = PSDImage.open(full_name("artboard.psd"))
     board = next(layer for layer in psd.descendants() if isinstance(layer, Artboard))
     left, top, right, bottom = board.bbox
     monkeypatch.setattr(
-        composite_module,
-        "_effect_reach",
+        reach,
+        "effect_reach",
         lambda layer, memo=None: (left - 9, top - 9, right + 9, bottom + 9),
     )
     assert board.effects_bbox == board.bbox

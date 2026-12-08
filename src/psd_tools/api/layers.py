@@ -610,11 +610,11 @@ class Layer(LayerProtocol):
         envelope: it may hold transparent margin, and may widen as more effects
         are rendered. Equal to :py:attr:`bbox` when no effect reaches outside it.
         """
-        from psd_tools.composite.composite import _paint_bbox  # noqa: PLC0415
+        from psd_tools.composite.reach import paint_bbox  # noqa: PLC0415
 
         if isinstance(self, Artboard):
             return self.bbox
-        return _paint_bbox(self, {})
+        return paint_bbox(self, {})
 
     def _composite_viewport(
         self, viewport: tuple[int, int, int, int] | None, include_effects: bool
