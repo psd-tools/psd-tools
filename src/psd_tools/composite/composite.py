@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from psd_tools.api import numpy_io, pil_io
-from psd_tools.api.effects import ColorOverlay, DropShadow, Stroke
+from psd_tools.api.effects import ColorOverlay, DropShadow
 from psd_tools.api.layers import (
     AdjustmentLayer,
     Artboard,
@@ -268,6 +268,15 @@ _OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
 }
 
 
+# Effects drawn outside the overlay table: the stroke and the drop shadow.
+_OUTER_PAINTED = frozenset({"stroke", "dropshadow"})
+
+
+def _painted_effects() -> frozenset[str]:
+    """Lower-cased class names of every effect the compositor paints."""
+    return _OUTER_PAINTED | frozenset(_OVERLAY_DRAWS)
+
+
 def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
     """Enabled effects handled by the overlay, stroke, and shadow painters."""
     effects = layer.effects
@@ -277,11 +286,7 @@ def _rendered_effects(layer: Layer) -> list[_StyledEffect]:
         _styled(
             effect
             for effect in effects
-            if effect.enabled
-            and (
-                type(effect).__name__.lower() in _OVERLAY_DRAWS
-                or isinstance(effect, (Stroke, DropShadow))
-            )
+            if effect.enabled and type(effect).__name__.lower() in _painted_effects()
         )
     )
 
