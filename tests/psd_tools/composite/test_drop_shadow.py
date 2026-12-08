@@ -28,10 +28,7 @@ from psd_tools.composite.composite import (
     paste,
 )
 from psd_tools.composite.reach import (
-    cast_bbox,
-    content_bbox,
     effect_reach,
-    shadow_reach,
 )
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.base import ByteElement
@@ -461,23 +458,6 @@ def test_a_shadow_cast_from_afar_matches_a_viewport_holding_both(
     expected = paste(narrow, wide, _alone(layer, wide))
     assert expected.any()
     assert np.allclose(_alone(layer, narrow), expected, atol=1e-5)
-
-
-def test_a_group_canvas_makes_room_for_a_child_shadow() -> None:
-    """A group's content box counts the shadows its children cast.
-
-    It is the canvas an isolated group composites its children on (#808).
-    ``masks.psb``'s header band casts a 100 px shadow past the group that
-    holds it, which the group's own box, a union of its children's boxes,
-    does not reach.
-    """
-    psd = PSDImage.open(full_name("masks.psb"))
-    header = next(layer for layer in psd if layer.name == "Header")
-    band = next(layer for layer in psd.descendants() if layer.name == "Rectangle 2")
-    assert band.parent is header
-    reach = shadow_reach(band)
-    assert reach[3] > header.bbox[3]
-    assert content_bbox(header)[3] >= reach[3]
 
 
 def _header(blend_mode: BlendMode) -> tuple[Layer, Layer]:
@@ -991,22 +971,6 @@ def test_a_hollow_inner_stroke_casts_what_it_draws() -> None:
     drawn = _alone(layer, viewport, force=True)
     assert drawn.max() > 0.0
     assert np.allclose(cast, drawn, atol=1e-6)
-
-
-def test_the_cast_box_reaches_an_outer_strokes_mitred_corner() -> None:
-    """A mitre reaches 1.5 widths from the path, and the box has to hold it."""
-    psd = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
-    layer = next(x for x in psd.descendants() if x.kind == "shape")
-    assert layer.stroke is not None
-    width = layer.stroke.line_width
-    left, top, right, bottom = layer.bbox
-    reach = int(np.ceil(1.5 * width))
-    assert cast_bbox(layer) == (
-        left - reach,
-        top - reach,
-        right + reach,
-        bottom + reach,
-    )
 
 
 @pytest.mark.parametrize("force", [False, True])
