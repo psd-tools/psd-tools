@@ -42,6 +42,9 @@ intersphinx_mapping = {
     "PIL": ("https://pillow.readthedocs.io/en/stable/", None),
 }
 
+# Dead cross-references fail the build (.readthedocs.yaml).
+nitpicky = True
+
 # The private base of every effect class, named by Effects.items and
 # Effects.find. Autodoc skips it, so those references cannot resolve (#1082).
 nitpick_ignore = [
