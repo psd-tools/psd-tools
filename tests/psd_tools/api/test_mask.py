@@ -1,9 +1,11 @@
 import logging
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.constants import ChannelID
 from psd_tools.psd.layer_and_mask import MaskData
 
 from ..utils import full_name
@@ -95,3 +97,37 @@ def test_mask_parameters_without_real_channel() -> None:
     assert parameters.user_mask_feather == 3.0
     assert parameters.vector_mask_density == 191
     assert parameters.vector_mask_feather == 6.0
+
+
+@pytest.mark.parametrize("from_array", [False, True])
+def test_update_mask_drops_real_mask(
+    layer_mask_data: PSDImage, from_array: bool
+) -> None:
+    layer = layer_mask_data[4]
+    mask = layer.mask
+    assert mask is not None and mask.real_flags is not None
+    mask.real_flags.parameters_applied = True
+    assert mask.has_real()
+    assert mask.bbox != (
+        mask.data.left,
+        mask.data.top,
+        mask.data.right,
+        mask.data.bottom,
+    )
+
+    if from_array:
+        updated = layer.update_mask_from_array(
+            np.full((7, 9), 0.5, dtype=np.float32), top=3, left=4
+        )
+    else:
+        updated = layer.update_mask(Image.new("L", (9, 7), 128), top=3, left=4)
+
+    assert updated.bbox == (4, 3, 13, 10)
+    assert not updated.has_real()
+    assert ChannelID.REAL_USER_LAYER_MASK not in [
+        c.id for c in layer._record.channel_info
+    ]
+    assert len(layer._channels) == len(layer._record.channel_info)
+    topil = updated.topil()
+    assert topil is not None and topil.size == (9, 7)
+    assert set(topil.tobytes()) == {128}

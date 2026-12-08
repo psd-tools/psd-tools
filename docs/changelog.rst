@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] ``update_mask()`` and ``update_mask_from_array()`` now drop a stored real mask,
+  so the new mask is what ``toarray("mask")`` and compositing use. Affects layers whose
+  mask has the real-mask flag set. (#1119)
+
 - [docs] The API reference now states the unit of a live shape's ``bbox`` and an
   artboard's ``bbox`` (pixels) and of ``SmartObject.resolution`` (pixels per inch).
   No behaviour changes. (#1086, #1087, #1088, #1089)
