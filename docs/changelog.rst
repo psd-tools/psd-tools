@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] ``update_mask()`` and ``update_mask_from_array()`` now drop a stored real mask,
+  so the new mask is what ``toarray("mask")`` and compositing use. Affects layers whose
+  mask has the real-mask flag set. (#1119)
+
 - [fix] A drop shadow with Spread on a feathered or semi-transparent layer now grows
   from the faintest edge, as Photoshop does, not from its brightest. Affects any
   render of such a layer with Spread above 0. (#1075)
