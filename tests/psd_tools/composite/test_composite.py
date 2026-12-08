@@ -2,6 +2,7 @@ import dataclasses
 import io
 import logging
 import sys
+from functools import partial
 from typing import Any, cast
 
 import numpy as np
@@ -2642,18 +2643,18 @@ def test_a_layer_whose_repr_raises_does_not_abort_the_composite(
         )
     )
 
-    logger = logging.getLogger("psd_tools.composite.composite")
     records = _CountingHandler()
-    monkeypatch.setattr(logger, "propagate", False)
-    monkeypatch.setattr(logger, "handlers", [records])
+    for name in ("composite", "reach", "utils"):
+        logger = logging.getLogger(f"psd_tools.composite.{name}")
+        monkeypatch.setattr(logger, "propagate", False)
+        monkeypatch.setattr(logger, "handlers", [records])
 
-    # ``setLevel()``, not ``logger.level = level``: assigning the attribute
-    # leaves ``logging``'s per-level cache holding the previous answer, so
-    # after the WARNING case this one emitted nothing at all and passed
-    # without the handler ever formatting anything (PR review).
-    original = logger.level
-    request.addfinalizer(lambda: logger.setLevel(original))
-    logger.setLevel(level)
+        # ``setLevel()``, not ``logger.level = level``: assigning the attribute
+        # leaves ``logging``'s per-level cache holding the previous answer, so
+        # after the WARNING case this one emitted nothing at all and passed
+        # without the handler ever formatting anything (PR review).
+        request.addfinalizer(partial(logger.setLevel, logger.level))
+        logger.setLevel(level)
 
     monkeypatch.setattr(Layer, "__repr__", raises)
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))

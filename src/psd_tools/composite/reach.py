@@ -68,11 +68,11 @@ def vector_stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
 def stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
     """``layer.bbox`` grown to every box its strokes are drawn on.
 
-    A stroke is one of the two effects in this module that reach outside the
-    layer, and :py:func:`shadow_reach` measures the other: the three overlays
-    draw on ``layer.bbox`` and are pasted from it, and glow, satin and bevel are
-    not implemented. :py:func:`effect_reach` is the two together, and is what
-    the callers below ask.
+    A stroke is one of the two effects that reach outside the layer, and
+    :py:func:`shadow_reach` measures the other: the three overlays draw on
+    ``layer.bbox`` and are pasted from it, and glow, satin and bevel are not
+    implemented. :py:func:`effect_reach` is the two together, and is what the
+    callers ask.
 
     ``find("stroke")`` rather than a descriptor walk, so this stays in lockstep
     with the loop in :py:meth:`Compositor._add_stroke_effects` that actually

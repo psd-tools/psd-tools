@@ -159,8 +159,8 @@ class StyledEffect(Protocol):
 
     ``Effects.find()`` looks effects up by name at runtime and is typed as
     returning the base ``_Effect``, which does not declare ``blend_mode`` --
-    that lives on the mixins the concrete classes bring in. Every name looked
-    up in this module resolves to a class that has one, so the iterators are
+    that lives on the mixins the concrete classes bring in. Every name the
+    compositor looks up resolves to a class that has one, so the iterators are
     narrowed to this rather than each use being cast separately.
     """
 
@@ -191,7 +191,8 @@ def styled(effects: Iterator[Any]) -> Iterator[StyledEffect]:
 # (OverflowError out of ``math.ceil``), a gradient scaled to zero
 # (ZeroDivisionError). They all mean one thing -- this effect cannot be read --
 # and none of them is worth losing the rest of the document over, so every
-# guard below catches the whole set rather than the arm it happens to have met.
+# guard on an effect read catches the whole set rather than the arm it happens
+# to have met.
 #
 # Not here, deliberately: ``ImportError``, which names the package that would
 # have drawn the effect, and ``AssertionError``, which states an invariant of
