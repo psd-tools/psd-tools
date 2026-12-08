@@ -791,10 +791,8 @@ def composite_pil(
 
 
 def _alpha_to_bytes(alpha: np.ndarray) -> np.ndarray:
-    """Truncate alpha to bytes, except float32 roundoff just below 1 exports 255."""
-    result = (255 * alpha).astype(np.uint8)
-    result[(alpha >= 1 - np.finfo(np.float32).eps) & (alpha <= 1)] = 255
-    return result
+    """Round alpha to the nearest byte, halves up."""
+    return np.floor(255 * alpha + 0.5).astype(np.uint8)
 
 
 def composite(

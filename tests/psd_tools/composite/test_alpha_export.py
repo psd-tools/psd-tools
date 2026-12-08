@@ -66,21 +66,21 @@ def test_export_preserves_every_byte_alpha(force: bool) -> None:
 
 
 @pytest.mark.parametrize("force", [False, True])
-def test_near_opaque_union_keeps_transparency(force: bool) -> None:
+def test_stacked_near_opaque_alpha_exports_opaque(force: bool) -> None:
     psd = PSDImage.new("RGB", (1, 1))
     for _ in range(2):
         psd.create_pixel_layer(Image.new("RGBA", psd.size, (0, 0, 0, 254)))
     _, _, alpha = composite(psd, force=force)
     assert 254 / 255 < alpha[0, 0, 0] < 1 - np.finfo(np.float32).eps
     image = psd.composite(ignore_preview=True, force=force, apply_icc=False)
-    assert image.getpixel((0, 0)) == (0, 0, 0, 254)
+    assert image.getpixel((0, 0)) == (0, 0, 0, 255)
 
 
 @pytest.mark.parametrize("force", [False, True])
 @pytest.mark.parametrize(
     "mode, depth", [("RGB", 8), ("RGB", 16), ("RGB", 32), ("L", 8)]
 )
-def test_export_alpha_endpoint_tolerance(
+def test_export_alpha_rounds_to_nearest(
     monkeypatch: pytest.MonkeyPatch,
     force: bool,
     mode: str,
@@ -91,6 +91,7 @@ def test_export_alpha_endpoint_tolerance(
     alpha = np.array(
         [
             0,
+            0.2,
             0.5,
             254 / 255,
             np.nextafter(threshold, np.float32(0)),
@@ -113,8 +114,7 @@ def test_export_alpha_endpoint_tolerance(
 
     monkeypatch.setattr(composite_module, "composite", rendered)
     image = psd.composite(ignore_preview=True, force=force, apply_icc=False)
-    expected_alpha = (255 * alpha[:, :, 0]).astype(np.uint8)
-    expected_alpha[:, 4:] = 255
+    expected_alpha = np.array([[0, 51, 128, 254, 255, 255, 255, 255]], np.uint8)
     np.testing.assert_array_equal(np.asarray(image)[:, :, -1], expected_alpha)
     np.testing.assert_array_equal(
         np.asarray(image)[:, :, :-1], (255 * color).astype(np.uint8)
@@ -152,7 +152,7 @@ def test_opaque_union_export_backdrop(force: bool, backdrop: str) -> None:
 
 @pytest.mark.parametrize("force", [False, True])
 @pytest.mark.parametrize("mode", ["CMYK", "LAB"])
-def test_export_alpha_endpoint_tolerance_deferred_modes(
+def test_export_alpha_rounds_to_nearest_deferred_modes(
     monkeypatch: pytest.MonkeyPatch, force: bool, mode: str
 ) -> None:
     alpha = np.array([0.5, np.nextafter(np.float32(1), np.float32(0))], np.float32)
@@ -173,4 +173,4 @@ def test_export_alpha_endpoint_tolerance_deferred_modes(
 
     monkeypatch.setattr(composite_module.pil_io, "post_process", capture)
     psd.composite(ignore_preview=True, force=force, apply_icc=False)
-    assert seen[0].tolist() == [127, 255]
+    assert seen[0].tolist() == [128, 255]
