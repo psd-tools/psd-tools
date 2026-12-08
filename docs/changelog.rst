@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A drop shadow of a full-canvas solid fill under a mask is now cast from past
+  the canvas edge, as Photoshop does, so it shades the edges opposite its offset.
+  Affects any render of such a layer. (#1156)
+
 - [fix] A drop shadow of a solid fill with a feathered mask is now cast from the
   blurred silhouette, bleed included, not clipped to the layer's box. Affects
   ``force=True`` renders and any fill whose box is cropped to its mask. (#1137)
