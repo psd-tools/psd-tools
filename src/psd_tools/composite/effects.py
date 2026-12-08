@@ -545,6 +545,11 @@ def draw_stroke_effect_split(
 # shadows its preview renders in the fixture corpus, not derived.
 _SHADOW_SIGMA_PER_SIZE = 0.45
 
+# How steeply spread stretches the coverage of a silhouette before growing it,
+# so that a faint feathered tail counts as nearly solid. Photoshop's is not
+# known; this is fitted against the feathered cells of the spread fixture.
+_SPREAD_GAIN = 128.0
+
 # How many coverage levels spread grows a silhouette at, at most. A silhouette
 # with no more distinct coverages than this is grown at each of them, so none
 # is rounded to another; one with more, an antialiased or feathered one, is
@@ -760,8 +765,10 @@ def draw_drop_shadow(
     ``spread`` is a percentage of ``size``, which is how Photoshop's dialog
     states it, even though the descriptor labels the value in pixels. It
     *grows* the silhouette before the blur, and the blur takes what is left
-    of ``size``, so a shadow turns hard-edged at 100%. (The same key shrinks
-    the silhouette of an inner shadow, where the dialog calls it choke.)
+    of ``size``, so a shadow turns hard-edged at 100%. Coverage is stretched
+    steeply first, so a feathered edge spreads from where it is faintest.
+    (The same key shrinks the silhouette of an inner shadow, where the dialog
+    calls it choke.)
 
     The blur is cut off at that remaining radius, rounded to a whole pixel,
     so the shadow reaches at most a pixel or two past ``size`` from the
@@ -794,7 +801,7 @@ def draw_drop_shadow(
     size = min(max(float(size), 0.0), _MAX_SHADOW_SIZE)
     grow = size * min(max(float(spread), 0.0), 100.0) / 100.0
     if grow > 0.0 and alpha.any():
-        alpha = _spread(alpha, grow)
+        alpha = _spread(np.minimum(alpha * _SPREAD_GAIN, 1.0), grow)
     radius = size - grow
     sigma = radius * _SHADOW_SIGMA_PER_SIZE
     if sigma > 1e-3:

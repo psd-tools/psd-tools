@@ -189,13 +189,11 @@ def test_the_shadow_canvas_holds_the_whole_shadow() -> None:
 
 
 @pytest.mark.parametrize("alpha", [127 / 255.0, 128 / 255.0])
-def test_spread_keeps_the_coverage_of_a_partial_silhouette(alpha: float) -> None:
-    """A half-covered silhouette grows into a half-covered matte.
+def test_spread_treats_a_partial_silhouette_as_solid(alpha: float) -> None:
+    """A half-covered silhouette grows into an opaque matte, on either side of 128/255.
 
-    Spread is a dilation of the matte, which takes the highest coverage
-    within reach and invents none. Growing the silhouette's half-coverage
-    contour instead turned a matte at 128/255 opaque and grew one at 127/255
-    not at all (#679 review).
+    Photoshop stretches coverage steeply before growing it, so a faint tail
+    spreads as far as a solid edge (#1075).
     """
     shape = np.zeros((41, 41, 1), dtype=np.float32)
     shape[15:26, 15:26] = alpha
@@ -203,18 +201,13 @@ def test_spread_keeps_the_coverage_of_a_partial_silhouette(alpha: float) -> None
         (0, 0, 41, 41), shape, distance=0.0, angle=0.0, size=6.0, spread=100.0
     )
     # Inside the square, and three pixels out from its edge.
-    assert float(grown[20, 20, 0]) == pytest.approx(alpha, abs=1e-6)
-    assert float(grown[20, 28, 0]) == pytest.approx(alpha, abs=1 / 16)
+    assert float(grown[20, 20, 0]) == 1.0
+    assert float(grown[20, 28, 0]) == 1.0
     assert float(grown[20, 35, 0]) == 0.0
 
 
-def test_spread_grows_a_faint_feather_at_its_own_levels() -> None:
-    """A feather with more coverages than there are levels still grows.
-
-    The levels are picked from the silhouette's own coverages. Spaced evenly
-    over 0 to 1 instead, a feather that never passed 5% fell below the first
-    of them and did not grow at all (#679 review).
-    """
+def test_spread_grows_a_faint_feather_as_solid() -> None:
+    """A feather with more coverages than there are levels still grows, fully."""
     shape = np.zeros((41, 41, 1), dtype=np.float32)
     shape[15:26, 15:26, 0] = np.linspace(0.001, 0.05, 121).reshape(11, 11)
     assert np.unique(shape[shape > 0]).size > effects._SPREAD_LEVELS
@@ -222,8 +215,8 @@ def test_spread_grows_a_faint_feather_at_its_own_levels() -> None:
         (0, 0, 41, 41), shape, distance=0.0, angle=0.0, size=6.0, spread=100.0
     )
     assert (grown > 0).sum() > (shape > 0).sum()
-    # Three pixels past the square's densest corner, within a step of it.
-    assert float(grown[28, 28, 0]) == pytest.approx(0.05, abs=0.05 / 8)
+    # Three pixels past the square's densest corner.
+    assert float(grown[28, 28, 0]) == 1.0
 
 
 @pytest.mark.parametrize("pixels", [1 << 24, 1])
@@ -1077,21 +1070,6 @@ _GRIDS = {
 _IMPROVEMENT = 20
 _MEASURABLE = 1e-5
 
-_UNSETTLED: dict[tuple[str, str], str] = {
-    (
-        "effects/drop-shadow-spread.psd",
-        "soft-spread25",
-    ): "spread on a soft edge (#1075)",
-    (
-        "effects/drop-shadow-spread.psd",
-        "soft-spread50",
-    ): "spread on a soft edge (#1075)",
-    (
-        "effects/drop-shadow-spread.psd",
-        "soft-spread100",
-    ): "spread on a soft edge (#1075)",
-}
-
 
 def _grid_cases() -> list[Any]:
     cases = []
@@ -1104,17 +1082,8 @@ def _grid_cases() -> list[Any]:
                 continue
             if layer.name == "lighterColor":
                 continue
-            marks = []
-            if (filename, layer.name) in _UNSETTLED:
-                marks.append(
-                    pytest.mark.xfail(
-                        strict=True, reason=_UNSETTLED[(filename, layer.name)]
-                    )
-                )
             cases.append(
-                pytest.param(
-                    filename, layer.name, marks=marks, id=f"{filename}-{layer.name}"
-                )
+                pytest.param(filename, layer.name, id=f"{filename}-{layer.name}")
             )
     return cases
 
