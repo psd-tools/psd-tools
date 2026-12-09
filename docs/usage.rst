@@ -388,7 +388,6 @@ are not unique::
 
     import json
     import os
-    import shutil
     import tempfile
     import warnings
 
@@ -422,8 +421,8 @@ are not unique::
         if os.path.exists(out_dir):
             raise FileExistsError(out_dir)
 
-        tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(out_dir)))
-        try:
+        parent = os.path.dirname(os.path.abspath(out_dir))
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
             index = []
             for n, (path, layer) in enumerate(walk(psd)):
                 filename = f"{n:04d}.png"
@@ -432,9 +431,6 @@ are not unique::
             with open(os.path.join(tmp, "index.json"), "w") as f:
                 json.dump(index, f, indent=2)
             os.rename(tmp, out_dir)
-        except BaseException:
-            shutil.rmtree(tmp, ignore_errors=True)
-            raise
 
     export_layers('example.psd', 'assets')
 
