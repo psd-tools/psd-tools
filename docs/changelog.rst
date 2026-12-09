@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [docs] Add a usage recipe that exports each eligible layer as a PNG with a JSON index,
+  and states what such standalone previews do not promise. (#1053)
+
 - [fix] A solid fill's drop shadow cast past the canvas edge is no longer culled or clipped
   by a group canvas when the viewport extends beyond the canvas. (#1177)
 
