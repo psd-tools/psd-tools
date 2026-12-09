@@ -218,7 +218,7 @@ _COMPOSITOR_CALLERS = frozenset(
     {
         "composite",
         "_get_group",
-        "_get_object",
+        "_with_stroke",
         "_apply_clip_layers",
         "_get_group_shape",
     }
@@ -249,7 +249,7 @@ def test_every_sub_compositor_inherits_the_document_facts(monkeypatch) -> None:
     Which makes what the spy is pointed at the whole substance of the test, and
     ``clipping-mask.psd`` alone was pointing it away from one site. It builds a
     top-level, two group and one clip compositor, and no stroke one -- so the
-    ``Compositor(...)`` in ``_get_object()`` that seeds a stroke was covered by
+    ``Compositor(...)`` in ``_with_stroke()`` that seeds a stroke was covered by
     nothing, though losing ``widen`` there reverts every stroked shape in a CMYK
     or Lab document (#749, #776). ``effects/stroke-composite.psd`` builds eight
     of them.
