@@ -62,6 +62,20 @@ def _pixels(bbox: tuple[int, int, int, int]) -> int:
     return max(0, bbox[2] - bbox[0]) * max(0, bbox[3] - bbox[1])
 
 
+class _Object(NamedTuple):
+    """An object layer's color, coverage and alpha, and its own stroke if redrawn.
+
+    ``stroke`` is the coverage and alpha a redrawn stroke has of its own, where
+    the fill leaves any. Unlike the fill it is not clipped to the vector mask,
+    which a centred or outer stroke reaches past.
+    """
+
+    color: np.ndarray
+    shape: np.ndarray
+    alpha: np.ndarray
+    stroke: tuple[np.ndarray, np.ndarray] | None
+
+
 class _ShadowSpec(NamedTuple):
     """A drop shadow's parameters, read and measured, with the box it is drawn on."""
 
@@ -2122,17 +2136,8 @@ class Compositor:
             and layer.stroke.enabled
         )
 
-    def _get_object(
-        self, layer: Layer
-    ) -> tuple[
-        np.ndarray, np.ndarray, np.ndarray, tuple[np.ndarray, np.ndarray] | None
-    ]:
-        """Get object attributes.
-
-        The last item is the coverage and alpha a redrawn stroke has of its own,
-        where the fill leaves any. Unlike the fill it is not clipped to the
-        vector mask, which a centred or outer stroke reaches past.
-        """
+    def _get_object(self, layer: Layer) -> _Object:
+        """Get object attributes."""
         color, own_shape = self._read_object(layer)
         if color is not None and color.size and self._fill_reaches_feather(layer):
             shape = self._feather_reach_shape(layer, self._viewport)
@@ -2151,55 +2156,68 @@ class Compositor:
         alpha = shape * 1.0  # Constant factor is always 1.
         fill_off = utils.is_fill_disabled(layer)
 
-        path = None
-        stroke_source = None
         if self._has_redrawn_stroke(layer):
             path = None if fill_off else vector.draw_vector_mask(layer, self._viewport)
             try:
                 stroke_source = self._get_stroke(layer, path)
             except paint._UnreadableDescriptor as error:
                 logger.debug("Cannot read the stroke of %s: %s", layer, error)
-        if stroke_source is not None:
-            assert layer.stroke is not None
-            color_s, shape_s, alpha_s = stroke_source
-            # An inner stroke stays inside the path, so with the fill off the
-            # path's own coverage is the bound.
-            inner = layer.stroke.line_alignment is StrokeAlignment.INNER
-            if fill_off:
-                # No fill to paint onto: the layer is the stroke.
-                if inner:
-                    return color_s, shape * shape_s, alpha * alpha_s, None
-                return color_s, shape * 0.0, alpha * 0.0, (shape_s, alpha_s)
-            # What the fill covers of the path. An inner stroke keeps the
-            # fill's own alpha, so the stroke is painted onto it whole (#883).
-            assert path is not None
-            covered = alpha if inner else alpha * path
-            compositor = self.scratch(self._widen(color, self.channels), covered)
-            # Photoshop paints a vector stroke Normal whatever its
-            # ``strokeStyleBlendMode`` says, against the fill and the backdrop alike.
-            compositor._apply_source(color_s, shape_s, alpha_s, BlendMode.NORMAL)
-            # Seeded with the fill's color and alpha, so the result is wanted
-            # as it stands on that seed: the stroke is painted onto the fill it
-            # outlines, and a pixel it covers in part is that much of the
-            # stroke over that fill (#883).
-            color = compositor.result_over_backdrop()
-            # What the fill leaves uncovered -- outside the path, or under a
-            # transparent part of it -- is the stroke's own.
-            uncovered = 1.0 - covered
-            if inner:
-                # The pen's antialiasing can reach past the path; the stroke
-                # has nothing out there.
-                # Alpha scales with coverage so the stroke keeps its opacity.
-                bounded = np.minimum(shape_s, path)
-                alpha_s = alpha_s * np.divide(
-                    bounded, shape_s, out=np.zeros_like(bounded), where=shape_s > 0
+            else:
+                return self._with_stroke(
+                    layer, _Object(color, shape, alpha, None), path, stroke_source
                 )
-                shape_s = bounded
-            return color, shape, alpha, (shape_s * uncovered, alpha_s * uncovered)
 
         if fill_off and self._redraws(layer):
             shape, alpha = shape * 0.0, alpha * 0.0
-        return color, shape, alpha, None
+        return _Object(color, shape, alpha, None)
+
+    def _with_stroke(
+        self,
+        layer: Layer,
+        fill: _Object,
+        path: np.ndarray | None,
+        stroke_source: tuple[np.ndarray, np.ndarray, np.ndarray],
+    ) -> _Object:
+        """The fill with its redrawn stroke painted on, or the stroke alone.
+
+        ``path`` is the vector mask's coverage, and ``None`` with the fill off.
+        """
+        assert layer.stroke is not None
+        color, shape, alpha, _ = fill
+        color_s, shape_s, alpha_s = stroke_source
+        # An inner stroke stays inside the path, so with the fill off the
+        # path's own coverage is the bound.
+        inner = layer.stroke.line_alignment is StrokeAlignment.INNER
+        if path is None:
+            # No fill to paint onto: the layer is the stroke.
+            if inner:
+                return _Object(color_s, shape * shape_s, alpha * alpha_s, None)
+            return _Object(color_s, shape * 0.0, alpha * 0.0, (shape_s, alpha_s))
+        # What the fill covers of the path. An inner stroke keeps the
+        # fill's own alpha, so the stroke is painted onto it whole (#883).
+        covered = alpha if inner else alpha * path
+        compositor = self.scratch(self._widen(color, self.channels), covered)
+        # Photoshop paints a vector stroke Normal whatever its
+        # ``strokeStyleBlendMode`` says, against the fill and the backdrop alike.
+        compositor._apply_source(color_s, shape_s, alpha_s, BlendMode.NORMAL)
+        # Seeded with the fill's color and alpha, so the result is wanted
+        # as it stands on that seed: the stroke is painted onto the fill it
+        # outlines, and a pixel it covers in part is that much of the
+        # stroke over that fill (#883).
+        color = compositor.result_over_backdrop()
+        # What the fill leaves uncovered -- outside the path, or under a
+        # transparent part of it -- is the stroke's own.
+        uncovered = 1.0 - covered
+        if inner:
+            # The pen's antialiasing can reach past the path; the stroke
+            # has nothing out there.
+            # Alpha scales with coverage so the stroke keeps its opacity.
+            bounded = np.minimum(shape_s, path)
+            alpha_s = alpha_s * np.divide(
+                bounded, shape_s, out=np.zeros_like(bounded), where=shape_s > 0
+            )
+            shape_s = bounded
+        return _Object(color, shape, alpha, (shape_s * uncovered, alpha_s * uncovered))
 
     def _apply_clip_layers(
         self,
