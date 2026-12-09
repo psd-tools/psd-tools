@@ -334,6 +334,17 @@ _SHADOW_PAST_CANVAS = pytest.mark.xfail(
 )
 
 
+_UNDECODABLE = pytest.mark.skip(reason="the fixture's own pixels do not decode")
+
+
+def _mark(filename: str) -> Any:
+    if "mask-fill-canvas-edge-shadow" in filename:
+        return pytest.param(filename, marks=_SHADOW_PAST_CANVAS)
+    if filename.endswith("group-divider-blend-mode.psd"):
+        return pytest.param(filename, marks=_UNDECODABLE)
+    return filename
+
+
 def _drawn_boxes_inside_reach(
     monkeypatch: pytest.MonkeyPatch, psd: PSDImage
 ) -> list[tuple[str, str, tuple[int, int, int, int]]]:
@@ -385,12 +396,10 @@ def _drawn_boxes_inside_reach(
     for target in targets:
         for force in (False, True):
             drawn.clear()
-            try:
+            if target is psd:
+                psd.composite(force=force, ignore_preview=True)
+            else:
                 target.composite(force=force)
-            except ValueError:
-                if target is psd:
-                    pytest.skip("the fixture's own pixels do not decode")
-                raise
             for kind, layer, box in drawn:
                 held = utils.union_bbox(reach.effect_reach(layer), box)
                 if not utils.is_empty(box) and held != reach.effect_reach(layer):
@@ -400,12 +409,7 @@ def _drawn_boxes_inside_reach(
 
 @pytest.mark.parametrize(
     "filename",
-    [
-        pytest.param(f, marks=_SHADOW_PAST_CANVAS)
-        if "mask-fill-canvas-edge-shadow" in f
-        else f
-        for f in sorted(all_files())
-    ],
+    [_mark(f) for f in sorted(all_files())],
 )
 def test_an_effect_is_drawn_inside_its_reach(
     monkeypatch: pytest.MonkeyPatch, filename: str
