@@ -327,19 +327,10 @@ def test_the_cast_box_reaches_an_outer_strokes_mitred_corner() -> None:
     )
 
 
-# A fill layer's shadow is drawn from the box grown by a margin where it is cast
-# past the canvas edge (#1156), which ``shadow_reach`` does not add.
-_SHADOW_PAST_CANVAS = pytest.mark.xfail(
-    strict=True, reason="a shadow cast past the canvas is drawn beyond its reach"
-)
-
-
 _UNDECODABLE = pytest.mark.skip(reason="the fixture's own pixels do not decode")
 
 
 def _mark(filename: str) -> Any:
-    if "mask-fill-canvas-edge-shadow" in filename:
-        return pytest.param(filename, marks=_SHADOW_PAST_CANVAS)
     if filename.endswith("group-divider-blend-mode.psd"):
         return pytest.param(filename, marks=_UNDECODABLE)
     return filename
