@@ -19,7 +19,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from psd_tools.api.layers import Group, Layer
+from psd_tools.api.effects import DropShadow
+from psd_tools.api.layers import FillLayer, Group, Layer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import composite, effects, utils
 from psd_tools.composite.composite import (
@@ -1110,3 +1111,51 @@ def test_spread_runs_fewer_transforms_on_a_large_canvas(
     assert full > len(calls) == effects._SPREAD_MIN_LEVELS
     assert (grown >= shape).all()
     assert (grown > shape).any()
+
+
+def _shadowed_layer_and_compositor() -> tuple[Layer, Compositor]:
+    psd = PSDImage.open(full_name("layer_comps.psb"))
+    layer = next(x for x in psd.descendants() if list(x.effects.find("dropshadow")))
+    x0, y0, x1, y1 = psd.viewbox
+    compositor = Compositor(
+        psd.viewbox,
+        np.zeros((y1 - y0, x1 - x0, 3), dtype=np.float32),
+        np.zeros((y1 - y0, x1 - x0, 1), dtype=np.float32),
+    )
+    return layer, compositor
+
+
+def test_a_drop_shadow_is_read_with_the_box_it_is_drawn_on() -> None:
+    layer, compositor = _shadowed_layer_and_compositor()
+    shadow = cast(DropShadow, next(iter(layer.effects.find("dropshadow"))))
+    spec = compositor._read_drop_shadow(layer, shadow, layer.bbox, False, 1.0)
+    assert spec is not None
+    assert spec.opacity == pytest.approx(shadow.opacity / 100.0)
+    assert spec.distance == shadow.distance
+    assert utils.intersect(spec.bbox, layer.bbox) != (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("effect_opacity", [0.0, float("nan")])
+def test_a_drop_shadow_that_paints_nothing_is_not_read(effect_opacity: float) -> None:
+    layer, compositor = _shadowed_layer_and_compositor()
+    shadow = cast(DropShadow, next(iter(layer.effects.find("dropshadow"))))
+    shadow.descriptor[Key.Opacity] = Double(effect_opacity)
+    assert compositor._read_drop_shadow(layer, shadow, layer.bbox, False, 1.0) is None
+
+
+def test_only_a_fill_layer_is_read_to_settle_the_effective_force(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psd = PSDImage.open(full_name("masks/mask-fill-canvas-edge-shadow-135.psd"))
+    fill = next(x for x in psd.descendants() if isinstance(x, FillLayer))
+    other = next(x for x in psd.descendants() if not isinstance(x, (FillLayer, Group)))
+    compositor = Compositor(
+        psd.viewbox,
+        np.zeros((psd.height, psd.width, 3), dtype=np.float32),
+        np.zeros((psd.height, psd.width, 1), dtype=np.float32),
+    )
+    read: list[Layer] = []
+    monkeypatch.setattr(compositor, "_read_object", read.append)
+    compositor._settle_effective_force(other)
+    compositor._settle_effective_force(fill)
+    assert read == [fill]

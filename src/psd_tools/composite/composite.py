@@ -62,6 +62,19 @@ def _pixels(bbox: tuple[int, int, int, int]) -> int:
     return max(0, bbox[2] - bbox[0]) * max(0, bbox[3] - bbox[1])
 
 
+class _ShadowSpec(NamedTuple):
+    """A drop shadow's parameters, read and measured, with the box it is drawn on."""
+
+    distance: float
+    angle: float
+    size: float
+    spread: float
+    opacity: float
+    blend_mode: BlendMode
+    knocks_out: bool
+    bbox: tuple[int, int, int, int]
+
+
 # Modes whose neutral source leaves the backdrop alone. A drop shadow blends
 # the source pulled toward it by its coverage, not the full source mixed in.
 _NEUTRAL_SOURCE = {
@@ -1957,7 +1970,10 @@ class Compositor:
         return color, shape, alpha, isolate_adjustments
 
     def _effective_force(self, layer: Layer) -> bool:
-        """Effective force; valid only after ``_read_object`` has evaluated the layer."""
+        """Effective force; valid only after ``_read_object`` has evaluated the layer.
+
+        :py:meth:`_settle_effective_force` does that for a fill layer.
+        """
         return self._force and id(layer) not in self._stored_fallback
 
     def _redraws(self, layer: Layer) -> bool:
@@ -2787,84 +2803,124 @@ class Compositor:
         fill_opacity, opacity = self._get_const(layer)
         if opacity <= 0.0:
             return
-        if isinstance(layer, FillLayer):
-            self._read_object(layer)  # Settles the effective force.
+        self._settle_effective_force(layer)
         cast_from = reach.cast_bbox(
             layer, self._cache.content_bboxes, self._fill_reaches_feather(layer)
         )
         casts_past_canvas = masks.fill_casts_past_canvas(layer)
         for effect in shadows:
             shadow = cast(DropShadow, effect)
-            try:
-                distance, angle = shadow.distance, shadow.angle
-                size, spread = shadow.size, shadow.choke
-                if not math.isfinite(shadow.opacity):
-                    raise ValueError("opacity %r is not finite" % shadow.opacity)
-                effect_opacity = min(max(shadow.opacity, 0.0), 100.0) / 100.0
-                blend_mode = shadow.blend_mode
-                knocks_out = shadow.layer_knocks_out
-                source = cast_from
-                if casts_past_canvas:
-                    margin = math.ceil(abs(distance) + max(size, 0.0)) + 2
-                    source = utils.grow(cast_from, margin)
-                bbox = drop_shadow_bbox(
-                    source,
-                    distance,
-                    angle,
-                    size,
-                    self._viewport,
-                    spread,
-                    layer._psd._max_alloc_bytes,
-                    max_dimension=dimension_limit(layer._psd.version),
-                )
-            except utils.UNREADABLE as error:
-                logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
-                continue
-            if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
-                continue
-            moved = drop_shadow_move(distance, angle, size, self._viewport)
-            silhouette = self._cast_shape(layer, bbox)
-            # Where the shadow lands, which is not where a distant layer is.
-            landing = (
-                bbox[0] + moved[0],
-                bbox[1] + moved[1],
-                bbox[2] + moved[0],
-                bbox[3] + moved[1],
+            spec = self._read_drop_shadow(
+                layer, shadow, cast_from, casts_past_canvas, opacity
             )
-            try:
-                coverage = draw_drop_shadow(
-                    bbox,
-                    silhouette,
-                    distance=distance,
-                    angle=angle,
-                    size=size,
-                    spread=spread,
-                    moved=moved,
-                )
-                color, _ = paint.draw_solid_color_fill(
-                    self._viewport, layer._psd.color_mode, shadow.descriptor
-                )
-            except utils.UNREADABLE as error:
-                logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
+            if spec is None:
                 continue
-            if knocks_out:
-                under = silhouette
-                if landing != bbox:
-                    under = self._cast_shape(layer, landing)
-                coverage = coverage * _knockout_survival(
-                    under,
-                    fill_opacity * opacity,
-                    self._stroke_effect_cut(layer, landing, under),
-                )
-            coverage = paste(self._viewport, landing, coverage)
+            drawn = self._draw_drop_shadow(layer, shadow, spec, fill_opacity * opacity)
+            if drawn is None:
+                continue
+            color, coverage = drawn
             if coverage.any():
                 self._apply_source(
                     color,
                     coverage,
-                    coverage * effect_opacity * opacity,
-                    blend_mode,
+                    coverage * spec.opacity * opacity,
+                    spec.blend_mode,
                     scale_source=True,
                 )
+
+    def _settle_effective_force(self, layer: Layer) -> None:
+        """Read a fill layer, so :py:meth:`_effective_force` holds for it.
+
+        A fill that cannot be read falls back to its stored pixels, and the
+        read is what records that.
+        """
+        if isinstance(layer, FillLayer):
+            self._read_object(layer)
+
+    def _read_drop_shadow(
+        self,
+        layer: Layer,
+        shadow: DropShadow,
+        cast_from: tuple[int, int, int, int],
+        casts_past_canvas: bool,
+        opacity: float,
+    ) -> _ShadowSpec | None:
+        """The shadow's parameters and drawing box, or None when it paints nothing."""
+        try:
+            distance, angle = shadow.distance, shadow.angle
+            size, spread = shadow.size, shadow.choke
+            if not math.isfinite(shadow.opacity):
+                raise ValueError("opacity %r is not finite" % shadow.opacity)
+            effect_opacity = min(max(shadow.opacity, 0.0), 100.0) / 100.0
+            blend_mode = shadow.blend_mode
+            knocks_out = shadow.layer_knocks_out
+            source = cast_from
+            if casts_past_canvas:
+                margin = math.ceil(abs(distance) + max(size, 0.0)) + 2
+                source = utils.grow(cast_from, margin)
+            bbox = drop_shadow_bbox(
+                source,
+                distance,
+                angle,
+                size,
+                self._viewport,
+                spread,
+                layer._psd._max_alloc_bytes,
+                max_dimension=dimension_limit(layer._psd.version),
+            )
+        except utils.UNREADABLE as error:
+            logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
+            return None
+        if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
+            return None
+        return _ShadowSpec(
+            distance, angle, size, spread, effect_opacity, blend_mode, knocks_out, bbox
+        )
+
+    def _draw_drop_shadow(
+        self,
+        layer: Layer,
+        shadow: DropShadow,
+        spec: _ShadowSpec,
+        knockout_opacity: float,
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """The shadow's colour and its coverage on this viewport, or None if unreadable."""
+        bbox = spec.bbox
+        moved = drop_shadow_move(spec.distance, spec.angle, spec.size, self._viewport)
+        silhouette = self._cast_shape(layer, bbox)
+        # Where the shadow lands, which is not where a distant layer is.
+        landing = (
+            bbox[0] + moved[0],
+            bbox[1] + moved[1],
+            bbox[2] + moved[0],
+            bbox[3] + moved[1],
+        )
+        try:
+            coverage = draw_drop_shadow(
+                bbox,
+                silhouette,
+                distance=spec.distance,
+                angle=spec.angle,
+                size=spec.size,
+                spread=spec.spread,
+                moved=moved,
+            )
+            color, _ = paint.draw_solid_color_fill(
+                self._viewport, layer._psd.color_mode, shadow.descriptor
+            )
+        except utils.UNREADABLE as error:
+            logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
+            return None
+        if spec.knocks_out:
+            under = silhouette
+            if landing != bbox:
+                under = self._cast_shape(layer, landing)
+            coverage = coverage * _knockout_survival(
+                under,
+                knockout_opacity,
+                self._stroke_effect_cut(layer, landing, under),
+            )
+        return color, paste(self._viewport, landing, coverage)
 
     def _stroke_effect_cut(
         self, layer: Layer, bbox: tuple[int, int, int, int], silhouette: np.ndarray
