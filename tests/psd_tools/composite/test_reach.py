@@ -1,5 +1,6 @@
 """Bounding boxes a layer and its effects can paint on."""
 
+import importlib
 import logging
 from typing import Any, cast
 
@@ -10,7 +11,7 @@ from psd_tools.api.layers import (
     Layer,
 )
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.composite import composite, reach
+from psd_tools.composite import composite, reach, utils
 from psd_tools.composite.reach import (
     cast_bbox,
     content_bbox,
@@ -24,7 +25,9 @@ from psd_tools.constants import (
 )
 from psd_tools.terminology import Key
 
-from ..utils import full_name
+from ..utils import all_files, full_name
+
+composite_module = importlib.import_module("psd_tools.composite.composite")
 
 
 def test_an_unmeasurable_stroke_falls_back_to_the_layer_box(
@@ -322,3 +325,99 @@ def test_the_cast_box_reaches_an_outer_strokes_mitred_corner() -> None:
         right + reach,
         bottom + reach,
     )
+
+
+# A fill layer's shadow is drawn from the box grown by a margin where it is cast
+# past the canvas edge (#1156), which ``shadow_reach`` does not add.
+_SHADOW_PAST_CANVAS = pytest.mark.xfail(
+    strict=True, reason="a shadow cast past the canvas is drawn beyond its reach"
+)
+
+
+_UNDECODABLE = pytest.mark.skip(reason="the fixture's own pixels do not decode")
+
+
+def _mark(filename: str) -> Any:
+    if "mask-fill-canvas-edge-shadow" in filename:
+        return pytest.param(filename, marks=_SHADOW_PAST_CANVAS)
+    if filename.endswith("group-divider-blend-mode.psd"):
+        return pytest.param(filename, marks=_UNDECODABLE)
+    return filename
+
+
+def _drawn_boxes_inside_reach(
+    monkeypatch: pytest.MonkeyPatch, psd: PSDImage
+) -> list[tuple[str, str, tuple[int, int, int, int]]]:
+    """Render ``psd`` and each layer with an effect; the drawn boxes beyond reach.
+
+    Spies on the two measurements an effect is drawn on, ``_read_drop_shadow()``
+    for a shadow and ``stroke_bbox()`` for a stroke, and keeps those that
+    ``effect_reach()`` does not hold.
+    """
+    drawn: list[tuple[str, Layer, tuple[int, int, int, int]]] = []
+    stroking: list[Layer] = []
+    read_shadow = composite_module.Compositor._read_drop_shadow
+    measure_stroke = composite_module.stroke_bbox
+
+    def spy_shadow(self: Any, layer: Layer, *args: Any, **kwargs: Any) -> Any:
+        spec = read_shadow(self, layer, *args, **kwargs)
+        if spec is not None:
+            drawn.append(("shadow", layer, spec.bbox))
+        return spec
+
+    def spy_stroke(*args: Any, **kwargs: Any) -> Any:
+        box = measure_stroke(*args, **kwargs)
+        drawn.append(("stroke", stroking[-1], box))
+        return box
+
+    def spying_on(name: str) -> Any:
+        method = getattr(composite_module.Compositor, name)
+
+        def wrapper(self: Any, layer: Layer, *args: Any, **kwargs: Any) -> Any:
+            stroking.append(layer)
+            try:
+                return method(self, layer, *args, **kwargs)
+            finally:
+                stroking.pop()
+
+        return wrapper
+
+    monkeypatch.setattr(composite_module.Compositor, "_read_drop_shadow", spy_shadow)
+    monkeypatch.setattr(composite_module, "stroke_bbox", spy_stroke)
+    for name in ("_add_stroke_effects", "_stroke_effect_cut"):
+        monkeypatch.setattr(composite_module.Compositor, name, spying_on(name))
+
+    targets: list[Any] = [psd] + [
+        layer
+        for layer in psd.descendants()
+        if layer.has_effects(name="dropshadow") or layer.has_effects(name="stroke")
+    ]
+    beyond = []
+    for target in targets:
+        for force in (False, True):
+            drawn.clear()
+            if target is psd:
+                psd.composite(force=force, ignore_preview=True)
+            else:
+                target.composite(force=force)
+            for kind, layer, box in drawn:
+                held = utils.union_bbox(reach.effect_reach(layer), box)
+                if not utils.is_empty(box) and held != reach.effect_reach(layer):
+                    beyond.append((kind, layer.name, box))
+    return beyond
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [_mark(f) for f in sorted(all_files())],
+)
+def test_an_effect_is_drawn_inside_its_reach(
+    monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    """Every box an effect is drawn on lies inside ``effect_reach()``.
+
+    The cull and a group's canvas both trust that reach, so a stroke or shadow
+    drawn beyond it is clipped or culled with its layer.
+    """
+    psd = PSDImage.open(filename)
+    assert _drawn_boxes_inside_reach(monkeypatch, psd) == []
