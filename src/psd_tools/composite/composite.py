@@ -1359,7 +1359,7 @@ class Compositor:
             accepted
             and not clip_after_effects
             and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
-            and not isinstance(layer, GroupMixin)
+            and not layer.is_group()
             and layer.blend_mode not in (BlendMode.PASS_THROUGH, BlendMode.COLOR_DODGE)
             and _read_knockout(layer) == Knockout.NONE
             and not any(
