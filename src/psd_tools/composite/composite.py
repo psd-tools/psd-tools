@@ -106,6 +106,19 @@ _NEUTRAL_SOURCE = {
 }
 
 
+# Modes whose Fill scale is verified against Photoshop on RGB8 pixel layers: Fill
+# pulls the source toward the mode's neutral value, not just its coverage.
+_FILL_SCALED_MODES = frozenset(
+    {
+        BlendMode.COLOR_DODGE,
+        BlendMode.LINEAR_DODGE,
+        BlendMode.COLOR_BURN,
+        BlendMode.LINEAR_BURN,
+        BlendMode.VIVID_LIGHT,
+    }
+)
+
+
 # A fill's own budget error is a ``ValueError`` too and must still raise, so
 # unlike ``utils.UNREADABLE`` this names only the faults of a malformed descriptor.
 _UNREADABLE_FILL = (
@@ -968,18 +981,18 @@ class _Source:
     # in: fill opacity fades the layer's own paint without narrowing the hole
     # it punches, which is what makes "fill 0 under a knockout" a hole at all.
     knockout_shape: np.ndarray
-    dodge_factor: float | np.ndarray | None = None
+    fill_scale: float | np.ndarray | None = None
 
 
-def _color_dodge_factor(
+def _fill_scale(
     layer: Layer,
     alpha: np.ndarray,
     has_accepted_clips: Callable[[], bool],
     clip_base_is_binary: Callable[[], bool],
 ) -> float | np.ndarray | None:
-    """The verified RGB8 pixel-layer Dodge factor, before masks and opacity."""
+    """The verified RGB8 pixel-layer Fill scale, before masks and opacity."""
     if not (
-        layer.blend_mode == BlendMode.COLOR_DODGE
+        layer.blend_mode in _FILL_SCALED_MODES
         and layer._psd.color_mode == ColorMode.RGB
         and layer._psd.depth == 8
         and layer.kind == "pixel"
@@ -1511,15 +1524,15 @@ class Compositor:
             )
 
         try:
-            dodge_factor = _color_dodge_factor(
+            fill_scale = _fill_scale(
                 layer,
                 alpha,
-                lambda: any(self._accepts(clip, True) for clip in clip_layers),
+                lambda: any(self._accepts(clip, True) for clip in layer.clip_layers),
                 self._clip_base_has_binary_shape,
             )
         except utils.UNREADABLE as error:
-            logger.debug("Cannot read the Color Dodge Fill of %s: %s", layer, error)
-            dodge_factor = None
+            logger.debug("Cannot read the Fill scale of %s: %s", layer, error)
+            fill_scale = None
         shape_mask = self._get_mask(layer)
         fill_opacity, opacity = self._get_const(layer)
         mask = shape_mask * opacity
@@ -1552,7 +1565,7 @@ class Compositor:
             knockout=knockout,
             adjustment_isolated=adjustment_isolated,
             knockout_shape=shape,
-            dodge_factor=dodge_factor,
+            fill_scale=fill_scale,
         )
 
     def _clip_base_has_binary_shape(self) -> bool:
@@ -1595,7 +1608,7 @@ class Compositor:
             source.alpha * source.fill_opacity,
             blend_mode,
             source.knockout,
-            source.dodge_factor,
+            source.fill_scale,
         )
 
     def _compose_effects(
@@ -1773,7 +1786,7 @@ class Compositor:
         alpha: np.ndarray,
         blend_mode: BlendMode,
         knockout: Knockout = Knockout.NONE,
-        dodge_factor: float | np.ndarray | None = None,
+        fill_scale: float | np.ndarray | None = None,
         scale_source: bool = False,
     ) -> None:
         color = self._fit_source(color)
@@ -1793,15 +1806,16 @@ class Compositor:
         color_b = knockout_color if knockout else self._color
 
         blend_fn = get_blend_func(blend_mode, self._color_mode)
-        if dodge_factor is not None:
-            blended = blend_fn(color_b, color * dodge_factor)
+        if fill_scale is not None:
+            neutral = np.float32(_NEUTRAL_SOURCE[blend_mode])
+            blended = blend_fn(color_b, neutral + fill_scale * (color - neutral))
             # Coverage already contains Fill (and intrinsic alpha). Undo only
             # the overlap color delta's scaling, not the ordinary alpha union.
             blended = color_b + np.divide(
                 blended - color_b,
-                dodge_factor,
+                fill_scale,
                 out=np.zeros_like(blended),
-                where=dodge_factor > 0,
+                where=fill_scale > 0,
             )
         elif scale_source and (
             blend_mode == BlendMode.HARD_MIX or blend_mode in _NEUTRAL_SOURCE
