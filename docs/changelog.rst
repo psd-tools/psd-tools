@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A solid fill's drop shadow cast past the canvas edge is no longer culled or clipped
+  by a group canvas when the viewport extends beyond the canvas. (#1177)
+
 - [fix] ``composite()`` rounds exported alpha to the nearest byte, halves up, as
   Photoshop does, instead of truncating. Float roundoff just below opaque no longer
   exports 254, in every bit depth and every mode whose image carries alpha. Fractional

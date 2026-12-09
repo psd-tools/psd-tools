@@ -2864,10 +2864,7 @@ class Compositor:
             effect_opacity = min(max(shadow.opacity, 0.0), 100.0) / 100.0
             blend_mode = shadow.blend_mode
             knocks_out = shadow.layer_knocks_out
-            source = cast_from
-            if casts_past_canvas:
-                margin = math.ceil(abs(distance) + max(size, 0.0)) + 2
-                source = utils.grow(cast_from, margin)
+            source = reach.shadow_source(cast_from, distance, size, casts_past_canvas)
             bbox = drop_shadow_bbox(
                 source,
                 distance,

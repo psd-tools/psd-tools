@@ -10,7 +10,7 @@ from typing import cast
 from psd_tools.api.effects import DropShadow
 from psd_tools.api.layers import Artboard, FillLayer, GroupMixin, Layer
 from psd_tools.api.utils import dimension_limit
-from psd_tools.composite import feather, utils, vector
+from psd_tools.composite import feather, masks, utils, vector
 from psd_tools.composite.effects import drop_shadow_bbox, stroke_bbox
 from psd_tools.constants import StrokeAlignment
 
@@ -149,6 +149,18 @@ def cast_bbox(
     return bbox
 
 
+def shadow_source(
+    cast_from: tuple[int, int, int, int],
+    distance: float,
+    size: float,
+    casts_past_canvas: bool,
+) -> tuple[int, int, int, int]:
+    """The box a drop shadow is cast from, grown where a fill casts past the canvas."""
+    if not casts_past_canvas:
+        return cast_from
+    return utils.grow(cast_from, math.ceil(abs(distance) + max(size, 0.0)) + 2)
+
+
 def shadow_reach(
     layer: Layer, memo: "ContentBBoxes | None" = None
 ) -> tuple[int, int, int, int]:
@@ -174,6 +186,7 @@ def shadow_reach(
         return bbox
     # Drawn from the narrow box where the feather is not rendered, so a shadow
     # the wide box cannot afford is still measured.
+    past_canvas = masks.fill_casts_past_canvas(layer)
     cast_boxes = dict.fromkeys(
         (cast_bbox(layer, memo), cast_bbox(layer, memo, feathered=False))
     )
@@ -184,7 +197,9 @@ def shadow_reach(
                 bbox = utils.union_bbox(
                     bbox,
                     drop_shadow_bbox(
-                        cast_from,
+                        shadow_source(
+                            cast_from, shadow.distance, shadow.size, past_canvas
+                        ),
                         shadow.distance,
                         shadow.angle,
                         shadow.size,
