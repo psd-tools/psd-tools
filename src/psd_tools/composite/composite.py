@@ -1353,6 +1353,21 @@ class Compositor:
         if clip_after_effects:
             clip_layers = [clip for clip in clip_layers if self._accepts(clip, True)]
             clip_after_effects = _clips_after_overlay(layer, clip_layers)
+        independent: Sequence[Layer] = []
+        accepted = [clip for clip in clip_layers if self._accepts(clip, True)]
+        if (
+            accepted
+            and not clip_after_effects
+            and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
+            and not isinstance(layer, GroupMixin)
+            and layer.blend_mode not in (BlendMode.PASS_THROUGH, BlendMode.COLOR_DODGE)
+            and _read_knockout(layer) == Knockout.NONE
+            and not any(
+                type(effect).__name__.lower() in _OVERLAY_DRAWS
+                for effect in _rendered_effects(layer)
+            )
+        ):
+            independent, clip_layers = accepted, []
         # Beneath everything else the layer paints, and before the layer is
         # resolved: a pass-through group's contents blend with the canvas they
         # are resolved over, and its shadow is part of that canvas (#707).
@@ -1385,7 +1400,49 @@ class Compositor:
         # so the canvas is never started and hands its source back untouched,
         # fill opacity and all.
         self._apply_outer_effects(outer, source.alpha * source.fill_opacity)
-        self._composite_source(source, layer.blend_mode)
+        if independent:
+            self._composite_with_independent_clips(source, independent, layer)
+        else:
+            self._composite_source(source, layer.blend_mode)
+
+    def _composite_with_independent_clips(
+        self, source: _Source, clip_layers: Sequence[Layer], base: Layer
+    ) -> None:
+        """Composite a base and its clips with Blend Clipped Layers as Group off.
+
+        The clips blend with the canvas as the base's own mode leaves it, not
+        with the base's color. That is worked out as if the base covered every
+        pixel, then interpolated into the canvas by the base's real coverage.
+        """
+        everywhere = np.ones_like(source.alpha)
+        scratch = self.child(self._viewport, self._color, self._alpha, clip_base=base)
+        scratch._composite_source(
+            replace(
+                source,
+                shape=everywhere,
+                alpha=everywhere,
+                mask=1.0,
+                shape_mask=1.0,
+                knockout_shape=everywhere,
+            ),
+            base.blend_mode,
+        )
+        for clip_layer in clip_layers:
+            scratch.apply(clip_layer, clip_compositing=True)
+        coverage = source.alpha
+        alpha_b, color_b = self._alpha, self._color
+        self._shape_g = cast(
+            np.ndarray, utils.union(self._shape_g, scratch.shape * source.shape)
+        )
+        self._alpha_g = cast(
+            np.ndarray, utils.union(self._alpha_g, scratch.alpha * coverage)
+        )
+        alpha = (1.0 - coverage) * alpha_b + coverage * scratch._alpha
+        color_t = (1.0 - coverage) * alpha_b * color_b + (
+            coverage * scratch._alpha * scratch._color
+        )
+        self._alpha = alpha
+        self._color = utils.clip(utils.divide(color_t, alpha, fill=color_b))
 
     def _accepts(self, layer: Layer, clip_compositing: bool) -> bool:
         """Whether this layer contributes to the composite at all.
@@ -2221,7 +2278,6 @@ class Compositor:
         alpha: np.ndarray,
         base: Layer | None = None,
     ) -> np.ndarray:
-        # TODO: Support BLEND_CLIPPING_ELEMENTS beyond _clips_after_overlay().
         compositor = self.child(
             self._viewport,
             self._widen(color, self.channels),

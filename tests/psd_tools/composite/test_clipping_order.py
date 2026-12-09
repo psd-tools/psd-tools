@@ -321,6 +321,47 @@ def test_overlay_order_differs_from_effect_last(filename: str, force: bool) -> N
     assert not np.array_equal(actual, render(psd, force))
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "clipping-independent-multiply-base-screen-clip.psd",
+        "clipping-independent-multiply-base-soft-edge.psd",
+        "clipping-independent-multiply-base-half-opacity.psd",
+    ],
+)
+def test_photoshop_clipped_layers_group_option(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    # Rounding of a 50% alpha or a Screen blend can differ by one level.
+    np.testing.assert_allclose(
+        render(psd, force), np.asarray(expected.convert("RGBA")), atol=1
+    )
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "clipping-independent-multiply-base.psd",
+        "clipping-grouped-multiply-base.psd",
+    ],
+)
+def test_exact_clipped_layers_group_option(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    np.testing.assert_array_equal(render(psd, force), expected.convert("RGBA"))
+
+
+def test_group_option_changes_a_non_normal_base(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    independent = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    assert not np.array_equal(independent, render(psd, force))
+
+
 def test_translucent_clip_blends_with_styled_base(force: bool) -> None:
     psd = PSDImage.open(
         full_name("clipping-order/clipping-multiply-translucent-clip.psd")
@@ -485,3 +526,24 @@ def test_clipping_guard_does_not_decode_shape(
 
     monkeypatch.setattr(PixelLayer, "numpy", tracked_numpy)
     assert _clips_after_overlay(psd[0], psd[0].clip_layers)
+
+
+def test_group_option_keeps_color_dodge_base_on_previous_order(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    psd[1].blend_mode = BlendMode.COLOR_DODGE
+    psd[1].fill_opacity = 128
+    independent = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    np.testing.assert_array_equal(independent, render(psd, force))
+
+
+def test_group_option_ignores_hidden_clips(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    psd[2].visible = False
+    hidden = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    np.testing.assert_array_equal(hidden, render(psd, force))
