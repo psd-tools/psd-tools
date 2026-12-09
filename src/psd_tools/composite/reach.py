@@ -271,11 +271,9 @@ def content_bbox(
     coverage, and that layer is a non-clipping child already counted.
 
     Visibility is read the way ``Group.bbox`` reads it and not the way
-    ``layer_filter`` does, so a child the filter excludes is measured here. It
-    was already inside the old box for the same reason -- ``extract_bbox()``
-    does not consult the filter either -- and all this adds on top is that
-    child's own stroke margin, so the two stay consistent rather than one
-    being narrowed alone.
+    ``layer_filter`` does, so a child the filter excludes is measured here, as
+    ``extract_bbox()`` measures it for the group's own box; the two stay
+    consistent rather than one being narrowed alone.
     """
     bbox = group.bbox
     if isinstance(group, Artboard):

@@ -226,7 +226,7 @@ def flatten_cubics(
 
     A curve whose control points lie on its own chord is already a straight
     line and takes one step, however long it is. PSD stores a straight edge as
-    a cubic with both handles on the anchors, so that is most of the corpus,
+    a cubic with both handles on the anchors, so that is the common case,
     and the second difference alone would spend hundreds of points on it.
 
     The end point of each curve is left to the next one, which starts there;

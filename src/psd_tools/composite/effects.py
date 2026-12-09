@@ -510,9 +510,7 @@ def draw_stroke_effect_split(
     # on a hard-edged mask and needs no pen to quantize the radius to a whole
     # pixel. All three positions are the same band read off a different
     # anchor, inset included: Photoshop measures it from the same boundary as
-    # the other two, and the pixel of offset that looked like a different
-    # anchor was the layer's edge being clipped away before the stroke saw it
-    # (#799). Nor does an inset band need clamping to the layer to stay inside
+    # the other two (#799). Nor does an inset band need clamping to the layer to stay inside
     # it: on a pixel the boundary cuts, the band already comes out equal to
     # that pixel's own coverage, feathered masks included.
     #

@@ -761,25 +761,18 @@ def _noise_to_canvas(
     """Map a noise gradient's lookup table from *space* into the document's arrays.
 
     The three colour components of a noise gradient are stored as percentages
-    of their own space's normalized encoding rather than as native values.
-    Measured against Photoshop 2026 by authoring flat gradients -- ``Mnm ``
-    equal to ``Mxm ``, which pins the noise field to one colour and so gives a
-    render comparable without reproducing Photoshop's noise synthesis -- and
-    reading the stored channels back:
+    of their own space's normalized encoding rather than as native values:
 
     - ``RGBC``: ``v / 100`` is the channel, so 50 is 128/255.
     - ``HSBl``: ``v / 100`` is the fraction of a full turn for the hue, and the
-      fraction of the axis for saturation and brightness; 33 rendered as 118.8
-      degrees.
+      fraction of the axis for saturation and brightness.
     - ``LbCl``: ``v / 100`` is the *byte* of the eight-bit Lab encoding, which
       is the compositor's own Lab array convention. So ``L* = v``, and
       ``a = b = 0`` at 50 rather than at 0. In a Lab document the table needs
-      no conversion at all; the value stored for a flat ``[60, 60, 60]``
-      gradient is exactly ``(153, 153, 153)``.
+      no conversion at all.
 
     Every one of the three is a colour space independent of the document's
-    mode, which is the width bug this fixes: the table came back three wide
-    whatever the document was (#730).
+    mode, so the table is three wide whatever the document is (#730).
     """
     if space not in (Enum.RGBColor, Enum.HSBColor, Enum.LabColor):
         # Photoshop offers exactly those three, so anything else is another
