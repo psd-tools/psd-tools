@@ -5,8 +5,7 @@ Changelog
 -------------------
 
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on 16-bit RGB pixel layers. 32-bit already matched
-  Photoshop and is unchanged. (#1066)
+  and Transparency Shapes Layer on 16- and 32-bit RGB pixel layers, as on 8-bit. (#1066)
 
 - [fix] Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill and
   Transparency Shapes Layer on RGB8 pixel layers, as Color Dodge already does.

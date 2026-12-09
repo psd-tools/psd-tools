@@ -49,16 +49,19 @@ def test_fill_scales_source_like_photoshop(
 @pytest.mark.parametrize(
     "name, depth",
     [
-        (f"{mode}-flag{flag}-fill{fill}-{depth}bit", depth)
-        for mode in MODES
-        for flag, fill, depth in ((0, 128, 16), (1, 204, 16), (0, 128, 32))
-    ],
+        (f"{mode}-flag{flag}-fill{fill}-16bit", 16)
+        for mode in (*MODES, "colordodge")
+        for flag, fill in ((0, 128), (1, 204))
+    ]
+    # Photoshop offers only Linear Dodge of these modes in 32-bit.
+    + [("lineardodge-flag0-fill128-32bit", 32)],
 )
 def test_deep_documents_match_photoshop_preview(
     name: str, depth: int, force: bool
 ) -> None:
     psd = PSDImage.open(full_name(f"fill-scaled-blend/{name}.psd"))
     assert psd.depth == depth
+    assert any(layer.blend_mode != BlendMode.NORMAL for layer in psd)
     preview = psd.topil()
     assert preview is not None
     expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)
