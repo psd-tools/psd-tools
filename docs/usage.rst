@@ -426,7 +426,11 @@ are not unique::
             index = []
             for n, (path, layer) in enumerate(walk(psd)):
                 filename = f"{n:04d}.png"
-                layer.composite().save(os.path.join(tmp, filename))
+                image = layer.composite()
+                if image is None:
+                    warnings.warn(f"skipped empty layer {layer.name!r} at {list(path)}")
+                    continue
+                image.save(os.path.join(tmp, filename))
                 index.append({"file": filename, "name": layer.name, "path": list(path)})
             with open(os.path.join(tmp, "index.json"), "w") as f:
                 json.dump(index, f, indent=2)
@@ -444,7 +448,7 @@ The example is deliberately narrow:
 
 - Only visible, unclipped pixel layers with the Normal blend mode are exported.
   Groups are traversed, and other visible layers, such as type, shape, smart
-  object, fill and adjustment layers, are skipped with a warning.
+  object, fill and adjustment layers, and empty layers, are skipped with a warning.
 - Each PNG shows the layer alone. It does not promise the pixels the layer has
   in the full document, and the PNGs do not recompose into it. This matters for
   layers in a pass-through group or with a knockout, whose look depends on what
