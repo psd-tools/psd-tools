@@ -219,8 +219,7 @@ def _draw_gradient_overlay(
     return paint.draw_gradient_overlay(layer, descriptor)
 
 
-# Iteration order is the order the overlays are composited in, unchanged from
-# the sequence of calls this replaced.
+# Iteration order is the order the overlays are composited in.
 _OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
     "coloroverlay": _draw_color_overlay,
     "patternoverlay": _draw_pattern_overlay,
@@ -419,13 +418,10 @@ def composite_pil(
     # component at 1.2 would arrive as byte 50 rather than as white -- an
     # unrelated colour instead of a saturated one (#757).
     #
-    # Nothing reaches here out of range today: `Compositor` clips its own
-    # arrays, the descriptor readers clamp at the source, and no file under
-    # tests/psd_files arrives out of range in either force mode even with a
-    # deliberately out-of-range backdrop. So this changes no output; it is here
-    # so the failure mode of the next producer is a clipped colour rather than
-    # a wrapped one. Note it does not make the cast total -- np.clip passes NaN
-    # through -- so it is a narrowing of the damage, not a guarantee.
+    # `Compositor` clips its own arrays and the descriptor readers clamp at the
+    # source, so nothing reaches here out of range; the clip makes the failure
+    # of the next producer a clipped colour rather than a wrapped one. It does
+    # not make the cast total -- np.clip passes NaN through.
     pixels = np.clip(255 * color, 0, 255).astype(np.uint8)
     if mode in ("LA", "RGBA"):
         pixels[:, :, -1] = _alpha_to_bytes(alpha[:, :, 0])
@@ -1176,7 +1172,7 @@ class _EffectCanvas:
             color=utils.clip(utils.divide(premultiplied, alpha, fill=self._color)),
             shape=utils.clip(self.region * self._shape),
             alpha=utils.clip(alpha),
-            # Not narrowed by fill opacity, which the shape above now carries:
+            # Not narrowed by fill opacity, which the shape above carries:
             # fill opacity fades the layer's own paint without narrowing the
             # hole it punches, and that is what makes "fill 0 under a
             # knockout" a hole at all.
@@ -1376,7 +1372,7 @@ class Compositor:
             # against the group's own result, which has no outer effect in it,
             # so anything painted beside the group first is interpolated away
             # again. This branch therefore puts the source on before the outer
-            # effects; nothing in the fixture corpus reaches it (#846).
+            # effects (#846).
             self._composite_source(source, layer.blend_mode)
             self._apply_outer_effects(outer, None)
             return
@@ -1409,8 +1405,8 @@ class Compositor:
         ``isinstance`` runs ``hasattr(x, "bbox")`` on Python <= 3.11, which
         recomputes a group's box from its children just to answer a question
         about the layer's type. The exemption is tested first, so the question
-        is asked of every layer; the two spellings agree on every layer in the
-        fixture corpus and only one of them is cheap.
+        is asked of every layer; the two spellings agree and only one of them
+        is cheap.
         """
         if self._layer_filter is not None and not self._layer_filter(layer):
             logger.debug("Ignore %s", layer)
@@ -1483,9 +1479,8 @@ class Compositor:
         # canvas hands back one source, which ``_composite_source()`` applies
         # with the *layer's* blend mode, so an inner effect goes through that
         # mode too -- which is what "Blend Interior Effects as Group" asks
-        # for, and Photoshop leaves it off by default. No fixture in the
-        # corpus pairs a non-normal layer blend mode with an effect that
-        # draws, so nothing here has measured which way is right (#846).
+        # for, and Photoshop leaves it off by default. Which way is correct is
+        # unmeasured (#846).
 
         return _Source(
             color=color,
@@ -2046,17 +2041,15 @@ class Compositor:
         The opaque case covers ``bbox`` and not ``viewport``. The two agree
         only while ``bbox`` contains ``viewport``, which is the shape a layer
         with no transparency channel usually has -- a Background spanning the
-        canvas -- and that is why filling the viewport went unnoticed. It is
-        not guaranteed: #815 lets the cull accept a layer whose box misses the
-        viewport entirely, and filling the viewport for one of those paints it
+        canvas. It is
+        not guaranteed: the cull accepts a layer whose box misses the viewport
+        entirely (#815), and filling the viewport for one of those paints it
         opaque end to end.
 
         Written onto a viewport-sized canvas rather than filled on ``bbox``
         and pasted, so the allocation is bounded by the viewport. ``bbox`` is
-        the layer's and can be far larger -- the case this widening newly
-        admits is precisely a big layer against a small viewport -- and
-        :py:func:`paste` would have copied only this intersection out of it
-        anyway.
+        the layer's and can be far larger, and :py:func:`paste` copies only
+        this intersection out of it anyway.
         """
         if shape is not None:
             return paste(viewport, bbox, shape)
@@ -2607,10 +2600,9 @@ class Compositor:
         x0, y0, x1, y1 = viewport
         # TODO: a group whose stroke traces its mask -- ``force`` with a vector
         # mask on the group -- gets the mask outline alone, which for a group
-        # bears no relation to where its contents are. Pre-existing, unreachable
-        # in the corpus (the two groups it applies to carry no stroke effect),
-        # and the same inside the viewport as outside, so this change leaves it
-        # be; ``_get_group_shape()`` is what a fix would multiply in.
+        # bears no relation to where its contents are. The same inside the
+        # viewport as outside; ``_get_group_shape()`` is what a fix would
+        # multiply in.
         traced = mask = self._get_mask(layer, viewport)
         if not traces_mask:
             # Reading a group as an object finds no pixel data and no fill, so
