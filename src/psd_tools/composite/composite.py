@@ -16,7 +16,6 @@ from psd_tools.api.layers import (
     FillLayer,
     GroupMixin,
     Layer,
-    ShapeLayer,
 )
 from psd_tools.api.protocols import LayerProtocol, PSDProtocol
 from psd_tools.api.psd_image import PSDImage
@@ -26,7 +25,7 @@ from psd_tools.api.utils import (
     dimension_limit,
     get_color_channels,
 )
-from psd_tools.composite import feather, paint, reach, utils, vector
+from psd_tools.composite import feather, masks, paint, reach, utils, vector
 from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
 from psd_tools.composite.blend import BLEND_FUNC, get_blend_func, normal
 from psd_tools.composite.effects import (
@@ -2053,7 +2052,7 @@ class Compositor:
         """The layer's own coverage on ``viewport``, before its mask.
 
         ``casting`` reads the coverage a shadow is cast from, which is whole for
-        a fill :py:meth:`_fill_casts_past_canvas`.
+        a fill :py:func:`masks.fill_casts_past_canvas`.
         """
         color, shape = self._read_object(layer)
         if (
@@ -2061,7 +2060,7 @@ class Compositor:
             and color.size
             and casting
             and id(layer) not in self._stored_fallback
-            and self._fill_casts_past_canvas(layer)
+            and masks.fill_casts_past_canvas(layer)
         ):
             if self._mask_repeats_shape(layer):
                 # The stored shape is the mask, which is not applied again.
@@ -2207,133 +2206,31 @@ class Compositor:
         return compositor.result_over_backdrop()
 
     def _mask_repeats_shape(self, layer: Layer) -> bool:
-        """Whether the mask is the stored shape channel again, pixel for pixel.
+        """Whether the mask repeats the stored shape (:py:func:`masks.repeats_shape`).
 
-        Applying it would square the layer's edge coverage (#885). Only shape
-        and fill layers qualify: elsewhere the mask is a user's, even one made
-        from the layer's transparency. Memoized per layer, as stroke tracing
-        asks again.
+        Memoized per layer, as stroke tracing asks again.
         """
         known = self._mask_repeats.get(id(layer))
         if known is None:
-            known = self._mask_repeats[id(layer)] = self._compare_mask_to_shape(layer)
+            known = self._mask_repeats[id(layer)] = masks.repeats_shape(
+                layer, self._redraws(layer), self._effective_force(layer)
+            )
         return known
 
-    def _compare_mask_to_shape(self, layer: Layer) -> bool:
-        mask = layer.mask
-        if (
-            mask is None
-            or not isinstance(layer, (ShapeLayer, FillLayer))
-            or self._redraws(layer)
-            or mask.real_flags is not None
-            or mask.bbox != layer.bbox
-            or any(self._mask_feathers(layer))
-        ):
-            return False
-        if mask.parameters and any(
-            d not in (None, 255)
-            for d in (
-                mask.parameters.user_mask_density,
-                mask.parameters.vector_mask_density,
-            )
-        ):
-            return False
-        stored = layer.numpy("mask", real_mask=True)
-        if stored is None:
-            return False
-        # The mask stays live through the shape read, so it is charged to it.
-        numpy_io.check_shape_read(layer, numpy_io._backing_bytes(stored))
-        shape = layer.numpy("shape")
-        return (
-            shape is not None
-            and stored is not None
-            and shape.shape == stored.shape
-            and bool(np.array_equal(shape, stored))
-        )
+    def _mask_feathers(self, layer: Layer) -> tuple[float, float]:
+        return masks.feathers(layer, self._effective_force(layer))
 
     def _fill_reaches_feather(self, layer: Layer) -> bool:
-        """Whether a solid fill is to cover what its feathered mask bleeds onto.
-
-        The stored box of a solid fill is only as large as the mask it was made
-        with, and the fill itself has no edge: a mask blurred past that box
-        shows the colour there. Other fills lay their geometry out across
-        their box, so they keep it.
-        """
-        return (
-            isinstance(layer, FillLayer)
-            and layer.kind == "solidcolorfill"
-            and layer.vector_mask is None
-            and not utils.is_fill_disabled(layer)
-            and self._mask_feathers(layer)[0] > 0.0
-        )
-
-    def _fill_casts_past_canvas(self, layer: Layer) -> bool:
-        """Whether a solid fill's shadow is cast from beyond the canvas edge.
-
-        A fill has no edge of its own, so a layer box that meets the canvas
-        does not end there: what its mask leaves covered past the canvas,
-        which is the mask's background, is shifted onto the canvas edge by the
-        shadow's offset.
-        """
-        if (
-            not isinstance(layer, FillLayer)
-            or layer.kind != "solidcolorfill"
-            or layer.vector_mask is not None
-            or utils.is_fill_disabled(layer)
-            or layer.mask is None
-            or layer.mask.disabled
-            or layer.mask.background_color <= 0
-        ):
-            return False
-        canvas = utils.document_box(layer)
-        return utils.intersect(canvas, layer.bbox) == canvas
-
-    def _mask_feathers(self, layer: Layer) -> tuple[float, float]:
-        """The user and vector mask feather this layer renders, ``0.0`` for none.
-
-        The real user mask channel is read as it stands, as is the stored
-        channel of a mask rendered from a vector mask: neither is blurred here.
-        """
-        mask = layer.mask
-        if (
-            mask is None
-            or mask.disabled
-            or mask.parameters is None
-            or (mask.has_real() and not self._effective_force(layer))
-        ):
-            return 0.0, 0.0
-        user = feather.feather_radius(mask.parameters.user_mask_feather)
-        vector_feather = feather.feather_radius(mask.parameters.vector_mask_feather)
-        if mask.flags.user_mask_from_render and layer.vector_mask is not None:
-            user = 0.0
-        return user, vector_feather
-
-    def _feather_domain(self, layer: Layer) -> tuple[int, int, int, int] | None:
-        """The canvas, for a mask that meets it; its edge pixel continues past it."""
-        assert layer.mask is not None
-        canvas = utils.document_box(layer)
-        if utils.intersect(canvas, layer.mask.bbox) == (0, 0, 0, 0):
-            return None
-        return canvas
-
-    @staticmethod
-    def _stored_geometry(layer: Layer) -> tuple[tuple[int, int, int, int], float]:
-        """The box and background of the stored user mask channel, not the real one."""
-        assert layer.mask is not None
-        data = layer.mask._data
-        return (data.left, data.top, data.right, data.bottom), (
-            data.background_color / 255.0
-        )
+        return masks.fill_reaches_feather(layer, self._effective_force(layer))
 
     def _mask_is_vector(self, layer: Layer) -> bool:
         """Whether the stored mask is the vector path alone, over the canvas."""
         known = self._vector_stored.get(id(layer))
         if known is None:
-            assert layer.mask is not None
             canvas = utils.document_box(layer)
-            self._feather_check(layer)(canvas[2], canvas[3])
+            masks.feather_check(layer)(canvas[2], canvas[3])
             stored = layer.numpy("mask", real_mask=False)
-            box, background = self._stored_geometry(layer)
+            box, background = masks.stored_geometry(layer)
             known = stored is not None and bool(
                 np.abs(
                     paste(canvas, box, stored, background)
@@ -2343,22 +2240,6 @@ class Compositor:
             )
             self._vector_stored[id(layer)] = known
         return known
-
-    def _feather_check(self, layer: Layer) -> Callable[[int, int], None]:
-        """The allocation guard for a feather blur's working arrays."""
-
-        def check(columns: int, rows: int) -> None:
-            check_pixel_size(
-                columns,
-                rows,
-                1,
-                layer._psd._max_alloc_bytes,
-                estimated_bytes=columns * rows * feather.BLUR_BYTES,
-                warn=False,
-                max_dimension=dimension_limit(layer._psd.version),
-            )
-
-        return check
 
     def _get_mask(
         self,
@@ -2378,12 +2259,41 @@ class Compositor:
         """
         if viewport is None:
             viewport = self._viewport
-        shape: float | np.ndarray = 1.0
         user_feather, vector_feather = self._mask_feathers(layer)
-        vector_drawn: np.ndarray | None = None
-        vector_box = viewport
-        stored_is_vector = False
-        if (
+        vector_drawn, vector_box, vector_feather, stored_is_vector = (
+            self._feathered_vector_path(layer, viewport, vector_feather, clip_to_path)
+        )
+        shape = self._user_mask_coverage(
+            layer, viewport, user_feather, stored_is_vector
+        )
+        if clip_to_path:
+            shape = self._clip_to_vector_path(
+                layer,
+                viewport,
+                shape,
+                vector_drawn,
+                vector_box,
+                vector_feather,
+                stored_is_vector,
+            )
+        return shape
+
+    def _feathered_vector_path(
+        self,
+        layer: Layer,
+        viewport: tuple[int, int, int, int],
+        vector_feather: float,
+        clip_to_path: bool,
+    ) -> tuple[np.ndarray | None, tuple[int, int, int, int], float, bool]:
+        """The vector path drawn for a blur, its box and feather, and whether the stored mask is it.
+
+        Nothing is drawn, and the feather is kept as given, unless the path is
+        to be blurred. Photoshop stores a vector mask as a rendered user mask,
+        so the stored channel already holds the path, hard. It is the path
+        alone when it matches the path as drawn; alongside a user mask the two
+        cannot be told apart, and neither is feathered.
+        """
+        if not (
             vector_feather
             and clip_to_path
             and layer.mask is not None
@@ -2391,62 +2301,83 @@ class Compositor:
             and not layer.vector_mask.disabled
             and (self._redraws(layer) or not utils.has_fill(layer))
         ):
-            # Photoshop stores a vector mask as a rendered user mask, so the
-            # stored channel already holds the path, hard. It is the path
-            # alone when it matches the path as drawn; alongside a user mask
-            # the two cannot be told apart, and neither is feathered.
-            vector_box = feather.grown_viewport(viewport, vector_feather)
-            check = self._feather_check(layer)
-            check(vector_box[2] - vector_box[0], vector_box[3] - vector_box[1])
-            vector_drawn = vector.draw_vector_mask(layer, vector_box)
-            if layer.mask.flags.user_mask_from_render:
-                stored_is_vector = self._mask_is_vector(layer)
-                if not stored_is_vector:
-                    vector_feather = 0.0
-                    vector_drawn = None
+            return None, viewport, vector_feather, False
+        vector_box = feather.grown_viewport(viewport, vector_feather)
+        masks.feather_check(layer)(
+            vector_box[2] - vector_box[0], vector_box[3] - vector_box[1]
+        )
+        vector_drawn = vector.draw_vector_mask(layer, vector_box)
+        if layer.mask.flags.user_mask_from_render:
+            stored_is_vector = self._mask_is_vector(layer)
+            if not stored_is_vector:
+                return None, vector_box, 0.0, False
+            return vector_drawn, vector_box, vector_feather, True
+        return vector_drawn, vector_box, vector_feather, False
+
+    def _user_mask_coverage(
+        self,
+        layer: Layer,
+        viewport: tuple[int, int, int, int],
+        user_feather: float,
+        stored_is_vector: bool,
+    ) -> float | np.ndarray:
+        """The user mask on ``viewport``, blurred and with its density folded in."""
+        shape: float | np.ndarray = 1.0
         if (
-            layer.mask is not None
-            and not layer.mask.disabled
-            and not stored_is_vector
-            and not self._mask_repeats_shape(layer)
+            layer.mask is None
+            or layer.mask.disabled
+            or stored_is_vector
+            or self._mask_repeats_shape(layer)
         ):
-            mask = layer.numpy("mask", real_mask=not self._effective_force(layer))
-            if mask is not None:
-                if user_feather:
-                    box, background = (
-                        (layer.mask.bbox, layer.mask.background_color / 255.0)
-                        if not self._effective_force(layer)
-                        else self._stored_geometry(layer)
-                    )
-                    shape = feather.blurred_coverage(
-                        viewport,
-                        box,
-                        mask,
-                        background,
-                        user_feather,
-                        domain=self._feather_domain(layer),
-                        check=self._feather_check(layer),
-                    )
-                else:
-                    shape = paste(
-                        viewport,
-                        layer.mask.bbox,
-                        mask,
-                        layer.mask.background_color / 255.0,
-                    )
-            if layer.mask.parameters:
-                density = layer.mask.parameters.user_mask_density
-                if density is None:
-                    density = layer.mask.parameters.vector_mask_density
-                if density is None:
-                    density = 255
+            return shape
+        mask = layer.numpy("mask", real_mask=not self._effective_force(layer))
+        if mask is not None:
+            if user_feather:
+                box, background = (
+                    (layer.mask.bbox, layer.mask.background_color / 255.0)
+                    if not self._effective_force(layer)
+                    else masks.stored_geometry(layer)
+                )
+                shape = feather.blurred_coverage(
+                    viewport,
+                    box,
+                    mask,
+                    background,
+                    user_feather,
+                    domain=masks.feather_domain(layer),
+                    check=masks.feather_check(layer),
+                )
+            else:
+                shape = paste(
+                    viewport,
+                    layer.mask.bbox,
+                    mask,
+                    layer.mask.background_color / 255.0,
+                )
+        if layer.mask.parameters:
+            density = layer.mask.parameters.user_mask_density
+            if density is None:
+                density = layer.mask.parameters.vector_mask_density
+            if density is None:
+                density = 255
 
-                share = float(density) / 255.0
-                shape = share * shape + (1 - share)
+            share = float(density) / 255.0
+            shape = share * shape + (1 - share)
+        return shape
 
-        if (
-            clip_to_path
-            and layer.vector_mask is not None
+    def _clip_to_vector_path(
+        self,
+        layer: Layer,
+        viewport: tuple[int, int, int, int],
+        shape: float | np.ndarray,
+        vector_drawn: np.ndarray | None,
+        vector_box: tuple[int, int, int, int],
+        vector_feather: float,
+        stored_is_vector: bool,
+    ) -> float | np.ndarray:
+        """``shape`` clipped to the vector path where it applies, with its density folded in."""
+        if not (
+            layer.vector_mask is not None
             and not layer.vector_mask.disabled
             and (
                 self._redraws(layer)
@@ -2458,27 +2389,27 @@ class Compositor:
                 )
             )
         ):
-            if vector_drawn is None:
-                shape *= vector.draw_vector_mask(layer, viewport)
-            else:
-                shape *= feather.blurred_coverage(
-                    viewport,
-                    vector_box,
-                    vector_drawn,
-                    0.0,
-                    vector_feather,
-                    check=self._feather_check(layer),
-                )
+            return shape
+        if vector_drawn is None:
+            shape *= vector.draw_vector_mask(layer, viewport)
+        else:
+            shape *= feather.blurred_coverage(
+                viewport,
+                vector_box,
+                vector_drawn,
+                0.0,
+                vector_feather,
+                check=masks.feather_check(layer),
+            )
 
-            if layer.mask is not None and layer.mask.parameters:
-                density_v = layer.mask.parameters.vector_mask_density
-            else:
-                density_v = None
+        if layer.mask is not None and layer.mask.parameters:
+            density_v = layer.mask.parameters.vector_mask_density
+        else:
+            density_v = None
 
-            if density_v is not None:
-                d = float(density_v) / 255.0
-                shape = d * shape + (1.0 - d)
-
+        if density_v is not None:
+            d = float(density_v) / 255.0
+            shape = d * shape + (1.0 - d)
         return shape
 
     def _get_const(self, layer: Layer) -> tuple[float, float]:
@@ -2861,7 +2792,7 @@ class Compositor:
         cast_from = reach.cast_bbox(
             layer, self._cache.content_bboxes, self._fill_reaches_feather(layer)
         )
-        casts_past_canvas = self._fill_casts_past_canvas(layer)
+        casts_past_canvas = masks.fill_casts_past_canvas(layer)
         for effect in shadows:
             shadow = cast(DropShadow, effect)
             try:
