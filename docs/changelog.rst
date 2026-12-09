@@ -5,6 +5,9 @@ Changelog
 -------------------
 
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  and Transparency Shapes Layer on CMYK and Grayscale pixel layers, as on RGB. (#1066)
+
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
   and Transparency Shapes Layer on 16- and 32-bit RGB pixel layers, as on 8-bit. (#1066)
 
 - [fix] Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill and

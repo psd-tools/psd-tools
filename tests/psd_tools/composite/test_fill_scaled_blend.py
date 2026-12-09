@@ -1,4 +1,4 @@
-"""RGB8 Fill scale of the Dodge/Burn family against Photoshop 27.4.0 renders."""
+"""Fill scale of the Dodge/Burn family against Photoshop 27.4.0 renders."""
 
 import importlib
 from typing import Any
@@ -9,7 +9,7 @@ from PIL import Image
 
 from psd_tools import PSDImage
 from psd_tools.api.layers import PixelLayer
-from psd_tools.constants import BlendMode, Tag
+from psd_tools.constants import BlendMode, ColorMode, Tag
 
 from ..utils import full_name
 from .test_color_dodge_fill import make_document
@@ -47,20 +47,32 @@ def test_fill_scales_source_like_photoshop(
 
 @pytest.mark.parametrize("force", [False, True])
 @pytest.mark.parametrize(
-    "name, depth",
+    "name, depth, color_mode",
     [
-        (f"{mode}-flag{flag}-fill{fill}-16bit", 16)
+        (f"{mode}-flag{flag}-fill{fill}-16bit", 16, ColorMode.RGB)
         for mode in (*MODES, "colordodge")
         for flag, fill in ((0, 128), (1, 204))
     ]
     # Photoshop offers only Linear Dodge of these modes in 32-bit.
-    + [("lineardodge-flag0-fill128-32bit", 32)],
+    + [("lineardodge-flag0-fill128-32bit", 32, ColorMode.RGB)]
+    + [
+        (f"{mode}-flag{flag}-fill128-{space}{suffix}", depth, color_mode)
+        for mode in (*MODES, "colordodge")
+        for flag in (0, 1)
+        for space, color_mode in (
+            ("cmyk", ColorMode.CMYK),
+            ("gray", ColorMode.GRAYSCALE),
+        )
+        for suffix, depth in (("", 8), ("-16bit", 16))
+        if depth == 8 or flag == 0
+    ],
 )
 def test_deep_documents_match_photoshop_preview(
-    name: str, depth: int, force: bool
+    name: str, depth: int, color_mode: ColorMode, force: bool
 ) -> None:
     psd = PSDImage.open(full_name(f"fill-scaled-blend/{name}.psd"))
     assert psd.depth == depth
+    assert psd.color_mode == color_mode
     assert any(layer.blend_mode != BlendMode.NORMAL for layer in psd)
     preview = psd.topil()
     assert preview is not None
