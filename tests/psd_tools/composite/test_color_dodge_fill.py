@@ -159,7 +159,7 @@ def test_nonbinary_clipping_base_remains_excluded(
     flag: bool, force: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     factors: list[object] = []
-    original = composite_module._color_dodge_factor
+    original = composite_module._fill_scale
 
     def spy(layer: Any, *args: Any) -> object:
         factor = original(layer, *args)
@@ -167,7 +167,7 @@ def test_nonbinary_clipping_base_remains_excluded(
             factors.append(factor)
         return factor
 
-    monkeypatch.setattr(composite_module, "_color_dodge_factor", spy)
+    monkeypatch.setattr(composite_module, "_fill_scale", spy)
     doc = make_document(flag=flag, clipped=True, backdrop_alpha=128)
     assert doc.composite(ignore_preview=True, force=force, apply_icc=False)
     assert factors == [None]
@@ -185,7 +185,7 @@ def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
     clip.clipping = True
 
     factors: list[object] = []
-    original = composite_module._color_dodge_factor
+    original = composite_module._fill_scale
 
     def spy(layer: Any, *args: Any) -> object:
         factor = original(layer, *args)
@@ -193,7 +193,7 @@ def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
             factors.append(factor)
         return factor
 
-    monkeypatch.setattr(composite_module, "_color_dodge_factor", spy)
+    monkeypatch.setattr(composite_module, "_fill_scale", spy)
     ignored = doc.composite(
         ignore_preview=True,
         force=force,
