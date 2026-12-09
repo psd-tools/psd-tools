@@ -6,7 +6,8 @@ Changelog
 
 - [fix] "Blend Clipped Layers as Group" off is honoured for a pixel base without
   overlay effects: clips now blend with the canvas the base's mode produces, as in
-  Photoshop. Groups, knockout and Color Dodge bases and overlays keep the previous order. (#1065)
+  Photoshop. Groups, knockout, Color Dodge and Stroke bases and overlays keep the
+  previous order. (#1065)
 
 - [fix] A lone Gradient or Color Overlay of any blend mode or opacity now
   paints beneath the clipped layers when "Blend Interior Effects as Group" is on and

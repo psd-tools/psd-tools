@@ -1363,7 +1363,7 @@ class Compositor:
             and layer.blend_mode not in (BlendMode.PASS_THROUGH, BlendMode.COLOR_DODGE)
             and _read_knockout(layer) == Knockout.NONE
             and not any(
-                type(effect).__name__.lower() in _OVERLAY_DRAWS
+                type(effect).__name__.lower() in (*_OVERLAY_DRAWS, "stroke")
                 for effect in _rendered_effects(layer)
             )
         ):
