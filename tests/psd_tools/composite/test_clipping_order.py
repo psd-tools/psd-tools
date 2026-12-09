@@ -4,7 +4,7 @@ The repository's MIT LICENSE applies to these self-authored fixtures.
 """
 
 import copy
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -15,7 +15,11 @@ pytest.importorskip("scipy")
 
 from psd_tools.api.layers import Group, PixelLayer
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.composite.composite import _OVERLAY_DRAWS, _clips_after_overlay
+from psd_tools.composite.composite import (
+    _OVERLAY_DRAWS,
+    Compositor,
+    _clips_after_overlay,
+)
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.descriptor import Bool, Descriptor, List
 from psd_tools.terminology import Key
@@ -321,6 +325,47 @@ def test_overlay_order_differs_from_effect_last(filename: str, force: bool) -> N
     assert not np.array_equal(actual, render(psd, force))
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "clipping-independent-multiply-base-screen-clip.psd",
+        "clipping-independent-multiply-base-soft-edge.psd",
+        "clipping-independent-multiply-base-half-opacity.psd",
+    ],
+)
+def test_photoshop_clipped_layers_group_option(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    # Rounding of a 50% alpha or a Screen blend can differ by one level.
+    np.testing.assert_allclose(
+        render(psd, force), np.asarray(expected.convert("RGBA")), atol=1
+    )
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "clipping-independent-multiply-base.psd",
+        "clipping-grouped-multiply-base.psd",
+    ],
+)
+def test_exact_clipped_layers_group_option(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    np.testing.assert_array_equal(render(psd, force), expected.convert("RGBA"))
+
+
+def test_group_option_changes_a_non_normal_base(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    independent = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    assert not np.array_equal(independent, render(psd, force))
+
+
 def test_translucent_clip_blends_with_styled_base(force: bool) -> None:
     psd = PSDImage.open(
         full_name("clipping-order/clipping-multiply-translucent-clip.psd")
@@ -485,3 +530,51 @@ def test_clipping_guard_does_not_decode_shape(
 
     monkeypatch.setattr(PixelLayer, "numpy", tracked_numpy)
     assert _clips_after_overlay(psd[0], psd[0].clip_layers)
+
+
+def test_group_option_keeps_color_dodge_base_on_previous_order(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    psd[1].blend_mode = BlendMode.COLOR_DODGE
+    psd[1].fill_opacity = 128
+    independent = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    np.testing.assert_array_equal(independent, render(psd, force))
+
+
+def test_group_option_ignores_hidden_clips(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    psd[2].visible = False
+    hidden = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    np.testing.assert_array_equal(hidden, render(psd, force))
+
+
+@pytest.mark.parametrize(
+    ("effect_id", "independent"), [(b"FrFX", False), (b"SoFi", False), (b"IrSh", True)]
+)
+def test_group_option_keeps_stroke_and_overlay_bases_on_previous_order(
+    force: bool, effect_id: bytes, independent: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-multiply-base.psd")
+    )
+    effect = Descriptor(classID=effect_id)
+    effect[b"present"] = effect[Key.Enabled] = Bool(True)
+    data = Descriptor(classID=b"null")
+    data[b"masterFXSwitch"] = Bool(True)
+    data[effect_id] = effect
+    psd[1].tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, data)
+    reached: list[bool] = []
+    original = Compositor._composite_with_independent_clips
+
+    def spy(self: Compositor, *args: Any) -> None:
+        reached.append(True)
+        original(self, *args)
+
+    monkeypatch.setattr(Compositor, "_composite_with_independent_clips", spy)
+    render(psd, force)
+    assert bool(reached) == independent
