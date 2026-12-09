@@ -65,6 +65,15 @@ def test_fill_scales_source_like_photoshop(
         )
         for suffix, depth in (("", 8), ("-16bit", 16))
         if depth == 8 or flag == 0
+    ]
+    + [
+        (name, 8, ColorMode.RGB)
+        for mode in (*MODES, "colordodge")
+        for name in (
+            f"{mode}-flag0-fill128-vmask",
+            f"{mode}-flag1-fill204-vmask",
+            f"{mode}-flag0-fill128-vmask-feather",
+        )
     ],
 )
 def test_deep_documents_match_photoshop_preview(
@@ -74,6 +83,7 @@ def test_deep_documents_match_photoshop_preview(
     assert psd.depth == depth
     assert psd.color_mode == color_mode
     assert any(layer.blend_mode != BlendMode.NORMAL for layer in psd)
+    assert ("vmask" in name) == any(layer.has_vector_mask() for layer in psd)
     preview = psd.topil()
     assert preview is not None
     expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)

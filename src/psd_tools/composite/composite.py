@@ -1003,7 +1003,6 @@ def _fill_scale(
             layer.fill_opacity < 255
             or layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
         )
-        and not layer.has_vector_mask()
         and not layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
         and not layer.has_effects()
         and not has_accepted_clips()
