@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  and Transparency Shapes Layer on 16-bit RGB pixel layers. 32-bit already matched
+  Photoshop and is unchanged. (#1066)
+
 - [fix] Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill and
   Transparency Shapes Layer on RGB8 pixel layers, as Color Dodge already does.
   16/32-bit, CMYK, Grayscale, effects and vector masks are unchanged. (#1066)

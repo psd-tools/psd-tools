@@ -106,7 +106,7 @@ _NEUTRAL_SOURCE = {
 }
 
 
-# Modes whose Fill scale is verified against Photoshop on RGB8 pixel layers: Fill
+# Modes whose Fill scale is verified against Photoshop on 8- and 16-bit RGB pixel layers: Fill
 # pulls the source toward the mode's neutral value, not just its coverage.
 _FILL_SCALED_MODES = frozenset(
     {
@@ -990,11 +990,11 @@ def _fill_scale(
     has_accepted_clips: Callable[[], bool],
     clip_base_is_binary: Callable[[], bool],
 ) -> float | np.ndarray | None:
-    """The verified RGB8 pixel-layer Fill scale, before masks and opacity."""
+    """The verified 8/16-bit RGB pixel-layer Fill scale, before masks and opacity."""
     if not (
         layer.blend_mode in _FILL_SCALED_MODES
         and layer._psd.color_mode == ColorMode.RGB
-        and layer._psd.depth == 8
+        and layer._psd.depth in (8, 16)
         and layer.kind == "pixel"
         and layer.fill_opacity > 0
         and (
