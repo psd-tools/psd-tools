@@ -1527,7 +1527,7 @@ class Compositor:
             fill_scale = _fill_scale(
                 layer,
                 alpha,
-                lambda: any(self._accepts(clip, True) for clip in clip_layers),
+                lambda: any(self._accepts(clip, True) for clip in layer.clip_layers),
                 self._clip_base_has_binary_shape,
             )
         except utils.UNREADABLE as error:

@@ -1,13 +1,19 @@
 """RGB8 Fill scale of the Dodge/Burn family against Photoshop 27.4.0 renders."""
 
+import importlib
+from typing import Any
+
 import numpy as np
 import pytest
 from PIL import Image
 
-from psd_tools.constants import BlendMode
+from psd_tools.api.layers import PixelLayer
+from psd_tools.constants import BlendMode, Tag
 
 from ..utils import full_name
 from .test_color_dodge_fill import make_document
+
+composite_module = importlib.import_module("psd_tools.composite.composite")
 
 MODES = {
     "lineardodge": BlendMode.LINEAR_DODGE,
@@ -36,3 +42,30 @@ def test_fill_scales_source_like_photoshop(
     covered = (expected[:, :, 3] > 0) & (actual[:, :, 3] > 0)
     assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])[covered]) <= 2
     assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("flag", [False, True])
+@pytest.mark.parametrize("mode", MODES.values())
+def test_ungrouped_clips_keep_the_coverage_fallback(
+    mode: BlendMode, flag: bool, force: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factors: list[object] = []
+    original = composite_module._fill_scale
+
+    def spy(layer: Any, *args: Any) -> object:
+        factor = original(layer, *args)
+        if layer.blend_mode == mode:
+            factors.append(factor)
+        return factor
+
+    monkeypatch.setattr(composite_module, "_fill_scale", spy)
+    doc = make_document(flag=flag)
+    doc[-1].blend_mode = mode
+    doc[-1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 0)
+    clip = PixelLayer.fromarray(
+        np.full((32, 32, 4), 255, dtype=np.uint8), doc, name="Synthetic clip"
+    )
+    clip.clipping = True
+    assert doc.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert factors == [None]
