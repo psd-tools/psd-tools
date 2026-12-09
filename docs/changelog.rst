@@ -4,6 +4,11 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] A lone Gradient or Color Overlay of any blend mode or opacity now
+  paints beneath the clipped layers when "Blend Interior Effects as Group" is on and
+  "Blend Clipped Layers as Group" is off, as in Photoshop. Other effects and clip
+  kinds keep the previous order. (#1065)
+
 - [docs] Add a usage recipe that exports each eligible layer as a PNG with a JSON index,
   and states what such standalone previews do not promise. (#1053)
 

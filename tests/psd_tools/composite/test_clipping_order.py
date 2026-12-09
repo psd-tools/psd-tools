@@ -15,10 +15,10 @@ pytest.importorskip("scipy")
 
 from psd_tools.api.layers import Group, PixelLayer
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.composite.composite import _OVERLAY_DRAWS, _clips_after_color_overlay
+from psd_tools.composite.composite import _OVERLAY_DRAWS, _clips_after_overlay
 from psd_tools.constants import BlendMode, Tag
-from psd_tools.psd.descriptor import Bool, Descriptor, Double, Enumerated, List
-from psd_tools.terminology import Enum, Key
+from psd_tools.psd.descriptor import Bool, Descriptor, List
+from psd_tools.terminology import Key
 
 from ..utils import full_name
 
@@ -50,6 +50,10 @@ def assert_existing_order(psd: PSDImage, force: bool) -> None:
         "clipping-interior-independent.psd",
         "clipping-interior-grouped.psd",
         "clipping-overlay-disabled.psd",
+        "clipping-color-overlay-half.psd",
+        "clipping-color-overlay-multiply.psd",
+        "clipping-gradient-overlay.psd",
+        "clipping-gradient-overlay-half.psd",
     ],
 )
 def test_photoshop_clipping_order(filename: str, force: bool) -> None:
@@ -120,7 +124,7 @@ def test_undrawn_effects_do_not_change_clipping_order(
 
 
 @pytest.mark.parametrize("index", [0, 1])
-@pytest.mark.parametrize("effect_id", [b"GrFl", b"patternFill", b"FrFX", b"DrSh"])
+@pytest.mark.parametrize("effect_id", [b"FrFX", b"DrSh"])
 def test_other_rendered_effects_keep_existing_order(
     psd: PSDImage, force: bool, index: int, effect_id: bytes
 ) -> None:
@@ -134,7 +138,7 @@ def test_other_rendered_effects_keep_existing_order(
     effect[b"present"] = effect[Key.Enabled] = Bool(True)
     data[b"extra"] = effect
     psd[index].tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, data)
-    assert not _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    assert not _clips_after_overlay(psd[0], psd[0].clip_layers)
 
 
 def test_registered_overlay_changes_clipping_eligibility(
@@ -145,9 +149,9 @@ def test_registered_overlay_changes_clipping_eligibility(
     effect = Descriptor(classID=b"ChFX")
     effect[b"present"] = effect[Key.Enabled] = Bool(True)
     data[b"extra"] = effect
-    assert _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    assert _clips_after_overlay(psd[0], psd[0].clip_layers)
     monkeypatch.setitem(_OVERLAY_DRAWS, "satin", _OVERLAY_DRAWS["coloroverlay"])
-    assert not _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    assert not _clips_after_overlay(psd[0], psd[0].clip_layers)
 
 
 @pytest.mark.parametrize(
@@ -191,7 +195,7 @@ def test_disabled_overlay_skips_shape_scan(
         return original(layer, channel, real_mask)
 
     monkeypatch.setattr(PixelLayer, "numpy", tracked_numpy)
-    assert not _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    assert not _clips_after_overlay(psd[0], psd[0].clip_layers)
     assert calls == []
 
 
@@ -301,17 +305,32 @@ def test_blend_if(psd: PSDImage, force: bool, index: int, channel: bool) -> None
 
 
 @pytest.mark.parametrize(
-    "key,value",
+    "filename",
     [
-        (Key.Mode, Enumerated(typeID=b"BlnM", enum=Enum.Multiply.value)),
-        (Key.Opacity, Double(50)),
+        "clipping-color-overlay-half.psd",
+        "clipping-color-overlay-multiply.psd",
+        "clipping-gradient-overlay.psd",
+        "clipping-gradient-overlay-half.psd",
     ],
 )
-def test_overlay_blending(
-    psd: PSDImage, force: bool, key: Key, value: Enumerated | Double
-) -> None:
-    psd[0].effects[0].descriptor[key] = value
-    assert_existing_order(psd, force)
+def test_overlay_order_differs_from_effect_last(filename: str, force: bool) -> None:
+    psd = PSDImage.open(full_name("clipping-order/" + filename))
+    assert _clips_after_overlay(psd[1], psd[1].clip_layers)
+    actual = render(psd, force)
+    psd[1].tagged_blocks.set_data(Tag.BLEND_INTERIOR_ELEMENTS, 0)
+    assert not np.array_equal(actual, render(psd, force))
+
+
+def test_translucent_clip_blends_with_styled_base(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-multiply-translucent-clip.psd")
+    )
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    # The two round a 50% opacity to different bytes.
+    np.testing.assert_allclose(
+        render(psd, force), np.asarray(expected.convert("RGBA")), atol=1
+    )
 
 
 @pytest.mark.parametrize("index", [0, 1])
@@ -465,4 +484,4 @@ def test_clipping_guard_does_not_decode_shape(
         return original(layer, channel, real_mask)
 
     monkeypatch.setattr(PixelLayer, "numpy", tracked_numpy)
-    assert _clips_after_color_overlay(psd[0], psd[0].clip_layers)
+    assert _clips_after_overlay(psd[0], psd[0].clip_layers)

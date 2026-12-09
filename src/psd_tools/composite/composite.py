@@ -10,7 +10,11 @@ import numpy as np
 from PIL import Image
 
 from psd_tools.api import numpy_io, pil_io
-from psd_tools.api.effects import ColorOverlay, DropShadow
+from psd_tools.api.effects import (
+    ColorOverlay,
+    DropShadow,
+    GradientOverlay,
+)
 from psd_tools.api.layers import (
     AdjustmentLayer,
     FillLayer,
@@ -114,8 +118,8 @@ _UNREADABLE_FILL = (
 )
 
 
-def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
-    """Whether clipping can follow the base's opaque Normal Color Overlay."""
+def _clips_after_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
+    """Whether clipping can follow the base's lone Color or Gradient Overlay."""
     if not clip_layers:
         return False
     try:
@@ -128,9 +132,7 @@ def _clips_after_color_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bo
         enabled = _rendered_effects(layer)
         if not (
             len(enabled) == 1
-            and isinstance(enabled[0], ColorOverlay)
-            and enabled[0].blend_mode == BlendMode.NORMAL
-            and enabled[0].opacity == 100.0
+            and isinstance(enabled[0], (ColorOverlay, GradientOverlay))
         ):
             return False
         for item in (layer, *clip_layers):
@@ -1350,7 +1352,7 @@ class Compositor:
         )
         if clip_after_effects:
             clip_layers = [clip for clip in clip_layers if self._accepts(clip, True)]
-            clip_after_effects = _clips_after_color_overlay(layer, clip_layers)
+            clip_after_effects = _clips_after_overlay(layer, clip_layers)
         # Beneath everything else the layer paints, and before the layer is
         # resolved: a pass-through group's contents blend with the canvas they
         # are resolved over, and its shadow is part of that canvas (#707).
@@ -2219,7 +2221,7 @@ class Compositor:
         alpha: np.ndarray,
         base: Layer | None = None,
     ) -> np.ndarray:
-        # TODO: Support BLEND_CLIPPING_ELEMENTS beyond _clips_after_color_overlay().
+        # TODO: Support BLEND_CLIPPING_ELEMENTS beyond _clips_after_overlay().
         compositor = self.child(
             self._viewport,
             self._widen(color, self.channels),
