@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psd_tools import PSDImage
 from psd_tools.api.layers import PixelLayer
 from psd_tools.constants import BlendMode, Tag
 
@@ -37,6 +38,34 @@ def test_fill_scales_source_like_photoshop(
     ) as image:
         expected = np.asarray(image.convert("RGBA"), dtype=np.float32)
     rendered = doc.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert rendered is not None
+    actual = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
+    covered = (expected[:, :, 3] > 0) & (actual[:, :, 3] > 0)
+    assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])[covered]) <= 2
+    assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize(
+    "name, depth",
+    [
+        (f"{mode}-flag{flag}-fill{fill}-16bit", 16)
+        for mode in (*MODES, "colordodge")
+        for flag, fill in ((0, 128), (1, 204))
+    ]
+    # Photoshop offers only Linear Dodge of these modes in 32-bit.
+    + [("lineardodge-flag0-fill128-32bit", 32)],
+)
+def test_deep_documents_match_photoshop_preview(
+    name: str, depth: int, force: bool
+) -> None:
+    psd = PSDImage.open(full_name(f"fill-scaled-blend/{name}.psd"))
+    assert psd.depth == depth
+    assert any(layer.blend_mode != BlendMode.NORMAL for layer in psd)
+    preview = psd.topil()
+    assert preview is not None
+    expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)
+    rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
     assert rendered is not None
     actual = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
     covered = (expected[:, :, 3] > 0) & (actual[:, :, 3] > 0)

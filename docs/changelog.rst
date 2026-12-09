@@ -4,9 +4,12 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  and Transparency Shapes Layer on 16- and 32-bit RGB pixel layers, as on 8-bit. (#1066)
+
 - [fix] Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill and
   Transparency Shapes Layer on RGB8 pixel layers, as Color Dodge already does.
-  16/32-bit, CMYK, Grayscale, effects and vector masks are unchanged. (#1066)
+  CMYK, Grayscale, effects and vector masks are unchanged. (#1066)
 
 - [fix] "Blend Clipped Layers as Group" off is honoured for a pixel base without
   overlay effects: clips now blend with the canvas the base's mode produces, as in
