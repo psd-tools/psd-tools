@@ -9,7 +9,7 @@ from PIL import Image
 
 from psd_tools import PSDImage
 from psd_tools.api.layers import PixelLayer
-from psd_tools.constants import BlendMode, ColorMode, Tag
+from psd_tools.constants import BlendMode, ColorMode, Knockout, Tag
 
 from ..utils import full_name
 from .test_color_dodge_fill import make_document
@@ -67,6 +67,16 @@ def test_fill_scales_source_like_photoshop(
         if depth == 8 or flag == 0
     ]
     + [
+        (f"{mode}-deep-flag1-fill{fill}-knockout", 8, ColorMode.RGB)
+        for mode in (*MODES, "colordodge")
+        for fill in (128, 204)
+    ]
+    + [
+        (f"{mode}-{knockout}-flag1-fill128-knockout-group", 8, ColorMode.RGB)
+        for mode in ("lineardodge", "colorburn", "vivid")
+        for knockout in ("shallow", "deep")
+    ]
+    + [
         (name, 8, ColorMode.RGB)
         for mode in (*MODES, "colordodge")
         for name in (
@@ -84,6 +94,10 @@ def test_deep_documents_match_photoshop_preview(
     assert psd.color_mode == color_mode
     assert any(layer.blend_mode != BlendMode.NORMAL for layer in psd)
     assert ("vmask" in name) == any(layer.has_vector_mask() for layer in psd)
+    assert ("knockout" in name) == any(
+        layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
+        for layer in psd.descendants()
+    )
     preview = psd.topil()
     assert preview is not None
     expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)
@@ -93,6 +107,26 @@ def test_deep_documents_match_photoshop_preview(
     covered = (expected[:, :, 3] > 0) & (actual[:, :, 3] > 0)
     assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])[covered]) <= 2
     assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
+
+
+@pytest.mark.parametrize("knockout", [Knockout.SHALLOW, Knockout.DEEP])
+@pytest.mark.parametrize("mode", MODES.values())
+def test_knockout_without_transparency_shapes_keeps_the_coverage_fallback(
+    mode: BlendMode, knockout: Knockout
+) -> None:
+    doc = make_document(flag=False)
+    layer = doc[-1]
+    layer.blend_mode = mode
+    layer.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, int(knockout))
+    alpha = np.ones((32, 32, 1), dtype=np.float32)
+    assert (
+        composite_module._fill_scale(layer, alpha, lambda: False, lambda: True) is None
+    )
+    layer.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1)
+    assert (
+        composite_module._fill_scale(layer, alpha, lambda: False, lambda: True)
+        == 204 / 255
+    )
 
 
 @pytest.mark.parametrize("force", [False, True])

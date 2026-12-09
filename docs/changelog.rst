@@ -5,6 +5,10 @@ Changelog
 -------------------
 
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  on pixel layers with a shallow or deep knockout when Transparency Shapes Layer is on.
+  (#1066)
+
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
   and Transparency Shapes Layer on pixel layers with a vector mask. (#1066)
 
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
