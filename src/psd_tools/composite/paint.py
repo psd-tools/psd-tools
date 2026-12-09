@@ -761,11 +761,7 @@ def _noise_to_canvas(
     """Map a noise gradient's lookup table from *space* into the document's arrays.
 
     The three colour components of a noise gradient are stored as percentages
-    of their own space's normalized encoding rather than as native values.
-    Established against Photoshop by authoring flat gradients -- ``Mnm ``
-    equal to ``Mxm ``, which pins the noise field to one colour and so gives a
-    render comparable without reproducing Photoshop's noise synthesis -- and
-    reading the stored channels back:
+    of their own space's normalized encoding rather than as native values:
 
     - ``RGBC``: ``v / 100`` is the channel, so 50 is 128/255.
     - ``HSBl``: ``v / 100`` is the fraction of a full turn for the hue, and the

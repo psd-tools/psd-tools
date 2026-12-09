@@ -2600,9 +2600,9 @@ class Compositor:
         x0, y0, x1, y1 = viewport
         # TODO: a group whose stroke traces its mask -- ``force`` with a vector
         # mask on the group -- gets the mask outline alone, which for a group
-        # bears no relation to where its contents are. The same inside the
-        # viewport as outside; ``_get_group_shape()`` is what a fix would
-        # multiply in.
+        # bears no relation to where its contents are. That holds inside the
+        # viewport as much as outside it; ``_get_group_shape()`` is what a fix
+        # would multiply in.
         traced = mask = self._get_mask(layer, viewport)
         if not traces_mask:
             # Reading a group as an object finds no pixel data and no fill, so
