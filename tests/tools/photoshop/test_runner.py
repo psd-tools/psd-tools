@@ -1,6 +1,7 @@
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ RESOLVED = spec.resolve(
 OK_LOG = "VERSION 28.0.1\nOK a\nSAVED /out/fixture.psd"
 
 
-def test_find_app_picks_the_newest_year(tmp_path: Path) -> None:
+def test_find_macos_app_picks_the_newest_year(tmp_path: Path) -> None:
     for name in (
         "Adobe Photoshop 2025",
         "Adobe Photoshop 2027",
@@ -27,12 +28,27 @@ def test_find_app_picks_the_newest_year(tmp_path: Path) -> None:
     ):
         (tmp_path / name).mkdir()
     (tmp_path / "Adobe Bridge 2027").mkdir()
-    assert runner.find_app(tmp_path) == "Adobe Photoshop 2027"
+    assert runner.find_macos_app(tmp_path) == "Adobe Photoshop 2027"
 
 
-def test_find_app_without_photoshop(tmp_path: Path) -> None:
+def test_find_macos_app_without_photoshop(tmp_path: Path) -> None:
     with pytest.raises(runner.AuthoringError):
-        runner.find_app(tmp_path)
+        runner.find_macos_app(tmp_path)
+
+
+def test_find_windows_app_returns_the_registered_executable(tmp_path: Path) -> None:
+    exe = tmp_path / "Photoshop.exe"
+    exe.touch()
+    assert runner.find_windows_app(lambda: str(exe)) == str(exe)
+
+
+@pytest.mark.parametrize("registered", [None, "", "{tmp}/gone/Photoshop.exe"])
+def test_find_windows_app_without_photoshop(
+    tmp_path: Path, registered: str | None
+) -> None:
+    value = registered and registered.format(tmp=tmp_path)
+    with pytest.raises(runner.AuthoringError, match="App Paths"):
+        runner.find_windows_app(lambda: value)
 
 
 def test_source_embeds_spec_and_output_without_global_assignments() -> None:
@@ -67,7 +83,7 @@ def test_jsx_stays_within_extendscript_es3(path: Path) -> None:
         assert not re.search(pattern, text), pattern
 
 
-def test_run_jsx_passes_source_as_argv_to_a_literal_app_name(
+def test_run_osascript_passes_source_as_argv_to_a_literal_app_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: dict[str, Any] = {}
@@ -77,7 +93,7 @@ def test_run_jsx_passes_source_as_argv_to_a_literal_app_name(
         return subprocess.CompletedProcess(command, 0, stdout="out\n", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    assert runner.run_jsx("SOURCE", "Adobe Photoshop 2027") == "out\n"
+    assert runner.run_osascript("SOURCE", "Adobe Photoshop 2027") == "out\n"
     command = seen["command"]
     assert command[0] == "osascript" and command[-1] == "SOURCE"
     applescript = [command[i + 1] for i, c in enumerate(command) if c == "-e"]
@@ -85,18 +101,86 @@ def test_run_jsx_passes_source_as_argv_to_a_literal_app_name(
     assert seen["kwargs"]["timeout"] == runner.TIMEOUT_SECONDS
 
 
-def test_run_jsx_rejects_an_app_name_that_could_inject_applescript() -> None:
+def test_run_osascript_rejects_an_app_name_that_could_inject_applescript() -> None:
     with pytest.raises(runner.AuthoringError, match="not a Photoshop"):
-        runner.run_jsx("x", 'Adobe Photoshop 2027" to quit --')
+        runner.run_osascript("x", 'Adobe Photoshop 2027" to quit --')
 
 
-def test_run_jsx_surfaces_osascript_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_osascript_surfaces_osascript_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 1, stdout="", stderr="no Photoshop")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(runner.AuthoringError, match="no Photoshop"):
-        runner.run_jsx("x", "Adobe Photoshop 2027")
+        runner.run_osascript("x", "Adobe Photoshop 2027")
+
+
+def test_run_jsx_picks_the_backend_by_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "run_powershell", lambda source, app: "win")
+    monkeypatch.setattr(runner, "run_osascript", lambda source, app: "mac")
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert runner.run_jsx("x", "app") == "win"
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert runner.run_jsx("x", "app") == "mac"
+
+
+def test_run_powershell_hands_over_the_source_by_file_and_decodes_utf8(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_run(
+        command: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        env = kwargs["env"]
+        seen["command"], seen["kwargs"] = command, kwargs
+        seen["source"] = Path(env["PSD_TOOLS_JSX"]).read_text(encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "SAVED 背景".encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    source = "x" * 200_000  # far past the command-line length limit
+    exe = r"C:\Program Files\Adobe\Adobe Photoshop 2027\Photoshop.exe"
+    assert runner.run_powershell(source, exe) == "SAVED 背景"
+    command, kwargs = seen["command"], seen["kwargs"]
+    assert command[0] == "powershell.exe" and source not in command
+    assert seen["source"] == source
+    assert kwargs["env"]["PSD_TOOLS_PHOTOSHOP"] == exe
+    assert kwargs["timeout"] == runner.TIMEOUT_SECONDS
+    assert not Path(kwargs["env"]["PSD_TOOLS_JSX"]).exists()  # cleaned up
+
+
+def test_run_powershell_rejects_a_program_that_is_not_photoshop() -> None:
+    with pytest.raises(runner.AuthoringError, match="not a Photoshop"):
+        runner.run_powershell("x", r"C:\Windows\System32\cmd.exe")
+
+
+def test_run_powershell_surfaces_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(
+        command: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(command, 1, b"", b"no COM server")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(runner.AuthoringError, match="no COM server"):
+        runner.run_powershell("x", "Photoshop.exe")
+
+
+def test_run_powershell_reports_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(
+        command: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        raise subprocess.TimeoutExpired(command, runner.TIMEOUT_SECONDS)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(runner.AuthoringError, match="did not answer"):
+        runner.run_powershell("x", "Photoshop.exe")
+
+
+def test_powershell_matches_the_process_by_exact_image_name() -> None:
+    assert "Get-Process -Name Photoshop " in runner._POWERSHELL
+    assert "*" not in runner._POWERSHELL
 
 
 def test_check_log_returns_the_version() -> None:

@@ -9,7 +9,7 @@ A psd-tools-written fixture only proves psd-tools agrees with itself. A file aut
 Photoshop carries Photoshop's own composite, so `psd.topil()` is the expectation and
 `psd.composite(force=True)` is what is under test.
 
-Authoring needs a licensed Photoshop on macOS. CI never does: the committed PSDs are the
+Authoring needs a licensed Photoshop on macOS or Windows. CI never does: the committed PSDs are the
 test inputs, and `tests/tools/photoshop/` runs without Photoshop.
 
 ## Run
@@ -24,6 +24,12 @@ Copy the result into `tests/psd_files/`. Output is not byte-identical between ru
 mode a level differently, so compare against the version the spec records.
 
 Use an `--out` under `$HOME`: saves under `/private/tmp` have failed.
+
+On Windows the runner reads `Photoshop.exe` from the registry `App Paths` key, starts it
+if no process of that exact image name runs, and sends the script through COM
+(`Photoshop.Application.DoJavaScript`) from the in-box PowerShell: no extra Python
+package. A cold start waits up to three minutes for the COM server. `--app` takes the
+path of a `Photoshop.exe` instead of an AppleScript name.
 
 ## Spec
 
@@ -66,9 +72,11 @@ in `verify.py`.
 - **No variable named `name` at the top level.** It is a read-only global ("Adobe
   Photoshop"), the assignment is dropped and every layer gets that name. The runner wraps
   the source in a function.
+- **Localized Photoshop.** The background layer is named in the UI language ("背景"), so
+  `verify.py` takes the bottom-most layer as the backdrop instead of matching "Background".
 - **ES3 only** in `jsx/`: no `JSON`, `let`/`const`, `map`/`forEach`/`indexOf` or trailing
   commas. A test scans for them.
-- The app name in the AppleScript must be a literal naming the installed year
+- **macOS:** the app name in the AppleScript must be a literal naming the installed year
   (`Adobe Photoshop 2027`); a wrong year fails with a bogus -2741 syntax error. The
   runner picks the newest installed.
 - Open documents make a stray `app.open()` or `activeDocument` pick the wrong file, so

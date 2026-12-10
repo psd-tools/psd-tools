@@ -5,7 +5,8 @@ Usage::
     uv run python -m tools.photoshop.author tools/photoshop/specs/NAME.json --out DIR
 
 ``--out`` is required and should sit under ``$HOME``: saves under
-``/private/tmp`` have failed.
+``/private/tmp`` have failed. Runs on macOS (AppleScript) and Windows (COM through
+PowerShell).
 """
 
 from __future__ import annotations
@@ -49,7 +50,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("spec", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="output directory")
-    parser.add_argument("--app", help='AppleScript name, e.g. "Adobe Photoshop 2027"')
+    parser.add_argument(
+        "--app",
+        help='macOS: AppleScript name, e.g. "Adobe Photoshop 2027"; '
+        "Windows: path of Photoshop.exe",
+    )
     args = parser.parse_args(argv)
     try:
         out_path = author(args.spec, args.out, args.app)
