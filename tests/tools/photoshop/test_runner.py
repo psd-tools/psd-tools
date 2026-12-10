@@ -179,8 +179,9 @@ def test_run_powershell_reports_a_timeout(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_powershell_matches_the_process_by_exact_image_name() -> None:
-    assert "Get-Process -Name Photoshop " in runner._POWERSHELL
-    assert "*" not in runner._POWERSHELL
+    script = runner.POWERSHELL_SCRIPT.read_text(encoding="utf-8")
+    assert "Get-Process -Name Photoshop " in script
+    assert "*" not in script
 
 
 def test_check_log_returns_the_version() -> None:
