@@ -25,7 +25,9 @@ to a report or a pull request.
   right to license under the MIT license. Prefer a file authored or forged for
   the test. A file crafted with Photoshop or a third-party tool is accepted too.
   State in the pull request how each new file was created, including the tool
-  and its version. Keep the file as small as the test allows.
+  and its version. Keep the file as small as the test allows. With a local
+  Photoshop, ``tools/photoshop/`` authors a fixture from a JSON spec and reads
+  it back to check it.
 - **Hostile files.** A file that declares far more data than it holds, to
   exercise a limit, should be forged inside the test instead of committed as a
   binary, so that it cannot exhaust the memory of a contributor or of CI.

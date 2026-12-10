@@ -1,0 +1,138 @@
+"""Read an authored PSD back and diff it against its resolved spec."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from psd_tools import PSDImage
+from psd_tools.api.effects import DropShadow
+from psd_tools.constants import BlendMode
+
+BLEND_MODE_BY_ID = {
+    "normal": BlendMode.NORMAL,
+    "dissolve": BlendMode.DISSOLVE,
+    "darken": BlendMode.DARKEN,
+    "multiply": BlendMode.MULTIPLY,
+    "colorBurn": BlendMode.COLOR_BURN,
+    "linearBurn": BlendMode.LINEAR_BURN,
+    "darkerColor": BlendMode.DARKER_COLOR,
+    "lighten": BlendMode.LIGHTEN,
+    "screen": BlendMode.SCREEN,
+    "colorDodge": BlendMode.COLOR_DODGE,
+    "linearDodge": BlendMode.LINEAR_DODGE,
+    "lighterColor": BlendMode.LIGHTER_COLOR,
+    "overlay": BlendMode.OVERLAY,
+    "softLight": BlendMode.SOFT_LIGHT,
+    "hardLight": BlendMode.HARD_LIGHT,
+    "vividLight": BlendMode.VIVID_LIGHT,
+    "linearLight": BlendMode.LINEAR_LIGHT,
+    "pinLight": BlendMode.PIN_LIGHT,
+    "hardMix": BlendMode.HARD_MIX,
+    "difference": BlendMode.DIFFERENCE,
+    "exclusion": BlendMode.EXCLUSION,
+    "blendSubtraction": BlendMode.SUBTRACT,
+    "blendDivide": BlendMode.DIVIDE,
+    "hue": BlendMode.HUE,
+    "saturation": BlendMode.SATURATION,
+    "color": BlendMode.COLOR,
+    "luminosity": BlendMode.LUMINOSITY,
+}
+_CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
+_TOLERANCE = 0.5
+
+
+def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
+    """Return one message per way the PSD at ``path`` departs from ``resolved``."""
+    psd = PSDImage.open(path)
+    problems: list[str] = []
+    canvas = list(resolved["canvas"])
+    if [psd.width, psd.height] != canvas:
+        problems.append(f"canvas is {psd.width}x{psd.height}, expected {canvas}")
+
+    layers = [layer for layer in psd.descendants() if layer.name != "Background"]
+    expected = [c["name"] for c in resolved["cases"]]
+    if sorted(layer.name for layer in layers) != sorted(expected):
+        problems.append(
+            f"layers are {sorted(layer.name for layer in layers)}, "
+            f"expected {sorted(expected)}"
+        )
+    by_name = {layer.name: layer for layer in layers}
+    for case in resolved["cases"]:
+        layer = by_name.get(case["name"])
+        if layer is not None:
+            problems += _case(layer, case)
+    return problems
+
+
+def _case(layer: Any, case: dict[str, Any]) -> list[str]:
+    where = case["name"]
+    problems: list[str] = []
+    _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+    _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]))
+    _expect(problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]))
+
+    effects = list(layer.effects)
+    shadow = case["drop_shadow"]
+    if shadow is None:
+        _expect(problems, where, "effects", [e.name for e in effects], [])
+        return problems
+    drops = [e for e in effects if isinstance(e, DropShadow)]
+    if len(drops) != 1:
+        problems.append(f"{where}: expected one DropShadow, found {len(drops)}")
+        return problems
+    return problems + _drop_shadow(where, drops[0], shadow)
+
+
+def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    prefix = f"{where} drop shadow"
+    _expect(problems, prefix, "enabled", effect.enabled, True)
+    _expect(
+        problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[shadow["mode"]]
+    )
+    _expect(problems, prefix, "global light", effect.use_global_light, False)
+    _expect(problems, prefix, "knockout", effect.layer_knocks_out, shadow["knockout"])
+    for field, actual in (
+        ("opacity", effect.opacity),
+        ("angle", effect.angle),
+        ("distance", effect.distance),
+        ("size", effect.size),
+        ("spread", effect.choke),
+        ("noise", effect.noise),
+    ):
+        _expect(problems, prefix, field, actual, shadow[field])
+    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
+    _expect(problems, prefix, "color", color, shadow["color"])
+    return problems
+
+
+def _byte(percent: float) -> int:
+    return round(percent * 255 / 100)
+
+
+def _expect(
+    problems: list[str], where: str, field: str, actual: Any, want: Any
+) -> None:
+    if isinstance(want, list):
+        same = (
+            isinstance(actual, list)
+            and len(actual) == len(want)
+            and all(_close(a, w) for a, w in zip(actual, want, strict=True))
+        )
+    else:
+        same = _close(actual, want)
+    if not same:
+        problems.append(f"{where}: {field} is {actual!r}, expected {want!r}")
+
+
+def _close(actual: Any, want: Any) -> bool:
+    numeric = (int, float)
+    if (
+        isinstance(actual, numeric)
+        and isinstance(want, numeric)
+        and not isinstance(actual, bool)
+        and not isinstance(want, bool)
+    ):
+        return abs(actual - want) <= _TOLERANCE
+    return bool(actual == want)
