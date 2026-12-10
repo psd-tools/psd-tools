@@ -1437,13 +1437,40 @@ class Compositor:
         # outset-only stroke never reaches: it puts nothing inside the layer,
         # so the canvas is never started and hands its source back untouched,
         # fill opacity and all.
-        self._apply_outer_effects(outer, source.alpha * source.fill_opacity)
+        self._apply_outer_effects(
+            outer,
+            self._inner_alpha(source, inner, layer)
+            if inner
+            else source.alpha * source.fill_opacity,
+        )
         if independent:
             self._composite_with_independent_clips(source, independent, layer)
         elif inner:
             self._composite_with_inner_effects(source, inner, layer)
         else:
             self._composite_source(source, layer.blend_mode)
+
+    def _inner_region(self, source: _Source, layer: Layer) -> np.ndarray:
+        """The layer's coverage that inner effects cover."""
+        if layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) != 0:
+            return source.shape
+        rect = paste(
+            self._viewport,
+            layer.bbox,
+            np.ones((layer.height, layer.width, 1), dtype=np.float32),
+        )
+        return rect * source.shape_mask
+
+    def _inner_alpha(
+        self, source: _Source, effects: Sequence[_InnerEffect], layer: Layer
+    ) -> np.ndarray:
+        """The layer's alpha with its held inner effects in it."""
+        cover = self._inner_region(source, layer) * source.opacity
+        alpha = source.alpha * source.fill_opacity
+        for effect in effects:
+            weight = effect.coverage * effect.opacity
+            alpha = (1.0 - weight) * alpha + weight * cover
+        return alpha
 
     def _composite_with_inner_effects(
         self, source: _Source, effects: Sequence[_InnerEffect], layer: Layer
@@ -1456,14 +1483,7 @@ class Compositor:
         opacity. The effect covers the layer's coverage -- its whole rectangle
         with Transparency Shapes Layer off -- and is not scaled by Fill.
         """
-        region = source.shape
-        if layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0:
-            rect = paste(
-                self._viewport,
-                layer.bbox,
-                np.ones((layer.height, layer.width, 1), dtype=np.float32),
-            )
-            region = rect * source.shape_mask
+        region = self._inner_region(source, layer)
         backdrop = self._color
         paint = source.alpha * source.fill_opacity
         alpha = paint
@@ -1488,9 +1508,10 @@ class Compositor:
             alpha = (1.0 - weight) * alpha + weight * cover
             painted = (1.0 - weight) * painted + weight * blended
         reached = backdrop + utils.divide(delta, alpha, fill=0.0)
-        shape = utils.clip(
-            utils.union(source.shape * source.fill_opacity, region * source.opacity)
-        )
+        shape: float | np.ndarray = source.fill_opacity
+        for effect in effects:
+            shape = utils.union(shape, effect.coverage)
+        shape = utils.clip(region * shape)
         self._apply_source(
             color, shape, utils.clip(alpha), BlendMode.NORMAL, blended=reached
         )
