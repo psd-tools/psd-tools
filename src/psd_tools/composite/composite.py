@@ -300,11 +300,11 @@ class _PassCache:
     bounded-lifetime memory, and on a large document with many traced groups
     the retention is the part that grows.
 
-    ``group_alphas`` holds the alpha of the same composites, under the same
-    keys, for a group's drop shadow: that is cast from how opaque the
-    contents are rather than from what they cover. Both are kept from every
-    composite, so a traced group retains two canvases per box rather than
-    one.
+    ``group_alphas`` holds the alpha of a group's composite, under the same
+    keys, for a drop shadow: that is cast from how opaque the contents are
+    rather than from what they cover. A composite keeps only the array that
+    was asked for, so a group with a stroke and no shadow retains one canvas
+    per box.
     """
 
     content_bboxes: reach.ContentBBoxes = field(default_factory=dict)
@@ -2834,8 +2834,8 @@ class Compositor:
         is composited from and an outset one beside it, which
         ``group-clips-child-stroke.psd`` measures.
 
-        ``alpha`` hands back the same composite's alpha instead, which is kept
-        beside the coverage so that asking for both composites once. It reads
+        ``alpha`` hands back the composite's alpha instead. Only the array asked
+        for is kept, so a group wanted for both is composited twice. It reads
         no backdrop either, so a knockout inside the group can only cut the
         group's own alpha away.
         """
@@ -2860,9 +2860,9 @@ class Compositor:
             )
             for sublayer in cast(GroupMixin, layer):
                 group_compositor.apply(sublayer)
-            self._cache.group_shapes[key] = group_compositor.shape
-            self._cache.group_alphas[key] = group_compositor.alpha
-            shape = cached[key]
+            shape = cached[key] = (
+                group_compositor.alpha if alpha else group_compositor.shape
+            )
         return paste(viewport, inner, shape)
 
     def _cast_shape(

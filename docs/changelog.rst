@@ -4,6 +4,9 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] Compositing a document whose groups carry strokes but no drop shadows retains half
+  as many group canvases until the pass ends. (#1072)
+
 - [fix] An overlay or inner stroke on a layer with a non-Normal blend mode keeps its own
   blend mode and no longer passes through the layer's, and the Fill scale now applies to
   layers with effects. "Blend Interior Effects as Group" on is unchanged. (#1190, #1066)
