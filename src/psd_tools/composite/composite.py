@@ -1002,7 +1002,13 @@ def _fill_scale(layer: Layer, alpha: np.ndarray) -> float | np.ndarray | None:
             not layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
             or layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 1
         )
-        and not layer.has_effects()
+        and not (
+            layer.has_effects()
+            and (
+                layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
+                or layer.tagged_blocks.get_data(Tag.BLEND_INTERIOR_ELEMENTS) == 1
+            )
+        )
     ):
         return None
     ranges = layer._record.blending_ranges
@@ -1048,6 +1054,19 @@ class _OuterEffect(NamedTuple):
     blend_mode: BlendMode
 
 
+class _InnerEffect(NamedTuple):
+    """An inner effect held to go on over a layer that has a blend mode.
+
+    ``coverage`` is a share of the layer's region, as ``_EffectCanvas.over()``
+    takes it.
+    """
+
+    coverage: np.ndarray
+    color: np.ndarray
+    blend_mode: BlendMode
+    opacity: float
+
+
 class _EffectCanvas:
     """The layer's own canvas, where the effects inside it composite into it.
 
@@ -1079,10 +1098,16 @@ class _EffectCanvas:
     layer's blend mode could not express.
     """
 
-    def __init__(self, compositor: "Compositor", source: _Source) -> None:
+    def __init__(
+        self, compositor: "Compositor", source: _Source, separate: bool = False
+    ) -> None:
         self._compositor = compositor
         self._source = source
         self._painted = False
+        # An effect is held to go on the canvas with its own blend mode after
+        # the layer, instead of being merged into the layer's source.
+        self._separate = separate
+        self.held: list[_InnerEffect] = []
 
     def _start(self) -> None:
         """Build the canvases, once, when an effect actually draws on them.
@@ -1149,6 +1174,9 @@ class _EffectCanvas:
         own. The layer's opacity is not applied here -- see :py:meth:`_start`.
         """
         if not coverage.any():
+            return
+        if self._separate:
+            self.held.append(_InnerEffect(coverage, color, blend_mode, opacity))
             return
         self._start()
         color = self._compositor._fit_source(color)
@@ -1381,7 +1409,14 @@ class Compositor:
         source = self._resolve_source(
             layer, clip_layers, clip_after_effects=clip_after_effects
         )
-        source, outer = self._compose_effects(layer, source)
+        # With "Blend Interior Effects as Group" on, an effect goes through the
+        # layer's blend mode with the layer, which the merged source does.
+        separate = (
+            layer.blend_mode not in (BlendMode.NORMAL, BlendMode.PASS_THROUGH)
+            and layer.tagged_blocks.get_data(Tag.BLEND_INTERIOR_ELEMENTS) != 1
+            and not (source.knockout or independent)
+        )
+        source, outer, inner = self._compose_effects(layer, source, separate)
         if clip_after_effects:
             # The styled source already owns the base coverage; clip color only.
             source = replace(
@@ -1405,11 +1440,87 @@ class Compositor:
         # outset-only stroke never reaches: it puts nothing inside the layer,
         # so the canvas is never started and hands its source back untouched,
         # fill opacity and all.
-        self._apply_outer_effects(outer, source.alpha * source.fill_opacity)
+        region = self._inner_region(source, layer) if inner else None
+        self._apply_outer_effects(
+            outer,
+            source.alpha * source.fill_opacity
+            if region is None
+            else self._inner_alpha(source, region, inner),
+        )
         if independent:
             self._composite_with_independent_clips(source, independent, layer)
+        elif inner and region is not None:
+            self._composite_with_inner_effects(source, region, inner, layer)
         else:
             self._composite_source(source, layer.blend_mode)
+
+    def _inner_region(self, source: _Source, layer: Layer) -> np.ndarray:
+        """The layer's coverage that inner effects cover."""
+        if layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) != 0:
+            return source.shape
+        rect = self._place_object_shape(source.color, None, layer.bbox, self._viewport)
+        return rect * source.shape_mask
+
+    @staticmethod
+    def _inner_alpha(
+        source: _Source, region: np.ndarray, effects: Sequence[_InnerEffect]
+    ) -> np.ndarray:
+        """The layer's alpha with its held inner effects in it."""
+        cover = region * source.opacity
+        alpha = source.alpha * source.fill_opacity
+        for effect in effects:
+            weight = effect.coverage * effect.opacity
+            alpha = (1.0 - weight) * alpha + weight * cover
+        return alpha
+
+    def _composite_with_inner_effects(
+        self,
+        source: _Source,
+        region: np.ndarray,
+        effects: Sequence[_InnerEffect],
+        layer: Layer,
+    ) -> None:
+        """Composite a layer whose inner effects keep their own blend modes.
+
+        The layer's paint and each effect go onto the backdrop in their own
+        modes, and an effect knocks out its share of what is already there:
+        ``(1 - w) * canvas + w * effect``, with ``w`` the effect's coverage and
+        opacity. The effect covers the layer's coverage -- its whole rectangle
+        with Transparency Shapes Layer off -- and is not scaled by Fill.
+        """
+        backdrop = self._color
+        paint = source.alpha * source.fill_opacity
+        alpha = paint
+        color = self._fit_source(source.color)
+        painted = self._blend_onto_canvas(
+            backdrop, color, layer.blend_mode, paint, source.fill_scale
+        )
+        delta = paint * (painted - backdrop)
+        painted = backdrop + source.fill_opacity * (painted - backdrop)
+        for effect in effects:
+            cover = region * source.opacity
+            weight = effect.coverage * effect.opacity
+            fit = self._fit_source(effect.color)
+            blend_fn = get_blend_func(effect.blend_mode, self._color_mode)
+            blended = blend_fn(painted, fit)
+            # Over no backdrop the effect blends with the layer's own color.
+            own = blend_fn(color, fit)
+            color = utils.divide(
+                (1.0 - weight) * alpha * color + weight * cover * own,
+                (1.0 - weight) * alpha + weight * cover,
+                fill=own,
+            )
+            delta = (1.0 - weight) * delta + weight * cover * (blended - backdrop)
+            alpha = (1.0 - weight) * alpha + weight * cover
+            painted = (1.0 - weight) * painted + weight * blended
+        reached = backdrop + utils.divide(delta, alpha, fill=0.0)
+        shape: float | np.ndarray = source.fill_opacity
+        for effect in effects:
+            shape = utils.union(shape, effect.coverage)
+        shape = utils.clip(region * shape)
+        self._apply_source(
+            color, shape, utils.clip(alpha), BlendMode.NORMAL, blended=reached
+        )
 
     def _composite_with_independent_clips(
         self, source: _Source, clip_layers: Sequence[Layer], base: Layer
@@ -1532,14 +1643,6 @@ class Compositor:
             shape = np.minimum(shape + stroke[0] * stroke_mask, 1.0)
             alpha = np.minimum(alpha + stroke[1] * stroke_mask * opacity, 1.0)
 
-        # TODO: Tag.BLEND_INTERIOR_ELEMENTS controls how inner effects apply,
-        # and is only read for clipping order. Another thing riding on it: the effect
-        # canvas hands back one source, which ``_composite_source()`` applies
-        # with the *layer's* blend mode, so an inner effect goes through that
-        # mode too -- which is what "Blend Interior Effects as Group" asks
-        # for, and Photoshop leaves it off by default. Which way is correct is
-        # unmeasured (#846).
-
         return _Source(
             color=color,
             shape=shape,
@@ -1581,8 +1684,8 @@ class Compositor:
         )
 
     def _compose_effects(
-        self, layer: Layer, source: _Source
-    ) -> tuple[_Source, list[_OuterEffect]]:
+        self, layer: Layer, source: _Source, separate: bool = False
+    ) -> tuple[_Source, list[_OuterEffect], list[_InnerEffect]]:
         """The layer's effects: the inner ones in its source, the outer beside.
 
         A drop shadow is neither, and is not composed here: it lies beneath
@@ -1594,7 +1697,7 @@ class Compositor:
         joins the overlays; an outer glow is an outer effect with a blur, which
         ``draw_drop_shadow()`` already draws the coverage of.
         """
-        canvas = _EffectCanvas(self, source)
+        canvas = _EffectCanvas(self, source, separate)
         for effect_name in _OVERLAY_DRAWS:
             self._add_overlay(layer, effect_name, canvas)
 
@@ -1618,7 +1721,7 @@ class Compositor:
             outer,
             traces_mask,
         )
-        return canvas.source(), outer
+        return canvas.source(), outer, canvas.held
 
     def _apply_outer_effects(
         self, effects: Sequence[_OuterEffect], covered: np.ndarray | None
@@ -1748,32 +1851,16 @@ class Compositor:
                 return resolved
         return self._color_0, self._alpha_0
 
-    def _apply_source(
+    def _blend_onto_canvas(
         self,
+        color_b: np.ndarray,
         color: np.ndarray,
-        shape: np.ndarray,
-        alpha: np.ndarray,
         blend_mode: BlendMode,
-        knockout: Knockout = Knockout.NONE,
+        alpha: np.ndarray,
         fill_scale: float | np.ndarray | None = None,
         scale_source: bool = False,
-    ) -> None:
-        color = self._fit_source(color)
-        knockout_color, knockout_alpha = self._knockout_backdrop(knockout)
-
-        self._shape_g = cast(np.ndarray, utils.union(self._shape_g, shape))
-        if knockout:
-            self._alpha_g = (
-                (1.0 - shape) * self._alpha_g + (shape - alpha) * knockout_alpha + alpha
-            )
-        else:
-            self._alpha_g = cast(np.ndarray, utils.union(self._alpha_g, alpha))
-        alpha_previous = self._alpha
-        self._alpha = cast(np.ndarray, utils.union(self._alpha_0, self._alpha_g))
-
-        alpha_b = knockout_alpha if knockout else alpha_previous
-        color_b = knockout_color if knockout else self._color
-
+    ) -> np.ndarray:
+        """The backdrop color after ``color`` is blended onto it in ``blend_mode``."""
         blend_fn = get_blend_func(blend_mode, self._color_mode)
         if fill_scale is not None:
             neutral = np.float32(_NEUTRAL_SOURCE[blend_mode])
@@ -1811,6 +1898,39 @@ class Compositor:
             )
         else:
             blended = blend_fn(color_b, color)
+        return blended
+
+    def _apply_source(
+        self,
+        color: np.ndarray,
+        shape: np.ndarray,
+        alpha: np.ndarray,
+        blend_mode: BlendMode,
+        knockout: Knockout = Knockout.NONE,
+        fill_scale: float | np.ndarray | None = None,
+        scale_source: bool = False,
+        blended: np.ndarray | None = None,
+    ) -> None:
+        color = self._fit_source(color)
+        knockout_color, knockout_alpha = self._knockout_backdrop(knockout)
+
+        self._shape_g = cast(np.ndarray, utils.union(self._shape_g, shape))
+        if knockout:
+            self._alpha_g = (
+                (1.0 - shape) * self._alpha_g + (shape - alpha) * knockout_alpha + alpha
+            )
+        else:
+            self._alpha_g = cast(np.ndarray, utils.union(self._alpha_g, alpha))
+        alpha_previous = self._alpha
+        self._alpha = cast(np.ndarray, utils.union(self._alpha_0, self._alpha_g))
+
+        alpha_b = knockout_alpha if knockout else alpha_previous
+        color_b = knockout_color if knockout else self._color
+
+        if blended is None:
+            blended = self._blend_onto_canvas(
+                color_b, color, blend_mode, alpha, fill_scale, scale_source
+            )
         color_t = (shape - alpha) * alpha_b * color_b + alpha * (
             (1.0 - alpha_b) * color + alpha_b * blended
         )

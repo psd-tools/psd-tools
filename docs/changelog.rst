@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] An overlay or inner stroke on a layer with a non-Normal blend mode keeps its own
+  blend mode and no longer passes through the layer's, and the Fill scale now applies to
+  layers with effects. "Blend Interior Effects as Group" on is unchanged. (#1190, #1066)
+
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
   and Transparency Shapes Layer on pixel layers that carry clip layers, and a Color
   Dodge base honours "Blend Clipped Layers as Group" off. (#1066)
