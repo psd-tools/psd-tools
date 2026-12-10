@@ -37,12 +37,15 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a polygon
   in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
   down at that percent. `fill` and `opacity` are the layer's own.
+- A layer case takes one effect, not both: `drop_shadow` or `outer_glow` (`technique`
+  `softer` or `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are
+  fixed). A group takes only a drop shadow.
 - `backdrop` is a colour or stripes: `base` plus `x` / `y` objects that step one channel
   through `levels` values, `width` px a band.
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
-- Defaults live in `DROP_SHADOW_DEFAULTS`. Name every parameter the fixture is about.
+- Defaults live in `DROP_SHADOW_DEFAULTS` and `OUTER_GLOW_DEFAULTS`. Name every parameter the fixture is about.
 
 A new effect adds `jsx/effects/<effect>.jsx`, its validation in `spec.py` and its readback
 in `verify.py`.

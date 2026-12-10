@@ -5,6 +5,10 @@ function s(id) {
     return stringIDToTypeID(id);
 }
 
+function charId(id) {
+    return charIDToTypeID(id);
+}
+
 function solidColor(rgb) {
     var c = new SolidColor();
     c.rgb.red = rgb[0];

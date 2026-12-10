@@ -1,0 +1,10 @@
+{
+  "name": "outer-glow-softer-spread",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 0, 0],
+  "cell": [160, 160],
+  "columns": 1,
+  "cases": [
+    {"name": "obj", "size": [40, 40], "color": [255, 0, 0], "outer_glow": {"mode": "normal", "color": [255, 255, 0], "opacity": 100, "size": 20, "spread": 50}}
+  ]
+}
