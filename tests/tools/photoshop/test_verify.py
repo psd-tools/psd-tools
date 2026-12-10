@@ -29,6 +29,15 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "drop-shadow-spread",
         "drop-shadow-blend-modes",
         "drop-shadow-groups",
+        "outer-glow-softer",
+        "outer-glow-softer-spread",
+        "outer-glow-softer-range",
+        "outer-glow-fill-zero",
+        "outer-glow-layer-opacity",
+        "outer-glow-feathered",
+        "outer-glow-screen",
+        "outer-glow-precise-spread",
+        "outer-glow-precise-feathered",
     ],
 )
 def test_every_converted_fixture_matches_its_spec(name: str) -> None:
@@ -148,3 +157,33 @@ def test_a_departure_from_the_spec_is_reported(
     edit(changed)
     problems = verify(FIXTURE, changed)
     assert any(message in p for p in problems), problems
+
+
+GLOW_SPEC = ROOT / "tools/photoshop/specs/outer-glow-precise-spread.json"
+GLOW_FIXTURE = ROOT / "tests/psd_files/effects/outer-glow-precise-spread.psd"
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda g: g.update(technique="softer"), "technique"),
+        (lambda g: g.update(spread=50), "spread is 25.0"),
+        (lambda g: g.update(range=20), "range is 50.0"),
+        (lambda g: g.update(size=21), "size is 20.0"),
+        (lambda g: g.update(color=[255, 255, 1]), "color"),
+        (lambda g: g.update(mode="screen"), "mode"),
+    ],
+)
+def test_a_departure_in_an_outer_glow_is_reported(edit: Any, message: str) -> None:
+    resolved = spec.load(GLOW_SPEC)
+    edit(resolved["cases"][0]["outer_glow"])
+    problems = verify(GLOW_FIXTURE, resolved)
+    assert any(message in p for p in problems), problems
+
+
+def test_an_outer_glow_is_not_accepted_as_a_drop_shadow() -> None:
+    resolved = spec.load(GLOW_SPEC)
+    resolved["cases"][0]["outer_glow"] = None
+    resolved["cases"][0]["drop_shadow"] = dict(spec.DROP_SHADOW_DEFAULTS)
+    problems = verify(GLOW_FIXTURE, resolved)
+    assert any("expected only a DropShadow, found ['OuterGlow']" in p for p in problems)

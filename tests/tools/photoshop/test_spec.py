@@ -281,3 +281,52 @@ def test_a_name_may_not_repeat_between_a_group_and_a_case() -> None:
 def test_a_colour_backdrop_is_one_fill() -> None:
     fills = spec.resolve(make(backdrop=[1, 2, 3]))["backdrop"]
     assert fills == [{"rect": [0, 0, 200, 160], "color": [1, 2, 3]}]
+
+
+def test_outer_glow_defaults_merge_with_overrides() -> None:
+    raw = make(cases=[{**CASE, "outer_glow": {"technique": "precise"}}])
+    glow = spec.resolve(raw)["cases"][0]["outer_glow"]
+    assert glow == {**spec.OUTER_GLOW_DEFAULTS, "technique": "precise"}
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ({"outer_glow": []}, "must be an object"),
+        ({"outer_glow": {"angle": 90}}, "unknown keys"),
+        ({"outer_glow": {"technique": "sharper"}}, "technique"),
+        ({"outer_glow": {"technique": ["softer"]}}, "technique"),
+        ({"outer_glow": {"mode": "bogus"}}, "blend mode"),
+        ({"outer_glow": {"range": 101}}, "range"),
+        ({"outer_glow": {"size": -1}}, "size"),
+        ({"outer_glow": {}, "drop_shadow": {}}, "mutually exclusive"),
+    ],
+)
+def test_invalid_outer_glows_are_rejected(case: dict[str, Any], reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, **case}]))
+
+
+def test_outer_glow_size_counts_toward_the_cell_reach() -> None:
+    case = {**CASE, "size": [20, 20], "outer_glow": {"size": 10}}
+    assert spec.resolve(make(cell=[40, 40], columns=1, cases=[case]))
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cell=[39, 40], columns=1, cases=[case]))
+
+
+def test_a_group_takes_no_outer_glow() -> None:
+    group = {**GROUP, "outer_glow": {}}
+    with pytest.raises(spec.SpecError, match="unknown keys"):
+        spec.resolve(make(cell=[100, 100], columns=1, cases=[group]))
+
+
+def test_a_group_child_may_carry_an_outer_glow() -> None:
+    child = {"name": "g-a", "offset": [0, 0], "size": [20, 20]}
+    glow = {"size": 30}
+    group = {**GROUP, "origin": [40, 40], "children": [{**child, "outer_glow": glow}]}
+    resolved = spec.resolve(make(cell=[100, 100], columns=1, cases=[group]))["cases"][0]
+    assert resolved["outer_glow"] is None
+    assert resolved["children"][0]["outer_glow"]["size"] == 30
+    near_edge = {**group, "origin": [10, 10]}
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cell=[100, 100], columns=1, cases=[near_edge]))

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 from psd_tools import PSDImage
-from psd_tools.api.effects import DropShadow
-from psd_tools.constants import BlendMode
+from psd_tools.api.effects import DropShadow, OuterGlow
+from psd_tools.constants import BlendMode, GlowTechnique
 
 from .spec import RESERVED_CASE_NAME
 
@@ -41,6 +41,10 @@ BLEND_MODE_BY_ID = {
     "saturation": BlendMode.SATURATION,
     "color": BlendMode.COLOR,
     "luminosity": BlendMode.LUMINOSITY,
+}
+GLOW_TECHNIQUE_BY_ID = {
+    "softer": GlowTechnique.SOFT_MATTE,
+    "precise": GlowTechnique.PRECISE_MATTE,
 }
 _CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
 _TOLERANCE = 1e-3
@@ -106,15 +110,19 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     effects = list(layer.effects)
     if effects and not layer.effects.enabled:
         problems.append(f"{where}: the master effects switch is off")
-    shadow = case["drop_shadow"]
-    if shadow is None:
+    shadow, glow = case["drop_shadow"], case["outer_glow"]
+    if shadow is None and glow is None:
         _expect(problems, where, "effects", [e.name for e in effects], [])
         return problems
-    if len(effects) != 1 or not isinstance(effects[0], DropShadow):
+    kind = DropShadow if glow is None else OuterGlow
+    if len(effects) != 1 or not isinstance(effects[0], kind):
         found = [e.name for e in effects]
-        problems.append(f"{where}: expected only a DropShadow, found {found}")
+        problems.append(f"{where}: expected only a {kind.__name__}, found {found}")
         return problems
-    return problems + _drop_shadow(where, effects[0], shadow)
+    effect = effects[0]
+    if isinstance(effect, OuterGlow):
+        return problems + _outer_glow(where, effect, glow)
+    return problems + _drop_shadow(where, cast(DropShadow, effect), shadow)
 
 
 def _group(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
@@ -207,6 +215,31 @@ def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list
         _expect(problems, prefix, field, actual, shadow[field])
     color = [float(effect.color.get(channel)) for channel in _CHANNELS]
     _expect(problems, prefix, "color", color, shadow["color"])
+    return problems
+
+
+def _outer_glow(where: str, effect: OuterGlow, glow: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    prefix = f"{where} outer glow"
+    _expect(problems, prefix, "enabled", effect.enabled, True)
+    _expect(problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[glow["mode"]])
+    _expect(
+        problems,
+        prefix,
+        "technique",
+        effect.glow_type,
+        GLOW_TECHNIQUE_BY_ID[glow["technique"]],
+    )
+    for field, actual, key in (
+        ("opacity", effect.opacity, "opacity"),
+        ("size", effect.size, "size"),
+        ("spread", effect.choke, "spread"),
+        ("range", effect.quality_range, "range"),
+        ("noise", effect.noise, "noise"),
+    ):
+        _expect(problems, prefix, field, actual, glow[key])
+    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
+    _expect(problems, prefix, "color", color, glow["color"])
     return problems
 
 
