@@ -203,6 +203,8 @@ def _backdrop(raw: Any, canvas: tuple[int, int]) -> list[dict[str, Any]]:
     base = _color(raw.get("base", [0, 0, 0]), "backdrop base")
     xs = _stripes(raw.get("x"), "backdrop x", canvas[0])
     ys = _stripes(raw.get("y"), "backdrop y", canvas[1])
+    if {x[2] for x in xs[:1]} & {y[2] for y in ys[:1]} - {None}:
+        raise SpecError("backdrop x and y must step different channels")
     if len(xs) * len(ys) > MAX_BACKDROP_FILLS:
         raise SpecError(f"backdrop needs more than {MAX_BACKDROP_FILLS} fills")
     fills = []
@@ -233,6 +235,8 @@ def _stripes(
     levels = _require(raw, "levels", int, where)
     if width < 1 or not 2 <= levels <= 256:
         raise SpecError(f"{where}: width must be positive and levels within 2-256")
+    if -(-extent // width) > MAX_BACKDROP_FILLS:
+        raise SpecError(f"{where}: more than {MAX_BACKDROP_FILLS} bands")
     spans: list[tuple[int, int, int | None, int]] = []
     for start in range(0, extent, width):
         step = min(start // width, levels - 1)

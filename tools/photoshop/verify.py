@@ -92,11 +92,12 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
 
 
 def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
-    """Check the layer's bounds, and for a hard-edged layer its pixel alpha."""
+    """Check the layer's bounds, and for an unfeathered one its pixel alpha."""
     problems: list[str] = []
     left, top, right, bottom = case["rect"]
-    if case["feather"] == 0 and case["shape"] == "rect":
-        _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+    if case["feather"] == 0:
+        if case["shape"] == "rect":
+            _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
         pixels = layer.numpy()
         alpha = None if pixels is None else float(pixels[..., 3].max())
         _expect(
@@ -107,7 +108,8 @@ def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
             _byte(case["alpha"]) / 255,
             _BYTE / 255,
         )
-        return problems
+        if case["shape"] == "rect":
+            return problems
     # A feathered or curved edge reaches past the rectangle, centred on it.
     bleft, btop, bright, bbottom = layer.bbox
     centred = (

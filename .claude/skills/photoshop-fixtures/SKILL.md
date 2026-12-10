@@ -31,8 +31,8 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 `tools/photoshop/specs/drop-shadow-opacity.json` and `tools/photoshop/spec.py`.
 
 - `cell` and `columns` set the grid; layers are centred in their cell.
-- A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a 96-point
-  polygon in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
+- A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a polygon
+  in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
   down at that percent. `fill` and `opacity` are the layer's own.
 - `backdrop` is a colour or stripes: `base` plus `x` / `y` objects that step one channel
   through `levels` values, `width` px a band.

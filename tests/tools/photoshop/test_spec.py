@@ -108,6 +108,17 @@ def test_unknown_keys_are_rejected(raw: dict[str, Any]) -> None:
             }
         ),
         make(backdrop={"z": {}}),
+        make(
+            backdrop={
+                "x": {"channel": "red", "width": 4, "levels": 4},
+                "y": {"channel": "red", "width": 4, "levels": 4},
+            }
+        ),
+        make(
+            cell=[4096, 8],
+            columns=1,
+            backdrop={"x": {"channel": "red", "width": 1, "levels": 4}},
+        ),
         make(backdrop=[0, 0]),
     ],
 )
