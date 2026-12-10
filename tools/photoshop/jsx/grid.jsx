@@ -1,7 +1,29 @@
 // Build one document from a resolved spec and save it. Returns a log; a line
 // starting with ERR is a failure.
 
+// A child's shadow is applied before it moves into the group, then the group's.
+function drawGroup(doc, c) {
+    var layers = [];
+    for (var i = 0; i < c.children.length; i++) {
+        layers.push(drawCase(doc, c.children[i]));
+    }
+    var group = doc.layerSets.add();
+    group.name = c.name;
+    for (var j = 0; j < layers.length; j++) {
+        layers[j].move(group, ElementPlacement.INSIDE);
+    }
+    group.blendMode = c.blend_mode === "passThrough" ? BlendMode.PASSTHROUGH : BlendMode.NORMAL;
+    doc.activeLayer = group;
+    if (c.drop_shadow) {
+        applyDropShadow(c.drop_shadow);
+    }
+    group.opacity = c.opacity;
+}
+
 function drawCase(doc, c) {
+    if (c.kind === "group") {
+        return drawGroup(doc, c);
+    }
     var layer = doc.artLayers.add();
     layer.name = c.name;
     fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
@@ -10,6 +32,7 @@ function drawCase(doc, c) {
     }
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
+    return layer;
 }
 
 function main(SPEC, OUT) {

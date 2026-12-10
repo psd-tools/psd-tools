@@ -28,6 +28,7 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "drop-shadow-knockout",
         "drop-shadow-spread",
         "drop-shadow-blend-modes",
+        "drop-shadow-groups",
     ],
 )
 def test_every_converted_fixture_matches_its_spec(name: str) -> None:
@@ -61,6 +62,36 @@ def test_a_hard_square_is_not_accepted_as_a_soft_shape(edit: Any, message: str) 
         ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
     )
     assert any("alpha50-ko" in p and message in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda g: g.update(blend_mode="normal"), "blend mode"),
+        (lambda g: g["children"].reverse(), "children"),
+        (lambda g: g.update(opacity=60), "opacity"),
+        (lambda g: g.update(drop_shadow=None), "effects"),
+        (lambda g: g.update(rect=[0, 0, 5, 5]), "bbox"),
+    ],
+)
+def test_a_departure_in_a_group_is_reported(edit: Any, message: str) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-groups.json")
+    group = next(c for c in resolved["cases"] if c["name"] == "group-passthrough")
+    edit(group)
+    problems = verify(ROOT / "tests/psd_files/effects/drop-shadow-groups.psd", resolved)
+    assert any("group-passthrough" in p and message in p for p in problems), problems
+
+
+def test_a_layer_where_a_group_is_expected_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-groups.json")
+    child = resolved["cases"][0]["children"][0]
+    resolved["cases"][0].update(kind="layer", children=[], **_layer_fields(child))
+    problems = verify(ROOT / "tests/psd_files/effects/drop-shadow-groups.psd", resolved)
+    assert any("expected a layer, found a group" in p for p in problems), problems
+
+
+def _layer_fields(child: dict[str, Any]) -> dict[str, Any]:
+    return {k: child[k] for k in ("shape", "alpha", "feather", "size", "color")}
 
 
 def test_a_wrong_backdrop_is_reported() -> None:

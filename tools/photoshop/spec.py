@@ -72,6 +72,15 @@ _CASE_KEYS = {
     "fill",
     "drop_shadow",
 }
+_GROUP_KEYS = {
+    "name",
+    "origin",
+    "blend_mode",
+    "opacity",
+    "drop_shadow",
+    "children",
+}
+GROUP_BLEND_MODES = ("normal", "passThrough")
 SHAPES = ("rect", "ellipse")
 _CHANNEL_INDEX = {"red": 0, "green": 1, "blue": 2}
 # A feathered edge fades out within this many radii of the selection edge.
@@ -118,21 +127,25 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     cases: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, raw in enumerate(raw_cases):
-        case = _case(raw, index)
-        if case["name"] in seen:
-            raise SpecError(f"duplicate case name {case['name']!r}")
-        seen.add(case["name"])
-        size_w, size_h = case["size"]
-        reach = _reach(case["drop_shadow"]) + math.ceil(FEATHER_REACH * case["feather"])
-        if size_w + 2 * reach > cell_w or size_h + 2 * reach > cell_h:
-            raise SpecError(
-                f"case {case['name']!r}: size plus effect reach {reach} does not fit "
-                f"the {cell_w}x{cell_h} cell"
-            )
-        col, row = index % columns, index // columns
-        left = col * cell_w + (cell_w - size_w) // 2
-        top = row * cell_h + (cell_h - size_h) // 2
-        case["rect"] = [left, top, left + size_w, top + size_h]
+        cell = [(index % columns) * cell_w, (index // columns) * cell_h]
+        if isinstance(raw, dict) and ("children" in raw or "origin" in raw):
+            case = _group(raw, index, cell, (cell_w, cell_h))
+        else:
+            case = _case(raw, index)
+            size_w, size_h = case["size"]
+            reach = _layer_reach(case)
+            if size_w + 2 * reach > cell_w or size_h + 2 * reach > cell_h:
+                raise SpecError(
+                    f"case {case['name']!r}: size plus effect reach {reach} does not "
+                    f"fit the {cell_w}x{cell_h} cell"
+                )
+            left = cell[0] + (cell_w - size_w) // 2
+            top = cell[1] + (cell_h - size_h) // 2
+            case["rect"] = [left, top, left + size_w, top + size_h]
+        for layer_name in _names(case):
+            if layer_name in seen:
+                raise SpecError(f"duplicate case name {layer_name!r}")
+            seen.add(layer_name)
         cases.append(case)
 
     return {
@@ -145,14 +158,93 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _case(raw: Any, index: int) -> dict[str, Any]:
+def _names(case: dict[str, Any]) -> list[str]:
+    return [case["name"], *(c["name"] for c in case.get("children", []))]
+
+
+def _layer_reach(case: dict[str, Any]) -> int:
+    return _reach(case["drop_shadow"]) + math.ceil(FEATHER_REACH * case["feather"])
+
+
+def _group(
+    raw: dict[str, Any], index: int, cell: list[int], cell_size: tuple[int, int]
+) -> dict[str, Any]:
+    """Resolve a group of layers placed at ``origin`` within its cell."""
     where = f"case {index}"
-    if not isinstance(raw, dict):
-        raise SpecError(f"{where} must be an object")
-    _no_unknown(raw, _CASE_KEYS, where)
+    _no_unknown(raw, _GROUP_KEYS, where)
+    name = _layer_name(raw, where)
+    where = f"group {name!r}"
+    mode = raw.get("blend_mode", "normal")
+    if not isinstance(mode, str) or mode not in GROUP_BLEND_MODES:
+        raise SpecError(f"{where}: blend_mode must be one of {list(GROUP_BLEND_MODES)}")
+    origin = _pair(_require(raw, "origin", list, where), f"{where} origin")
+    raw_children = _require(raw, "children", list, where)
+    if not raw_children:
+        raise SpecError(f"{where} needs at least one child")
+    shadow = raw.get("drop_shadow")
+    children = []
+    for child_index, raw_child in enumerate(raw_children):
+        child = _case(raw_child, child_index, extra=frozenset({"offset"}), parent=name)
+        offset = _pair(_require(raw_child, "offset", list, child["name"]), "offset")
+        left = cell[0] + origin[0] + offset[0]
+        top = cell[1] + origin[1] + offset[1]
+        child["rect"] = [left, top, left + child["size"][0], top + child["size"][1]]
+        _fits(child["rect"], _layer_reach(child), cell, cell_size, child["name"])
+        children.append(child)
+    rect = [
+        min(c["rect"][0] for c in children),
+        min(c["rect"][1] for c in children),
+        max(c["rect"][2] for c in children),
+        max(c["rect"][3] for c in children),
+    ]
+    group = {
+        "name": name,
+        "kind": "group",
+        "blend_mode": mode,
+        "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
+        "fill": 100,
+        "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
+        "feather": 0,
+        "rect": rect,
+        "children": children,
+    }
+    # The group shadow is cast from the children, shadows included.
+    reach = _layer_reach(group) + max(_layer_reach(c) for c in children)
+    _fits(rect, reach, cell, cell_size, name)
+    return group
+
+
+def _layer_name(raw: dict[str, Any], where: str) -> str:
     name = _require(raw, "name", str, where)
     if name == RESERVED_CASE_NAME:
         raise SpecError(f"{where}: {name!r} is the backdrop layer's name")
+    return name
+
+
+def _fits(
+    rect: list[int], reach: int, cell: list[int], size: tuple[int, int], name: str
+) -> None:
+    left, top, right, bottom = rect
+    if (
+        left - reach < cell[0]
+        or top - reach < cell[1]
+        or right + reach > cell[0] + size[0]
+        or bottom + reach > cell[1] + size[1]
+    ):
+        raise SpecError(
+            f"{name!r}: {rect} with effect reach {reach} does not fit its "
+            f"{size[0]}x{size[1]} cell"
+        )
+
+
+def _case(
+    raw: Any, index: int, extra: frozenset[str] = frozenset(), parent: str | None = None
+) -> dict[str, Any]:
+    where = f"case {index}" if parent is None else f"group {parent!r} child {index}"
+    if not isinstance(raw, dict):
+        raise SpecError(f"{where} must be an object")
+    _no_unknown(raw, _CASE_KEYS | extra, where)
+    name = _layer_name(raw, where)
     where = f"case {name!r}"
     size = _pair(_require(raw, "size", list, where), f"{where} size")
     if min(size) < 1:
@@ -160,6 +252,7 @@ def _case(raw: Any, index: int) -> dict[str, Any]:
     shadow = raw.get("drop_shadow")
     return {
         "name": name,
+        "kind": "layer",
         "size": size,
         "color": _color(raw.get("color", [255, 255, 0]), f"{where} color"),
         "shape": _shape(raw.get("shape", "rect"), where),

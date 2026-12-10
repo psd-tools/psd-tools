@@ -188,6 +188,96 @@ def test_stripes_hold_the_last_level_past_the_last_band() -> None:
     assert [f["color"][2] for f in fills] == [0, 255, 255]
 
 
+GROUP: dict[str, Any] = {
+    "name": "g",
+    "origin": [10, 10],
+    "children": [
+        {"name": "g-a", "offset": [0, 0], "size": [20, 20]},
+        {"name": "g-b", "offset": [10, 10], "size": [20, 20], "opacity": 50},
+    ],
+}
+
+
+def test_a_group_places_children_from_its_origin_in_its_cell() -> None:
+    raw = make(cell=[100, 100], columns=2, cases=[CASE, GROUP])
+    group = spec.resolve(raw)["cases"][1]
+    assert group["kind"] == "group"
+    assert [c["rect"] for c in group["children"]] == [
+        [110, 10, 130, 30],
+        [120, 20, 140, 40],
+    ]
+    assert group["rect"] == [110, 10, 140, 40]
+    assert (group["blend_mode"], group["opacity"]) == ("normal", 100)
+
+
+def test_group_reach_must_fit_the_cell() -> None:
+    shadow = {"distance": 2, "size": 2}
+    fits = make(cell=[60, 60], columns=1, cases=[{**GROUP, "drop_shadow": shadow}])
+    assert spec.resolve(fits)
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(
+            make(
+                cell=[60, 60],
+                columns=1,
+                cases=[{**GROUP, "origin": [3, 10], "drop_shadow": shadow}],
+            )
+        )
+
+
+A_CHILD = GROUP["children"][0]
+
+
+@pytest.mark.parametrize(
+    ("group", "reason"),
+    [
+        ({**GROUP, "children": []}, "at least one child"),
+        ({**GROUP, "blend_mode": "multiply"}, "blend_mode"),
+        ({**GROUP, "blend_mode": ["normal"]}, "blend_mode"),
+        ({k: v for k, v in GROUP.items() if k != "origin"}, "origin"),
+        ({k: v for k, v in GROUP.items() if k != "children"}, "children"),
+        ({**GROUP, "colour": [0, 0, 0]}, "unknown keys"),
+        ({**GROUP, "fill": 50}, "unknown keys"),
+        ({**GROUP, "name": "Background"}, "backdrop layer"),
+        ({**GROUP, "children": [{"name": "g-a", "size": [20, 20]}]}, "offset"),
+        ({**GROUP, "children": [{**A_CHILD, "children": []}]}, "unknown keys"),
+        ({**GROUP, "children": [A_CHILD, A_CHILD]}, "duplicate"),
+        ({**GROUP, "children": [{**A_CHILD, "name": "g"}]}, "duplicate"),
+    ],
+    ids=[
+        "empty",
+        "bad-blend-mode",
+        "non-string-blend-mode",
+        "no-origin",
+        "no-children",
+        "unknown-key",
+        "group-fill",
+        "reserved-name",
+        "child-without-offset",
+        "nested-group",
+        "duplicate-child",
+        "child-named-like-group",
+    ],
+)
+def test_invalid_groups_are_rejected(group: dict[str, Any], reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cell=[100, 100], columns=1, cases=[group]))
+
+
+def test_group_and_child_shadow_reach_add() -> None:
+    shadow = {"distance": 2, "size": 2}
+    child = {**A_CHILD, "drop_shadow": shadow}
+    group = {**GROUP, "children": [child], "drop_shadow": shadow}
+    assert spec.resolve(make(cell=[38, 38], columns=1, cases=[group]))
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cell=[37, 38], columns=1, cases=[group]))
+
+
+def test_a_name_may_not_repeat_between_a_group_and_a_case() -> None:
+    clash = {**CASE, "name": "g-a"}
+    with pytest.raises(spec.SpecError, match="duplicate"):
+        spec.resolve(make(cell=[100, 100], columns=2, cases=[GROUP, clash]))
+
+
 def test_a_colour_backdrop_is_one_fill() -> None:
     fills = spec.resolve(make(backdrop=[1, 2, 3]))["backdrop"]
     assert fills == [{"rect": [0, 0, 200, 160], "color": [1, 2, 3]}]

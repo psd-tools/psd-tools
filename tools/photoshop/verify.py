@@ -56,14 +56,15 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
         problems.append(f"canvas is {psd.width}x{psd.height}, expected {canvas}")
 
     layers = [layer for layer in psd.descendants() if layer.name != RESERVED_CASE_NAME]
-    expected = [c["name"] for c in resolved["cases"]]
+    cases = [c for top in resolved["cases"] for c in [top, *top.get("children", [])]]
+    expected = [c["name"] for c in cases]
     if sorted(layer.name for layer in layers) != sorted(expected):
         problems.append(
             f"layers are {sorted(layer.name for layer in layers)}, "
             f"expected {sorted(expected)}"
         )
     by_name = {layer.name: layer for layer in layers}
-    for case in resolved["cases"]:
+    for case in cases:
         layer = by_name.get(case["name"])
         if layer is not None:
             problems += _case(layer, case)
@@ -91,7 +92,12 @@ def _backdrop(psd: PSDImage, resolved: dict[str, Any]) -> list[str]:
 def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     where = case["name"]
     problems: list[str] = []
-    problems += _extent(where, layer, case)
+    if case["kind"] == "group":
+        problems += _group(where, layer, case)
+    else:
+        if layer.is_group():
+            problems.append(f"{where}: expected a layer, found a group")
+        problems += _extent(where, layer, case)
     _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]), _BYTE)
     _expect(
         problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]), _BYTE
@@ -109,6 +115,28 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
         problems.append(f"{where}: expected only a DropShadow, found {found}")
         return problems
     return problems + _drop_shadow(where, effects[0], shadow)
+
+
+def _group(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
+    """Check a group's bounds, blend mode and children (bottom to top)."""
+    if not layer.is_group():
+        return [f"{where}: expected a group, found a {layer.kind} layer"]
+    problems: list[str] = []
+    _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+    want = (
+        BlendMode.PASS_THROUGH
+        if case["blend_mode"] == "passThrough"
+        else BlendMode.NORMAL
+    )
+    _expect(problems, where, "blend mode", layer.blend_mode, want)
+    _expect(
+        problems,
+        where,
+        "children",
+        [child.name for child in layer],
+        [child["name"] for child in case["children"]],
+    )
+    return problems
 
 
 def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
