@@ -10,6 +10,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
+MAX_EFFECT_PIXELS = 30000  # Photoshop's own ceiling for a shadow distance
 
 # ExtendScript stringIDs of the blend modes.
 BLEND_MODES = frozenset(
@@ -164,8 +165,10 @@ def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:
         _number(shadow[key], f"{where} drop_shadow {key}")
     if not -360 <= shadow["angle"] <= 360:
         raise SpecError(f"{where}: drop_shadow angle must be within -360 to 360")
-    if shadow["distance"] < 0 or shadow["size"] < 0:
-        raise SpecError(f"{where}: distance and size must not be negative")
+    if not all(0 <= shadow[k] <= MAX_EFFECT_PIXELS for k in ("distance", "size")):
+        raise SpecError(
+            f"{where}: distance and size must be within 0-{MAX_EFFECT_PIXELS}"
+        )
     if not isinstance(shadow["knockout"], bool):
         raise SpecError(f"{where}: drop_shadow knockout must be true or false")
     return shadow
@@ -213,12 +216,11 @@ def _color(value: Any, where: str) -> list[int]:
 
 
 def _number(value: Any, where: str) -> None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
-        raise SpecError(f"{where} must be a finite number")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SpecError(f"{where} must be a number")
+    # An int is finite however large; `isfinite` would convert it to float first.
+    if isinstance(value, float) and not math.isfinite(value):
+        raise SpecError(f"{where} must be finite")
 
 
 def _percent(value: Any, where: str) -> int | float:
