@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 if sys.platform == "win32":
@@ -114,7 +114,7 @@ def build_source(resolved: dict[str, Any], out_path: Path) -> str:
 
 def run_powershell(source: str, exe: str) -> str:
     """Run ``source`` through Photoshop's COM server, starting ``exe`` if needed."""
-    if Path(exe).name.lower() != "photoshop.exe":
+    if PureWindowsPath(exe).name.lower() != "photoshop.exe":
         raise AuthoringError(f"not a Photoshop executable: {exe!r}")
     with tempfile.TemporaryDirectory(prefix="psd-tools-jsx-") as tmp:
         jsx = Path(tmp) / "source.jsx"
