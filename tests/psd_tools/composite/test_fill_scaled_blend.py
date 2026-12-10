@@ -190,4 +190,5 @@ def test_fill_scaled_base_with_clip_layers_matches_photoshop_preview(
     rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
     assert rendered is not None
     actual = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
-    assert np.max(np.abs(actual - expected)) <= 2
+    assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])) <= 2
+    assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
