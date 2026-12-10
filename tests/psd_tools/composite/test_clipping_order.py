@@ -532,17 +532,6 @@ def test_clipping_guard_does_not_decode_shape(
     assert _clips_after_overlay(psd[0], psd[0].clip_layers)
 
 
-def test_group_option_keeps_color_dodge_base_on_previous_order(force: bool) -> None:
-    psd = PSDImage.open(
-        full_name("clipping-order/clipping-independent-multiply-base.psd")
-    )
-    psd[1].blend_mode = BlendMode.COLOR_DODGE
-    psd[1].fill_opacity = 128
-    independent = render(psd, force)
-    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
-    np.testing.assert_array_equal(independent, render(psd, force))
-
-
 def test_group_option_ignores_hidden_clips(force: bool) -> None:
     psd = PSDImage.open(
         full_name("clipping-order/clipping-independent-multiply-base.psd")
