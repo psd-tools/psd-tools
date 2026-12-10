@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from psd_tools import PSDImage
 from psd_tools.api.effects import OuterGlow
 from tools.photoshop import spec
 from tools.photoshop.verify import verify
@@ -102,6 +103,15 @@ def test_a_layer_where_a_group_is_expected_is_reported() -> None:
 
 def _layer_fields(child: dict[str, Any]) -> dict[str, Any]:
     return {k: child[k] for k in ("shape", "alpha", "feather", "size", "color")}
+
+
+def test_a_localized_background_name_is_still_the_backdrop(tmp_path: Path) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-blend-modes.json")
+    psd = PSDImage.open(ROOT / "tests/psd_files/effects/drop-shadow-blend-modes.psd")
+    psd[0].name = "背景"
+    path = tmp_path / "localized.psd"
+    psd.save(path)
+    assert verify(path, resolved) == []
 
 
 def test_a_wrong_backdrop_is_reported() -> None:

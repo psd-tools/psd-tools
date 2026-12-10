@@ -11,8 +11,6 @@ from psd_tools import PSDImage
 from psd_tools.api.effects import DropShadow, OuterGlow
 from psd_tools.constants import BlendMode, GlowTechnique
 
-from .spec import RESERVED_CASE_NAME
-
 BLEND_MODE_BY_ID = {
     "normal": BlendMode.NORMAL,
     "dissolve": BlendMode.DISSOLVE,
@@ -59,7 +57,8 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
     if [psd.width, psd.height] != canvas:
         problems.append(f"canvas is {psd.width}x{psd.height}, expected {canvas}")
 
-    layers = [layer for layer in psd.descendants() if layer.name != RESERVED_CASE_NAME]
+    backdrop = _backdrop_layer(psd)
+    layers = [layer for layer in psd.descendants() if layer is not backdrop]
     cases = [c for top in resolved["cases"] for c in [top, *top.get("children", [])]]
     expected = [c["name"] for c in cases]
     if sorted(layer.name for layer in layers) != sorted(expected):
@@ -75,9 +74,15 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
     return problems + _backdrop(psd, resolved)
 
 
+def _backdrop_layer(psd: PSDImage) -> Any:
+    """Return the background layer: the bottom-most one."""
+    # Not found by name: a localized Photoshop names it in its own language ("背景").
+    return next(iter(psd), None)
+
+
 def _backdrop(psd: PSDImage, resolved: dict[str, Any]) -> list[str]:
     """Compare the background layer's pixels with the spec's backdrop fills."""
-    layer = next((x for x in psd if x.name == RESERVED_CASE_NAME), None)
+    layer = _backdrop_layer(psd)
     pixels = None if layer is None else layer.numpy()
     if pixels is None:
         return ["the backdrop layer is missing or empty"]
