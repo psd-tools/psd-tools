@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [fix] ``composite(force=True)`` now draws a solid-colour Outer Glow, Softer or Precise,
+  with size, spread, range, opacity and blend mode. Gradient glows are still not drawn,
+  and the Softer falloff is a gaussian approximation. (#382)
+
 - [fix] Compositing a document whose groups carry strokes but no drop shadows retains half
   as many group canvases until the pass ends. (#1072)
 

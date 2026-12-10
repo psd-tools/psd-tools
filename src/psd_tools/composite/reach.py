@@ -5,14 +5,15 @@ Used to cull layers outside a viewport and to size a group's canvas.
 
 import logging
 import math
-from typing import cast
+from typing import Any, cast
 
-from psd_tools.api.effects import DropShadow
+from psd_tools.api.effects import DropShadow, OuterGlow
 from psd_tools.api.layers import Artboard, FillLayer, GroupMixin, Layer
 from psd_tools.api.utils import dimension_limit
 from psd_tools.composite import feather, masks, utils, vector
 from psd_tools.composite.effects import drop_shadow_bbox, stroke_bbox
-from psd_tools.constants import StrokeAlignment
+from psd_tools.constants import GlowTechnique, StrokeAlignment
+from psd_tools.terminology import Key
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +162,11 @@ def shadow_source(
     return utils.grow(cast_from, math.ceil(abs(distance) + max(size, 0.0)) + 2)
 
 
+def is_solid_glow(effect: Any) -> bool:
+    """Whether a glow is painted a solid colour, the only fill drawn for one."""
+    return effect.descriptor.get(Key.Color) is not None
+
+
 def shadow_reach(
     layer: Layer, memo: "ContentBBoxes | None" = None
 ) -> tuple[int, int, int, int]:
@@ -181,7 +187,9 @@ def shadow_reach(
     bbox = layer.bbox
     if utils.is_empty(bbox):
         return bbox
-    shadows = utils.readable(layer, "dropshadow")
+    shadows = utils.readable(layer, "dropshadow") + [
+        glow for glow in utils.readable(layer, "outerglow") if is_solid_glow(glow)
+    ]
     if not shadows:
         return bbox
     # Drawn from the narrow box where the feather is not rendered, so a shadow
@@ -191,19 +199,22 @@ def shadow_reach(
         (cast_bbox(layer, memo), cast_bbox(layer, memo, feathered=False))
     )
     for effect in shadows:
-        shadow = cast(DropShadow, effect)
+        shadow = cast(DropShadow | OuterGlow, effect)
+        glow = isinstance(shadow, OuterGlow)
+        distance = 0.0 if glow else cast(DropShadow, shadow).distance
+        angle = 0.0 if glow else shadow.angle
         for cast_from in cast_boxes:
             try:
                 bbox = utils.union_bbox(
                     bbox,
                     drop_shadow_bbox(
-                        shadow_source(
-                            cast_from, shadow.distance, shadow.size, past_canvas
-                        ),
-                        shadow.distance,
-                        shadow.angle,
+                        shadow_source(cast_from, distance, shadow.size, past_canvas),
+                        distance,
+                        angle,
                         shadow.size,
                         max_dimension=dimension_limit(layer._psd.version),
+                        distance_field=isinstance(shadow, OuterGlow)
+                        and shadow.glow_type == GlowTechnique.PRECISE_MATTE,
                     ),
                 )
                 break

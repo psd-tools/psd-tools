@@ -103,8 +103,9 @@ def test_photoshop_clipping_with_glows_and_shadow(force: bool) -> None:
         dtype=float,
     )
     actual = render(psd, force).astype(float)
-    # The interior isolates ordering from the undrawn glows/shadow at the edge;
-    # Vibrance is also undrawn, so this is not a whole-image fidelity assertion.
+    # The interior isolates ordering from the undrawn inner shadow and glow at
+    # the edge; Vibrance is also undrawn, so this is not a whole-image
+    # fidelity assertion.
     np.testing.assert_allclose(actual[16:48, 16:48], expected[16:48, 16:48], atol=5)
 
 
