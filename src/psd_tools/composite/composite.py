@@ -1503,10 +1503,12 @@ class Compositor:
             fit = self._fit_source(effect.color)
             blend_fn = get_blend_func(effect.blend_mode, self._color_mode)
             blended = blend_fn(painted, fit)
+            # Over no backdrop the effect blends with the layer's own color.
+            own = blend_fn(color, fit)
             color = utils.divide(
-                (1.0 - weight) * alpha * color + weight * cover * blended,
+                (1.0 - weight) * alpha * color + weight * cover * own,
                 (1.0 - weight) * alpha + weight * cover,
-                fill=blended,
+                fill=own,
             )
             delta = (1.0 - weight) * delta + weight * cover * (blended - backdrop)
             alpha = (1.0 - weight) * alpha + weight * cover
