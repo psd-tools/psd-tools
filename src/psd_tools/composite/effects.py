@@ -687,7 +687,7 @@ def drop_shadow_bbox(
     width, height = clipped[2] - clipped[0], clipped[3] - clipped[1]
     per_pixel = (
         _STROKE_BYTES
-        if (spread > 0.0 or distance_field) and size > 0.0
+        if distance_field or (spread > 0.0 and size > 0.0)
         else _SHADOW_BYTES
     )
     check_pixel_size(
@@ -829,6 +829,12 @@ def draw_drop_shadow(
 
 def _precise_glow(shape: np.ndarray, size: float, spread: float) -> np.ndarray:
     """Half the coverage of a Precise glow: a linear ramp over the distance."""
+    if not HAS_SCIPY:
+        raise ImportError(
+            "Outer glow effects require: scipy\n\n"
+            "Install with:\n"
+            "    pip install 'psd-tools[composite]'"
+        )
     from scipy.ndimage import distance_transform_edt  # type: ignore[import-untyped]  # noqa: PLC0415
 
     if not all(math.isfinite(value) for value in (size, spread)):
