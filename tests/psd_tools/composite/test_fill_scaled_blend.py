@@ -109,6 +109,42 @@ def test_deep_documents_match_photoshop_preview(
     assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
 
 
+CLIP_CASES = [
+    f"{mode}-flag{flag}-fill{fill}-clip-{base}{grouping}"
+    for mode in (*MODES, "colordodge")
+    for flag, fill, base, grouping in (
+        (0, 204, "a128", ""),
+        (0, 204, "grad", ""),
+        (1, 128, "a128", ""),
+        (1, 128, "grad", ""),
+        (1, 204, "a192", ""),
+        (1, 128, "a128", "-ungrouped"),
+        (1, 128, "grad", "-ungrouped"),
+    )
+]
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("name", CLIP_CASES)
+def test_partially_transparent_clipping_base_matches_photoshop_preview(
+    name: str, force: bool
+) -> None:
+    psd = PSDImage.open(full_name(f"fill-scaled-blend/{name}.psd"))
+    assert psd[-1].clipping
+    assert psd[-1].blend_mode != BlendMode.NORMAL
+    preview = psd.topil()
+    assert preview is not None
+    expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)
+    rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert rendered is not None
+    actual = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
+    # Photoshop stores colour at low alpha coarsely, in Normal mode too.
+    covered = expected[:, :, 3] >= 128
+    assert covered.any()
+    assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])[covered]) <= 2
+    assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
+
+
 @pytest.mark.parametrize("knockout", [Knockout.SHALLOW, Knockout.DEEP])
 @pytest.mark.parametrize("mode", MODES.values())
 def test_knockout_without_transparency_shapes_keeps_the_coverage_fallback(
@@ -119,14 +155,9 @@ def test_knockout_without_transparency_shapes_keeps_the_coverage_fallback(
     layer.blend_mode = mode
     layer.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, int(knockout))
     alpha = np.ones((32, 32, 1), dtype=np.float32)
-    assert (
-        composite_module._fill_scale(layer, alpha, lambda: False, lambda: True) is None
-    )
+    assert composite_module._fill_scale(layer, alpha, lambda: False) is None
     layer.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1)
-    assert (
-        composite_module._fill_scale(layer, alpha, lambda: False, lambda: True)
-        == 204 / 255
-    )
+    assert composite_module._fill_scale(layer, alpha, lambda: False) == 204 / 255
 
 
 @pytest.mark.parametrize("force", [False, True])

@@ -154,26 +154,6 @@ def test_color_dodge_native(
 
 
 @pytest.mark.parametrize("force", [False, True])
-@pytest.mark.parametrize("flag", [False, True])
-def test_nonbinary_clipping_base_remains_excluded(
-    flag: bool, force: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    factors: list[object] = []
-    original = composite_module._fill_scale
-
-    def spy(layer: Any, *args: Any) -> object:
-        factor = original(layer, *args)
-        if layer.blend_mode == BlendMode.COLOR_DODGE:
-            factors.append(factor)
-        return factor
-
-    monkeypatch.setattr(composite_module, "_fill_scale", spy)
-    doc = make_document(flag=flag, clipped=True, backdrop_alpha=128)
-    assert doc.composite(ignore_preview=True, force=force, apply_icc=False)
-    assert factors == [None]
-
-
-@pytest.mark.parametrize("force", [False, True])
 def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
     force: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -206,26 +186,6 @@ def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
 
     doc.composite(ignore_preview=True, force=force, apply_icc=False)
     assert factors[-1] is None
-
-
-def test_clipping_base_shape_read_once_per_base(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    base = make_document(clipped=True)[0]
-    reads = []
-    original = base.numpy
-
-    def counting(*args: Any, **kwargs: Any) -> Any:
-        reads.append(args)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(base, "numpy", counting)
-    compositor = composite_module.Compositor(
-        (0, 0, 1, 1), np.zeros((1, 1, 3)), np.zeros((1, 1, 1)), clip_base=base
-    )
-    assert compositor._clip_base_has_binary_shape()
-    assert compositor._clip_base_has_binary_shape()
-    assert reads == [("shape",)]
 
 
 def test_synthetic_roundtrip(tmp_path: Path) -> None:
