@@ -58,6 +58,18 @@ DROP_SHADOW_DEFAULTS: dict[str, Any] = {
     "knockout": True,
 }
 
+OUTER_GLOW_DEFAULTS: dict[str, Any] = {
+    "mode": "screen",
+    "color": [255, 255, 190],
+    "opacity": 75,
+    "technique": "softer",
+    "spread": 0,
+    "size": 5,
+    "range": 50,
+    "noise": 0,
+}
+TECHNIQUES = ("softer", "precise")
+
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
 RESERVED_CASE_NAME = "Background"
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -71,6 +83,7 @@ _CASE_KEYS = {
     "opacity",
     "fill",
     "drop_shadow",
+    "outer_glow",
 }
 _GROUP_KEYS = {
     "name",
@@ -163,7 +176,11 @@ def _names(case: dict[str, Any]) -> list[str]:
 
 
 def _layer_reach(case: dict[str, Any]) -> int:
-    return _reach(case["drop_shadow"]) + math.ceil(FEATHER_REACH * case["feather"])
+    glow = case["outer_glow"]
+    effect = _reach(case["drop_shadow"]) + (
+        0 if glow is None else math.ceil(glow["size"])
+    )
+    return effect + math.ceil(FEATHER_REACH * case["feather"])
 
 
 def _group(
@@ -204,6 +221,7 @@ def _group(
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": 100,
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
+        "outer_glow": None,
         "feather": 0,
         "rect": rect,
         "children": children,
@@ -250,6 +268,9 @@ def _case(
     if min(size) < 1:
         raise SpecError(f"{where}: size must be positive")
     shadow = raw.get("drop_shadow")
+    glow = raw.get("outer_glow")
+    if shadow is not None and glow is not None:
+        raise SpecError(f"{where}: drop_shadow and outer_glow are mutually exclusive")
     return {
         "name": name,
         "kind": "layer",
@@ -261,6 +282,7 @@ def _case(
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
+        "outer_glow": None if glow is None else _outer_glow(glow, where),
     }
 
 
@@ -365,6 +387,26 @@ def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:
     if not isinstance(shadow["knockout"], bool):
         raise SpecError(f"{where}: drop_shadow knockout must be true or false")
     return shadow
+
+
+def _outer_glow(raw: Any, where: str) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise SpecError(f"{where}: outer_glow must be an object")
+    _no_unknown(raw, set(OUTER_GLOW_DEFAULTS), f"{where} outer_glow")
+    glow = {**OUTER_GLOW_DEFAULTS, **raw}
+    if not isinstance(glow["mode"], str) or glow["mode"] not in BLEND_MODES:
+        raise SpecError(f"{where}: unknown blend mode {glow['mode']!r}")
+    if glow["technique"] not in TECHNIQUES:
+        raise SpecError(
+            f"{where}: outer_glow technique must be one of {list(TECHNIQUES)}"
+        )
+    glow["color"] = _color(glow["color"], f"{where} outer_glow color")
+    for key in ("opacity", "spread", "range", "noise"):
+        glow[key] = _percent(glow[key], f"{where} outer_glow {key}")
+    _number(glow["size"], f"{where} outer_glow size")
+    if not 0 <= glow["size"] <= MAX_EFFECT_PIXELS:
+        raise SpecError(f"{where}: size must be within 0-{MAX_EFFECT_PIXELS}")
+    return glow
 
 
 def _reach(shadow: dict[str, Any] | None) -> int:

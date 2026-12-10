@@ -30,6 +30,9 @@ function drawCase(doc, c) {
     if (c.drop_shadow) {
         applyDropShadow(c.drop_shadow);
     }
+    if (c.outer_glow) {
+        applyOuterGlow(c.outer_glow);
+    }
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
     return layer;
