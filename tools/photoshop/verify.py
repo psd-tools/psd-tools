@@ -238,6 +238,9 @@ def _outer_glow(where: str, effect: OuterGlow, glow: dict[str, Any]) -> list[str
         ("noise", effect.noise, "noise"),
     ):
         _expect(problems, prefix, field, actual, glow[key])
+    # Neither is a spec key: the authoring script pins both.
+    _expect(problems, prefix, "jitter", effect.quality_jitter, 0)
+    _expect(problems, prefix, "anti-aliased", effect.anti_aliased, False)
     color = [float(effect.color.get(channel)) for channel in _CHANNELS]
     _expect(problems, prefix, "color", color, glow["color"])
     return problems

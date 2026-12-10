@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from psd_tools.api.effects import OuterGlow
 from tools.photoshop import spec
 from tools.photoshop.verify import verify
 
@@ -187,3 +188,15 @@ def test_an_outer_glow_is_not_accepted_as_a_drop_shadow() -> None:
     resolved["cases"][0]["drop_shadow"] = dict(spec.DROP_SHADOW_DEFAULTS)
     problems = verify(GLOW_FIXTURE, resolved)
     assert any("expected only a DropShadow, found ['OuterGlow']" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value", "message"),
+    [("quality_jitter", 5.0, "jitter is 5.0"), ("anti_aliased", True, "anti-aliased")],
+)
+def test_a_pinned_outer_glow_setting_is_read_back(
+    monkeypatch: pytest.MonkeyPatch, attribute: str, value: Any, message: str
+) -> None:
+    monkeypatch.setattr(OuterGlow, attribute, property(lambda self: value))
+    problems = verify(GLOW_FIXTURE, spec.load(GLOW_SPEC))
+    assert any(message in p for p in problems), problems
