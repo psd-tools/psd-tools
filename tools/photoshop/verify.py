@@ -39,7 +39,7 @@ BLEND_MODE_BY_ID = {
     "luminosity": BlendMode.LUMINOSITY,
 }
 _CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
-_TOLERANCE = 0.5
+_TOLERANCE = 1e-3
 
 
 def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
@@ -73,15 +73,17 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     _expect(problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]))
 
     effects = list(layer.effects)
+    if effects and not layer.effects.enabled:
+        problems.append(f"{where}: the master effects switch is off")
     shadow = case["drop_shadow"]
     if shadow is None:
         _expect(problems, where, "effects", [e.name for e in effects], [])
         return problems
-    drops = [e for e in effects if isinstance(e, DropShadow)]
-    if len(drops) != 1:
-        problems.append(f"{where}: expected one DropShadow, found {len(drops)}")
+    if len(effects) != 1 or not isinstance(effects[0], DropShadow):
+        found = [e.name for e in effects]
+        problems.append(f"{where}: expected only a DropShadow, found {found}")
         return problems
-    return problems + _drop_shadow(where, drops[0], shadow)
+    return problems + _drop_shadow(where, effects[0], shadow)
 
 
 def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:

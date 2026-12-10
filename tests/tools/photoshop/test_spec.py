@@ -74,6 +74,12 @@ def test_unknown_keys_are_rejected(raw: dict[str, Any]) -> None:
         make(cases=[{**CASE, "drop_shadow": {"mode": "bogus"}}]),
         make(cases=[{**CASE, "drop_shadow": {"distance": -1}}]),
         make(cases=[{**CASE, "drop_shadow": {"knockout": 1}}]),
+        make(cases=[{**CASE, "drop_shadow": {"distance": float("inf")}}]),
+        make(cases=[{**CASE, "drop_shadow": {"size": float("nan")}}]),
+        make(cases=[{**CASE, "drop_shadow": {"angle": 400}}]),
+        make(name="../escape"),
+        make(name=".hidden"),
+        make(photoshop_version=28),
     ],
 )
 def test_invalid_values_are_rejected(raw: dict[str, Any]) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,7 @@ DROP_SHADOW_DEFAULTS: dict[str, Any] = {
 }
 
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
+_NAME = re.compile(r"[A-Za-z0-9._-]+")
 _CASE_KEYS = {"name", "size", "color", "opacity", "fill", "drop_shadow"}
 
 
@@ -75,6 +77,11 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     """
     _no_unknown(spec, _SPEC_KEYS, "spec")
     name = _require(spec, "name", str, "spec")
+    if not _NAME.fullmatch(name) or name.startswith("."):
+        raise SpecError(f"spec name {name!r} must be a plain file name")
+    version = spec.get("photoshop_version")
+    if version is not None and not isinstance(version, str):
+        raise SpecError("photoshop_version must be a string")
     backdrop = _color(spec.get("backdrop", [255, 255, 255]), "backdrop")
     cell_w, cell_h = _pair(_require(spec, "cell", list, "spec"), "cell")
     columns = _require(spec, "columns", int, "spec")
@@ -110,7 +117,7 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
         "name": name,
-        "photoshop_version": spec.get("photoshop_version"),
+        "photoshop_version": version,
         "canvas": [width, height],
         "backdrop": backdrop,
         "cases": cases,
@@ -149,8 +156,9 @@ def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:
     for key in ("opacity", "spread", "noise"):
         shadow[key] = _percent(shadow[key], f"{where} drop_shadow {key}")
     for key in ("angle", "distance", "size"):
-        if isinstance(shadow[key], bool) or not isinstance(shadow[key], (int, float)):
-            raise SpecError(f"{where}: drop_shadow {key} must be a number")
+        _number(shadow[key], f"{where} drop_shadow {key}")
+    if not -360 <= shadow["angle"] <= 360:
+        raise SpecError(f"{where}: drop_shadow angle must be within -360 to 360")
     if shadow["distance"] < 0 or shadow["size"] < 0:
         raise SpecError(f"{where}: distance and size must not be negative")
     if not isinstance(shadow["knockout"], bool):
@@ -199,9 +207,17 @@ def _color(value: Any, where: str) -> list[int]:
     return list(value)
 
 
+def _number(value: Any, where: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise SpecError(f"{where} must be a finite number")
+
+
 def _percent(value: Any, where: str) -> int | float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise SpecError(f"{where} must be a number")
+    _number(value, where)
     if not 0 <= value <= 100:
         raise SpecError(f"{where} must be within 0-100")
     return value

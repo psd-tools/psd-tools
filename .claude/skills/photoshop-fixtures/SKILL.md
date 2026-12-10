@@ -62,8 +62,9 @@ in `verify.py`.
 - The app name in the AppleScript must be a literal naming the installed year
   (`Adobe Photoshop 2027`); a wrong year fails with a bogus -2741 syntax error. The
   runner picks the newest installed.
-- Close open documents first, set `displayDialogs` to NO and restore both. `core.jsx` and
-  `grid.jsx` do.
+- Open documents make a stray `app.open()` or `activeDocument` pick the wrong file, so
+  the build refuses to start while any is open (close them yourself: nothing is saved)
+  and closes only its own document. It sets `displayDialogs` to NO and restores it.
 - `colorSamplers` caps at 10 live samplers; `.remove()` each after reading.
 - `saveAs` with `PNGSaveOptions` fails from ExtendScript. Save a PSD instead.
 - A drop shadow's layer `opacity` and `fillOpacity` are plain DOM properties; set them

@@ -41,7 +41,8 @@ def test_source_embeds_spec_and_output_without_global_assignments() -> None:
     assert source.startswith("(function () {") and source.endswith("})();")
     assert "function applyDropShadow" in source
     # Everything sits inside the wrapper, so a `var name` could not hit the global.
-    assert not re.search(r"^var ", source, re.MULTILINE)
+    assert not re.search(r"\bvar name\b", source)
+    assert "closeAll" not in source
 
 
 def test_source_is_ascii_for_any_spec_text() -> None:

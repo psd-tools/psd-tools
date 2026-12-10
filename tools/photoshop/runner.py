@@ -12,7 +12,7 @@ JSX_DIR = Path(__file__).parent / "jsx"
 APPLICATIONS = Path("/Applications")
 TIMEOUT_SECONDS = 600
 
-_APP_NAME = re.compile(r"Adobe Photoshop \d{4}")
+_APP_NAME = re.compile(r"Adobe Photoshop [0-9]{4}")
 
 
 class AuthoringError(RuntimeError):

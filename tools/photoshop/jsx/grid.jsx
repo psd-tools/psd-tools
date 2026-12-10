@@ -18,10 +18,13 @@ function main(SPEC, OUT) {
     var units = app.preferences.rulerUnits;
     app.displayDialogs = DialogModes.NO;
     app.preferences.rulerUnits = Units.PIXELS;
+    var doc = null;
     try {
-        closeAll();
         log.push("VERSION " + app.version);
-        var doc = app.documents.add(
+        if (app.documents.length > 0) {
+            throw new Error("close the open documents first; they are not saved");
+        }
+        doc = app.documents.add(
             px(SPEC.canvas[0]), px(SPEC.canvas[1]), 72, SPEC.name,
             NewDocumentMode.RGB, DocumentFill.WHITE
         );
@@ -40,7 +43,9 @@ function main(SPEC, OUT) {
         log.push("ERR " + e);
     } finally {
         try {
-            closeAll();
+            if (doc) {
+                doc.close(SaveOptions.DONOTSAVECHANGES);
+            }
         } catch (e) {
             log.push("ERR closing: " + e);
         }

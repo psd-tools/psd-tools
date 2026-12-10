@@ -13,12 +13,6 @@ function solidColor(rgb) {
     return c;
 }
 
-function closeAll() {
-    while (app.documents.length > 0) {
-        app.activeDocument.close(SaveOptions.DONOTSAVECHANGES);
-    }
-}
-
 function px(value) {
     return new UnitValue(value, "px");
 }

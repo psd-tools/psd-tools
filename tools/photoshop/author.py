@@ -11,6 +11,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -23,6 +24,7 @@ def author(spec_path: Path, out_dir: Path, app: str | None = None) -> Path:
     resolved = spec.load(spec_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir.resolve() / f"{resolved['name']}.psd"
+    out_path.unlink(missing_ok=True)
     version = runner.run(resolved, out_path, app)
     recorded = resolved["photoshop_version"]
     if recorded != version:
@@ -45,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         out_path = author(args.spec, args.out, args.app)
-    except (spec.SpecError, runner.AuthoringError) as e:
+    except (spec.SpecError, runner.AuthoringError, json.JSONDecodeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(out_path)
