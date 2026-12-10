@@ -229,7 +229,7 @@ def _stripes(
         raise SpecError(f"{where} must be an object")
     _no_unknown(raw, {"channel", "width", "levels"}, where)
     channel = raw.get("channel")
-    if channel not in _CHANNEL_INDEX:
+    if not isinstance(channel, str) or channel not in _CHANNEL_INDEX:
         raise SpecError(f"{where}: channel must be one of {sorted(_CHANNEL_INDEX)}")
     width = _require(raw, "width", int, where)
     levels = _require(raw, "levels", int, where)

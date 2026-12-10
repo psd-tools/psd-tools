@@ -45,6 +45,24 @@ def test_a_wrong_pixel_alpha_is_reported() -> None:
     assert any("alpha50-ko: pixel alpha" in p for p in problems), problems
 
 
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda c: c.update(shape="ellipse"), "corners are as opaque"),
+        (lambda c: c.update(feather=6), "bbox"),
+    ],
+    ids=["hard square as an ellipse", "hard square as feathered"],
+)
+def test_a_hard_square_is_not_accepted_as_a_soft_shape(edit: Any, message: str) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    edit(case)
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko" in p and message in p for p in problems), problems
+
+
 def test_a_feathered_shape_must_stay_centred_on_its_rect() -> None:
     resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
     case = next(c for c in resolved["cases"] if c["name"] == "soft-fill50-ko")

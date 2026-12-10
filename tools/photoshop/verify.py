@@ -118,13 +118,25 @@ def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
     )
     inside = bleft >= left - 1 and btop >= top - 1 and bright <= right + 1
     inside = inside and bbottom <= bottom + 1
-    contains = bleft <= left and btop <= top and bright >= right and bbottom >= bottom
-    if not (centred and (contains if case["feather"] > 0 else inside)):
+    spills = bleft < left and btop < top and bright > right and bbottom > bottom
+    if not (centred and (spills if case["feather"] > 0 else inside)):
         problems.append(
             f"{where}: bbox {list(layer.bbox)} does not match the "
             f"{case['shape']} in {case['rect']} with feather {case['feather']}"
         )
+    if case["shape"] == "ellipse" and _corners_are_filled(layer):
+        problems.append(f"{where}: the layer's corners are as opaque as its centre")
     return problems
+
+
+def _corners_are_filled(layer: Any) -> bool:
+    """Whether the layer's bounding-box corners are opaque, as a rectangle's are."""
+    pixels = layer.numpy()
+    if pixels is None:
+        return True
+    alpha = pixels[..., 3]
+    corners = (alpha[0, 0], alpha[0, -1], alpha[-1, 0], alpha[-1, -1])
+    return bool(max(corners) > 0.5 * alpha.max())
 
 
 def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:
