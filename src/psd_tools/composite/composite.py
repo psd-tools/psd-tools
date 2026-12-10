@@ -989,7 +989,6 @@ def _fill_scale(
     layer: Layer,
     alpha: np.ndarray,
     has_accepted_clips: Callable[[], bool],
-    clip_base_is_binary: Callable[[], bool],
 ) -> float | np.ndarray | None:
     """The verified pixel-layer Fill scale, before masks and opacity."""
     if not (
@@ -1016,8 +1015,6 @@ def _fill_scale(
         channel and any(value != (0, 65535) for value in channel)
         for channel in [ranges.composite_ranges, *(ranges.channel_ranges or ())]
     ):
-        return None
-    if layer.clipping and not clip_base_is_binary():
         return None
     fill = layer.fill_opacity / 255.0
     if layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0:
@@ -1256,11 +1253,8 @@ class Compositor:
         widen: _Widen = _widen,
         color_mode: ColorMode | None = None,
         cache: _PassCache | None = None,
-        clip_base: Layer | None = None,
     ):
         self._viewport = viewport
-        self._clip_base = clip_base
-        self._clip_base_binary: bool | None = None
         self._layer_filter = layer_filter
         self._force = force
         self._mask_repeats: dict[int, bool] = {}
@@ -1398,7 +1392,7 @@ class Compositor:
             source = replace(
                 source,
                 color=self._apply_clip_layers(
-                    clip_layers, source.color, np.ones_like(source.alpha), base=layer
+                    clip_layers, source.color, np.ones_like(source.alpha)
                 ),
             )
         if outer and _composites_as_passthrough(source, layer.blend_mode):
@@ -1432,7 +1426,7 @@ class Compositor:
         pixel, then interpolated into the canvas by the base's real coverage.
         """
         everywhere = np.ones_like(source.alpha)
-        scratch = self.child(self._viewport, self._color, self._alpha, clip_base=base)
+        scratch = self.child(self._viewport, self._color, self._alpha)
         scratch._composite_source(
             replace(
                 source,
@@ -1523,16 +1517,13 @@ class Compositor:
 
         if clip_layers and not clip_after_effects:
             # Clips change straight color; the base's coverage is applied below.
-            color = self._apply_clip_layers(
-                clip_layers, color, np.ones_like(alpha), base=layer
-            )
+            color = self._apply_clip_layers(clip_layers, color, np.ones_like(alpha))
 
         try:
             fill_scale = _fill_scale(
                 layer,
                 alpha,
                 lambda: any(self._accepts(clip, True) for clip in layer.clip_layers),
-                self._clip_base_has_binary_shape,
             )
         except utils.UNREADABLE as error:
             logger.debug("Cannot read the Fill scale of %s: %s", layer, error)
@@ -1571,23 +1562,6 @@ class Compositor:
             knockout_shape=shape,
             fill_scale=fill_scale,
         )
-
-    def _clip_base_has_binary_shape(self) -> bool:
-        """Whether the clipping base's shape channel is only 0 or 1; memoized.
-
-        Clipping colors on a partially transparent base are not reconstructed
-        correctly; the base's later mask and opacity are separate from this channel.
-        """
-        if self._clip_base_binary is None:
-            base = self._clip_base
-            if base is None or not base.has_pixels():
-                self._clip_base_binary = False
-            else:
-                shape = base.numpy("shape")
-                self._clip_base_binary = shape is None or bool(
-                    np.all((shape == 0) | (shape == 1))
-                )
-        return self._clip_base_binary
 
     def _composite_source(self, source: _Source, blend_mode: BlendMode) -> None:
         """Composite a resolved source into this compositor's canvases."""
@@ -1881,7 +1855,6 @@ class Compositor:
                 layer.clip_layers,
                 transformed_color,
                 np.ones_like(self._alpha),
-                base=layer,
             )
 
         shape_mask = self._get_mask(layer)
@@ -2294,13 +2267,11 @@ class Compositor:
         clip_layers: Sequence[Layer],
         color: np.ndarray,
         alpha: np.ndarray,
-        base: Layer | None = None,
     ) -> np.ndarray:
         compositor = self.child(
             self._viewport,
             self._widen(color, self.channels),
             alpha,
-            clip_base=base,
         )
         for clip_layer in clip_layers:
             compositor.apply(clip_layer, clip_compositing=True)
