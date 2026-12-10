@@ -55,16 +55,15 @@ class AuthoringError(RuntimeError):
 
 def _read_app_path() -> str | None:
     """Return the default value of the ``Photoshop.exe`` App Paths key, if any."""
-    if sys.platform != "win32":
-        return None
-    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-        try:
-            with winreg.OpenKey(hive, _APP_PATHS_KEY) as key:
-                value, _ = winreg.QueryValueEx(key, "")
-        except OSError:
-            continue
-        if value:
-            return str(value)
+    if sys.platform == "win32":
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, _APP_PATHS_KEY) as key:
+                    value, _ = winreg.QueryValueEx(key, "")
+            except OSError:
+                continue
+            if value:
+                return str(value)
     return None
 
 
