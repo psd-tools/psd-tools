@@ -18,6 +18,7 @@ In place, because the view is rebuilt on every access: rebinding
 ``descriptor`` itself replaces an object the next access throws away.
 """
 
+import functools
 import logging
 from collections.abc import Iterator
 from typing import Any, Protocol
@@ -60,6 +61,12 @@ _MULTI_EFFECT_KEYS = {
     b"GrFl": b"gradientFillMulti",
     b"FrFX": b"frameFXMulti",
 }
+
+
+@functools.cache
+def _kind_by_name() -> dict[str, type["_Effect"]]:
+    """Effect classes by lowercased class name, built once the registry is full."""
+    return {kls.__name__.lower(): kls for kls in _TYPES.values()}
 
 
 def _master_switch(data: Descriptor | None) -> bool:
@@ -115,11 +122,14 @@ class Effects:
                 return data
         return None
 
-    def _list(self, data: Descriptor | None) -> list["_Effect"]:
+    def _list(
+        self, data: Descriptor | None, kind: type["_Effect"] | None = None
+    ) -> list["_Effect"]:
         """Return the effects ``data`` lists, in file order.
 
         Takes the descriptor rather than reading it, so :py:meth:`find`, which
-        needs the master switch as well, reads the tagged blocks once.
+        needs the master switch as well, reads the tagged blocks once. With
+        ``kind``, other effect classes are skipped before their flags are read.
         """
         items: list[_Effect] = []
         if data is None:
@@ -136,6 +146,12 @@ class Effects:
             if not isinstance(value, List):
                 value = [value]
             for item in value:
+                if (
+                    kind is not None
+                    and isinstance(item, Descriptor)
+                    and _TYPES.get(item.classID) is not kind
+                ):
+                    continue
                 # Photoshop draws an enabled effect whatever ``present`` says,
                 # and writes unused ones as neither (#1149).
                 if not (
@@ -199,14 +215,13 @@ class Effects:
         :rtype: Iterator[Effect]
         """
         data = self._data
-        if enabled and not _master_switch(data):
+        if data is None or (enabled and not _master_switch(data)):
             return
-        KLASS = {kls.__name__.lower(): kls for kls in _TYPES.values()}
-        target_kls = KLASS.get(name.lower())
+        target_kls = _kind_by_name().get(name.lower())
         if target_kls is None:
             logger.debug("Effect class not found for name=%r", name)
             return
-        for item in self._list(data):
+        for item in self._list(data, target_kls):
             if isinstance(item, target_kls):
                 if enabled and item.enabled:
                     yield item
