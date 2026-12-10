@@ -29,7 +29,8 @@ def test_a_saved_file_matching_the_spec_is_returned(
         return "28.0.1"
 
     monkeypatch.setattr(runner, "run", fake_run)
-    assert author.author(SPEC_PATH, tmp_path) == tmp_path / "drop-shadow-opacity.psd"
+    saved = author.author(SPEC_PATH, tmp_path)
+    assert saved == (tmp_path / "drop-shadow-opacity.psd").resolve()
 
 
 def test_a_departure_in_the_saved_file_is_an_error(

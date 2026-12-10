@@ -37,7 +37,8 @@ def test_find_app_without_photoshop(tmp_path: Path) -> None:
 
 def test_source_embeds_spec_and_output_without_global_assignments() -> None:
     source = runner.build_source(RESOLVED, Path("/out/fixture.psd"))
-    assert f'return main({json.dumps(RESOLVED)}, "/out/fixture.psd");' in source
+    out = json.dumps(str(Path("/out/fixture.psd")))
+    assert f"return main({json.dumps(RESOLVED)}, {out});" in source
     assert source.startswith("(function () {") and source.endswith("})();")
     assert "function applyDropShadow" in source
     # Everything sits inside the wrapper, so a `var name` could not hit the global.

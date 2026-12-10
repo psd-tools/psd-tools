@@ -37,9 +37,12 @@ def build_source(resolved: dict[str, Any], out_path: Path) -> str:
     The spec is spliced in as a literal (ExtendScript has no JSON) and handed to
     ``main`` as an argument, so nothing is assigned at the global scope.
     """
-    parts = [(JSX_DIR / "core.jsx").read_text()]
-    parts += [p.read_text() for p in sorted((JSX_DIR / "effects").glob("*.jsx"))]
-    parts.append((JSX_DIR / "grid.jsx").read_text())
+    parts = [(JSX_DIR / "core.jsx").read_text(encoding="utf-8")]
+    parts += [
+        p.read_text(encoding="utf-8")
+        for p in sorted((JSX_DIR / "effects").glob("*.jsx"))
+    ]
+    parts.append((JSX_DIR / "grid.jsx").read_text(encoding="utf-8"))
     spec = json.dumps(resolved, ensure_ascii=True)
     out = json.dumps(str(out_path), ensure_ascii=True)
     return (

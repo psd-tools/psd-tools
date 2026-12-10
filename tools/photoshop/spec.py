@@ -67,7 +67,7 @@ class SpecError(ValueError):
 
 def load(path: Path) -> dict[str, Any]:
     """Read a spec file and return its resolved form."""
-    return resolve(json.loads(path.read_text()))
+    return resolve(json.loads(path.read_text(encoding="utf-8")))
 
 
 def resolve(spec: dict[str, Any]) -> dict[str, Any]:
