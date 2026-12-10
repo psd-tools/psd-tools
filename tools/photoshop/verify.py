@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from psd_tools import PSDImage
 from psd_tools.api.effects import DropShadow
 from psd_tools.constants import BlendMode
@@ -65,7 +67,25 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
         layer = by_name.get(case["name"])
         if layer is not None:
             problems += _case(layer, case)
-    return problems
+    return problems + _backdrop(psd, resolved)
+
+
+def _backdrop(psd: PSDImage, resolved: dict[str, Any]) -> list[str]:
+    """Compare the background layer's pixels with the spec's backdrop fills."""
+    layer = next((x for x in psd if x.name == RESERVED_CASE_NAME), None)
+    pixels = None if layer is None else layer.numpy()
+    if pixels is None:
+        return ["the backdrop layer is missing or empty"]
+    width, height = resolved["canvas"]
+    want = np.zeros((height, width, 3), dtype=np.int32)
+    for fill in resolved["backdrop"]:
+        left, top, right, bottom = fill["rect"]
+        want[top:bottom, left:right] = fill["color"]
+    got = np.rint(pixels[..., :3] * 255).astype(np.int32)
+    if got.shape != want.shape:
+        return [f"backdrop is {got.shape[1]}x{got.shape[0]}, expected {width}x{height}"]
+    wrong = int((got != want).any(axis=-1).sum())
+    return [f"backdrop: {wrong} pixels differ from the spec"] if wrong else []
 
 
 def _case(layer: Any, case: dict[str, Any]) -> list[str]:
@@ -116,10 +136,10 @@ def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
         abs(bleft + bright - left - right) <= 1
         and abs(btop + bbottom - top - bottom) <= 1
     )
-    inside = bleft >= left - 1 and btop >= top - 1 and bright <= right + 1
-    inside = inside and bbottom <= bottom + 1
+    # An inscribed polygon's tips are anti-aliased, so each edge may fall a pixel short.
+    near = all(abs(a - b) <= 1 for a, b in zip(layer.bbox, case["rect"], strict=True))
     spills = bleft < left and btop < top and bright > right and bbottom > bottom
-    if not (centred and (spills if case["feather"] > 0 else inside)):
+    if not (centred and (spills if case["feather"] > 0 else near)):
         problems.append(
             f"{where}: bbox {list(layer.bbox)} does not match the "
             f"{case['shape']} in {case['rect']} with feather {case['feather']}"

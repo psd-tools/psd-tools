@@ -63,6 +63,26 @@ def test_a_hard_square_is_not_accepted_as_a_soft_shape(edit: Any, message: str) 
     assert any("alpha50-ko" in p and message in p for p in problems), problems
 
 
+def test_a_wrong_backdrop_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-blend-modes.json")
+    resolved["backdrop"][5]["color"] = [1, 2, 3]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-blend-modes.psd", resolved
+    )
+    assert any(p.startswith("backdrop: ") for p in problems), problems
+
+
+def test_an_undersized_hard_ellipse_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    case["shape"] = "ellipse"
+    case["rect"] = [c + d for c, d in zip(case["rect"], (-6, -6, 6, 6), strict=True)]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko: bbox" in p for p in problems), problems
+
+
 def test_a_feathered_shape_must_stay_centred_on_its_rect() -> None:
     resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
     case = next(c for c in resolved["cases"] if c["name"] == "soft-fill50-ko")
