@@ -154,9 +154,7 @@ def test_color_dodge_native(
 
 
 @pytest.mark.parametrize("force", [False, True])
-def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
-    force: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(force: bool) -> None:
     doc = make_document()
     expected = doc.composite(ignore_preview=True, force=force, apply_icc=False)
     clip = PixelLayer.fromarray(
@@ -164,28 +162,14 @@ def test_ignored_clip_layer_leaves_color_dodge_fill_unchanged(
     )
     clip.clipping = True
 
-    factors: list[object] = []
-    original = composite_module._fill_scale
-
-    def spy(layer: Any, *args: Any) -> object:
-        factor = original(layer, *args)
-        if layer.blend_mode == BlendMode.COLOR_DODGE:
-            factors.append(factor)
-        return factor
-
-    monkeypatch.setattr(composite_module, "_fill_scale", spy)
     ignored = doc.composite(
         ignore_preview=True,
         force=force,
         apply_icc=False,
         layer_filter=lambda layer: layer is not clip,
     )
-    assert factors[-1] is not None
     assert ignored is not None and expected is not None
     np.testing.assert_array_equal(np.asarray(ignored), np.asarray(expected))
-
-    doc.composite(ignore_preview=True, force=force, apply_icc=False)
-    assert factors[-1] is None
 
 
 def test_synthetic_roundtrip(tmp_path: Path) -> None:

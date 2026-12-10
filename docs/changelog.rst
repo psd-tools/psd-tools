@@ -5,6 +5,10 @@ Changelog
 -------------------
 
 - [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  and Transparency Shapes Layer on pixel layers that carry clip layers, and a Color
+  Dodge base honours "Blend Clipped Layers as Group" off. (#1066)
+
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
   and Transparency Shapes Layer on pixel layers clipped to a partially transparent
   base. (#1066)
 

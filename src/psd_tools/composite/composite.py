@@ -985,11 +985,7 @@ class _Source:
     fill_scale: float | np.ndarray | None = None
 
 
-def _fill_scale(
-    layer: Layer,
-    alpha: np.ndarray,
-    has_accepted_clips: Callable[[], bool],
-) -> float | np.ndarray | None:
+def _fill_scale(layer: Layer, alpha: np.ndarray) -> float | np.ndarray | None:
     """The verified pixel-layer Fill scale, before masks and opacity."""
     if not (
         layer.blend_mode in _FILL_SCALED_MODES
@@ -1007,7 +1003,6 @@ def _fill_scale(
             or layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 1
         )
         and not layer.has_effects()
-        and not has_accepted_clips()
     ):
         return None
     ranges = layer._record.blending_ranges
@@ -1371,7 +1366,7 @@ class Compositor:
             and not clip_after_effects
             and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
             and not layer.is_group()
-            and layer.blend_mode not in (BlendMode.PASS_THROUGH, BlendMode.COLOR_DODGE)
+            and layer.blend_mode != BlendMode.PASS_THROUGH
             and _read_knockout(layer) == Knockout.NONE
             and not any(
                 type(effect).__name__.lower() in (*_OVERLAY_DRAWS, "stroke")
@@ -1520,11 +1515,7 @@ class Compositor:
             color = self._apply_clip_layers(clip_layers, color, np.ones_like(alpha))
 
         try:
-            fill_scale = _fill_scale(
-                layer,
-                alpha,
-                lambda: any(self._accepts(clip, True) for clip in layer.clip_layers),
-            )
+            fill_scale = _fill_scale(layer, alpha)
         except utils.UNREADABLE as error:
             logger.debug("Cannot read the Fill scale of %s: %s", layer, error)
             fill_scale = None

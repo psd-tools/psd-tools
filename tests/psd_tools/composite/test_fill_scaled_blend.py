@@ -1,14 +1,12 @@
 """Fill scale of the Dodge/Burn family against Photoshop 27.4.0 renders."""
 
 import importlib
-from typing import Any
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from psd_tools import PSDImage
-from psd_tools.api.layers import PixelLayer
 from psd_tools.constants import BlendMode, ColorMode, Knockout, Tag
 
 from ..utils import full_name
@@ -155,33 +153,42 @@ def test_knockout_without_transparency_shapes_keeps_the_coverage_fallback(
     layer.blend_mode = mode
     layer.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, int(knockout))
     alpha = np.ones((32, 32, 1), dtype=np.float32)
-    assert composite_module._fill_scale(layer, alpha, lambda: False) is None
+    assert composite_module._fill_scale(layer, alpha) is None
     layer.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1)
-    assert composite_module._fill_scale(layer, alpha, lambda: False) == 204 / 255
+    assert composite_module._fill_scale(layer, alpha) == 204 / 255
+
+
+BASE_CLIP_CASES = [
+    f"{mode}-flag{flag}-fill{fill}-baseclip-{clip}-{grouping}"
+    for mode in (*MODES, "colordodge")
+    for flag, fill, clip, grouping in (
+        (1, 128, "ca255", "g"),
+        (1, 128, "ca128", "g"),
+        (0, 128, "ca255", "g"),
+        (0, 128, "ca128", "g"),
+        (1, 204, "ca255", "u"),
+        (1, 128, "ca128", "u"),
+        (1, 128, "multiply", "g"),
+        (1, 128, "multiply", "u"),
+        (1, 128, "ldodge", "g"),
+        (1, 128, "ldodge", "u"),
+    )
+]
 
 
 @pytest.mark.parametrize("force", [False, True])
-@pytest.mark.parametrize("flag", [False, True])
-@pytest.mark.parametrize("mode", MODES.values())
-def test_ungrouped_clips_keep_the_coverage_fallback(
-    mode: BlendMode, flag: bool, force: bool, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("name", BASE_CLIP_CASES)
+def test_fill_scaled_base_with_clip_layers_matches_photoshop_preview(
+    name: str, force: bool
 ) -> None:
-    factors: list[object] = []
-    original = composite_module._fill_scale
-
-    def spy(layer: Any, *args: Any) -> object:
-        factor = original(layer, *args)
-        if layer.blend_mode == mode:
-            factors.append(factor)
-        return factor
-
-    monkeypatch.setattr(composite_module, "_fill_scale", spy)
-    doc = make_document(flag=flag)
-    doc[-1].blend_mode = mode
-    doc[-1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 0)
-    clip = PixelLayer.fromarray(
-        np.full((32, 32, 4), 255, dtype=np.uint8), doc, name="Synthetic clip"
-    )
-    clip.clipping = True
-    assert doc.composite(ignore_preview=True, force=force, apply_icc=False)
-    assert factors == [None]
+    psd = PSDImage.open(full_name(f"fill-scaled-blend/{name}.psd"))
+    assert psd[-1].clipping
+    assert psd[-2].blend_mode != BlendMode.NORMAL
+    preview = psd.topil()
+    assert preview is not None
+    expected = np.asarray(preview.convert("RGBA"), dtype=np.float32)
+    rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert rendered is not None
+    actual = np.asarray(rendered.convert("RGBA"), dtype=np.float32)
+    assert np.max(np.abs(actual[:, :, :3] - expected[:, :, :3])) <= 2
+    assert np.max(np.abs(actual[:, :, 3] - expected[:, :, 3])) <= 1
