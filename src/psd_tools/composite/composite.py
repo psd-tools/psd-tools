@@ -1004,7 +1004,10 @@ def _fill_scale(layer: Layer, alpha: np.ndarray) -> float | np.ndarray | None:
         )
         and not (
             layer.has_effects()
-            and layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
+            and (
+                layer.tagged_blocks.get_data(Tag.KNOCKOUT_SETTING, 0)
+                or layer.tagged_blocks.get_data(Tag.BLEND_INTERIOR_ELEMENTS) == 1
+            )
         )
     ):
         return None
@@ -1437,16 +1440,17 @@ class Compositor:
         # outset-only stroke never reaches: it puts nothing inside the layer,
         # so the canvas is never started and hands its source back untouched,
         # fill opacity and all.
+        region = self._inner_region(source, layer) if inner else None
         self._apply_outer_effects(
             outer,
-            self._inner_alpha(source, inner, layer)
-            if inner
-            else source.alpha * source.fill_opacity,
+            source.alpha * source.fill_opacity
+            if region is None
+            else self._inner_alpha(source, region, inner),
         )
         if independent:
             self._composite_with_independent_clips(source, independent, layer)
-        elif inner:
-            self._composite_with_inner_effects(source, inner, layer)
+        elif inner and region is not None:
+            self._composite_with_inner_effects(source, region, inner, layer)
         else:
             self._composite_source(source, layer.blend_mode)
 
@@ -1454,18 +1458,15 @@ class Compositor:
         """The layer's coverage that inner effects cover."""
         if layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) != 0:
             return source.shape
-        rect = paste(
-            self._viewport,
-            layer.bbox,
-            np.ones((layer.height, layer.width, 1), dtype=np.float32),
-        )
+        rect = self._place_object_shape(source.color, None, layer.bbox, self._viewport)
         return rect * source.shape_mask
 
+    @staticmethod
     def _inner_alpha(
-        self, source: _Source, effects: Sequence[_InnerEffect], layer: Layer
+        source: _Source, region: np.ndarray, effects: Sequence[_InnerEffect]
     ) -> np.ndarray:
         """The layer's alpha with its held inner effects in it."""
-        cover = self._inner_region(source, layer) * source.opacity
+        cover = region * source.opacity
         alpha = source.alpha * source.fill_opacity
         for effect in effects:
             weight = effect.coverage * effect.opacity
@@ -1473,7 +1474,11 @@ class Compositor:
         return alpha
 
     def _composite_with_inner_effects(
-        self, source: _Source, effects: Sequence[_InnerEffect], layer: Layer
+        self,
+        source: _Source,
+        region: np.ndarray,
+        effects: Sequence[_InnerEffect],
+        layer: Layer,
     ) -> None:
         """Composite a layer whose inner effects keep their own blend modes.
 
@@ -1483,7 +1488,6 @@ class Compositor:
         opacity. The effect covers the layer's coverage -- its whole rectangle
         with Transparency Shapes Layer off -- and is not scaled by Fill.
         """
-        region = self._inner_region(source, layer)
         backdrop = self._color
         paint = source.alpha * source.fill_opacity
         alpha = paint
@@ -1500,9 +1504,9 @@ class Compositor:
             blend_fn = get_blend_func(effect.blend_mode, self._color_mode)
             blended = blend_fn(painted, fit)
             color = utils.divide(
-                (1.0 - weight) * alpha * color + weight * cover * fit,
+                (1.0 - weight) * alpha * color + weight * cover * blended,
                 (1.0 - weight) * alpha + weight * cover,
-                fill=fit,
+                fill=blended,
             )
             delta = (1.0 - weight) * delta + weight * cover * (blended - backdrop)
             alpha = (1.0 - weight) * alpha + weight * cover

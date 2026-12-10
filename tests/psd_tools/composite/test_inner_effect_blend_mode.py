@@ -1,10 +1,14 @@
 """Inner effects on a layer with a blend mode, against Photoshop 27.4.0 renders."""
 
+import copy
+
 import numpy as np
 import pytest
 
 from psd_tools import PSDImage
-from psd_tools.constants import BlendMode
+from psd_tools.api.layers import PixelLayer
+from psd_tools.constants import BlendMode, Tag
+from psd_tools.psd.descriptor import UnitFloat
 
 from ..utils import full_name
 
@@ -52,3 +56,27 @@ def test_inside_stroke_band_stays_opaque_at_partial_fill(force: bool) -> None:
     rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
     assert rendered is not None
     assert np.asarray(rendered.convert("RGBA"))[41, 34, 3] == 255
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_effect_blend_mode_holds_over_a_transparent_backdrop(force: bool) -> None:
+    source = PSDImage.open(
+        full_name("inner-effect-blend-mode/multiply-mltp-fill255-lop255-bd255.psd")
+    )
+    psd = PSDImage.new("RGB", (8, 8))
+    layer = PixelLayer.fromarray(
+        np.full((8, 8, 4), 128, dtype=np.uint8), psd, name="gray"
+    )
+    layer.blend_mode = BlendMode.MULTIPLY
+    block = copy.deepcopy(
+        source[-1]._record.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO]
+    )
+    for channel in (b"Rd  ", b"Grn ", b"Bl  "):
+        block.data[b"SoFi"][b"Clr "][channel] = 128.0
+    block.data[b"SoFi"][b"Opct"] = UnitFloat(
+        unit=block.data[b"SoFi"][b"Opct"].unit, value=100.0
+    )
+    layer._record.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO] = block
+    rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
+    assert rendered is not None
+    assert np.asarray(rendered.convert("RGBA"))[4, 4, 0] == pytest.approx(64, abs=2)
