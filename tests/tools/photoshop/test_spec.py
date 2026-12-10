@@ -80,6 +80,7 @@ def test_unknown_keys_are_rejected(raw: dict[str, Any]) -> None:
         make(name="../escape"),
         make(name=".hidden"),
         make(photoshop_version=28),
+        [],
     ],
 )
 def test_invalid_values_are_rejected(raw: dict[str, Any]) -> None:

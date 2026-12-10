@@ -40,6 +40,7 @@ BLEND_MODE_BY_ID = {
 }
 _CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
 _TOLERANCE = 1e-3
+_BYTE = 1  # a percent that lands between two bytes rounds either way
 
 
 def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
@@ -69,8 +70,10 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     where = case["name"]
     problems: list[str] = []
     _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
-    _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]))
-    _expect(problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]))
+    _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]), _BYTE)
+    _expect(
+        problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]), _BYTE
+    )
 
     effects = list(layer.effects)
     if effects and not layer.effects.enabled:
@@ -114,21 +117,26 @@ def _byte(percent: float) -> int:
 
 
 def _expect(
-    problems: list[str], where: str, field: str, actual: Any, want: Any
+    problems: list[str],
+    where: str,
+    field: str,
+    actual: Any,
+    want: Any,
+    tolerance: float = _TOLERANCE,
 ) -> None:
     if isinstance(want, list):
         same = (
             isinstance(actual, list)
             and len(actual) == len(want)
-            and all(_close(a, w) for a, w in zip(actual, want, strict=True))
+            and all(_close(a, w, tolerance) for a, w in zip(actual, want, strict=True))
         )
     else:
-        same = _close(actual, want)
+        same = _close(actual, want, tolerance)
     if not same:
         problems.append(f"{where}: {field} is {actual!r}, expected {want!r}")
 
 
-def _close(actual: Any, want: Any) -> bool:
+def _close(actual: Any, want: Any, tolerance: float) -> bool:
     numeric = (int, float)
     if (
         isinstance(actual, numeric)
@@ -136,5 +144,5 @@ def _close(actual: Any, want: Any) -> bool:
         and not isinstance(actual, bool)
         and not isinstance(want, bool)
     ):
-        return abs(actual - want) <= _TOLERANCE
+        return abs(actual - want) <= tolerance
     return bool(actual == want)

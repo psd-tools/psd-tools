@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -24,17 +25,22 @@ def author(spec_path: Path, out_dir: Path, app: str | None = None) -> Path:
     resolved = spec.load(spec_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir.resolve() / f"{resolved['name']}.psd"
-    out_path.unlink(missing_ok=True)
-    version = runner.run(resolved, out_path, app)
+    staging = out_path.with_name(f".{out_path.name}.staging")
+    staging.unlink(missing_ok=True)
+    version = runner.run(resolved, staging, app)
     recorded = resolved["photoshop_version"]
-    if recorded != version:
+    if recorded is not None and recorded != version:
         print(
             f"warning: spec records Photoshop {recorded}, authored with {version}",
             file=sys.stderr,
         )
-    problems = verify(out_path, resolved)
-    if problems:
-        raise runner.AuthoringError("readback differs:\n" + "\n".join(problems))
+    try:
+        problems = verify(staging, resolved)
+        if problems:
+            raise runner.AuthoringError("readback differs:\n" + "\n".join(problems))
+        os.replace(staging, out_path)
+    finally:
+        staging.unlink(missing_ok=True)
     return out_path
 
 

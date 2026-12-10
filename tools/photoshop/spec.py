@@ -75,6 +75,8 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
 
     The returned layout is final: the Photoshop side only draws what it says.
     """
+    if not isinstance(spec, dict):
+        raise SpecError("spec must be a JSON object")
     _no_unknown(spec, _SPEC_KEYS, "spec")
     name = _require(spec, "name", str, "spec")
     if not _NAME.fullmatch(name) or name.startswith("."):

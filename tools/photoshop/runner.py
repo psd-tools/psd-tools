@@ -69,7 +69,10 @@ def run_jsx(source: str, app: str) -> str:
             command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
         )
     except subprocess.TimeoutExpired as e:
-        raise AuthoringError(f"Photoshop did not answer in {TIMEOUT_SECONDS}s") from e
+        raise AuthoringError(
+            f"Photoshop did not answer in {TIMEOUT_SECONDS}s; it may still be busy "
+            "and a document it opened may need closing by hand"
+        ) from e
     if done.returncode != 0:
         raise AuthoringError(f"osascript failed: {done.stderr.strip()}")
     return done.stdout

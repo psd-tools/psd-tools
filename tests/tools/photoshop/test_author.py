@@ -10,7 +10,7 @@ SPEC_PATH = ROOT / "tools/photoshop/specs/drop-shadow-opacity.json"
 FIXTURE = ROOT / "tests/psd_files/effects/drop-shadow-opacity.psd"
 
 
-def test_a_stale_output_cannot_pass_verification(
+def test_a_failed_run_neither_passes_on_nor_deletes_an_existing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stale = tmp_path / "drop-shadow-opacity.psd"
@@ -18,7 +18,7 @@ def test_a_stale_output_cannot_pass_verification(
     monkeypatch.setattr(runner, "run", lambda *args: "28.0.1")
     with pytest.raises(OSError):
         author.author(SPEC_PATH, tmp_path)
-    assert not stale.exists()
+    assert stale.read_bytes() == FIXTURE.read_bytes()
 
 
 def test_a_saved_file_matching_the_spec_is_returned(
@@ -31,6 +31,7 @@ def test_a_saved_file_matching_the_spec_is_returned(
     monkeypatch.setattr(runner, "run", fake_run)
     saved = author.author(SPEC_PATH, tmp_path)
     assert saved == (tmp_path / "drop-shadow-opacity.psd").resolve()
+    assert [p.name for p in tmp_path.iterdir()] == ["drop-shadow-opacity.psd"]
 
 
 def test_a_departure_in_the_saved_file_is_an_error(
