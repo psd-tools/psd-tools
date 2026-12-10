@@ -22,6 +22,40 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "drop-shadow-opacity",
+        "drop-shadow-knockout",
+        "drop-shadow-spread",
+        "drop-shadow-blend-modes",
+    ],
+)
+def test_every_converted_fixture_matches_its_spec(name: str) -> None:
+    resolved = spec.load(ROOT / f"tools/photoshop/specs/{name}.json")
+    assert verify(ROOT / f"tests/psd_files/effects/{name}.psd", resolved) == []
+
+
+def test_a_wrong_pixel_alpha_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    case["alpha"] = 60
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko: pixel alpha" in p for p in problems), problems
+
+
+def test_a_feathered_shape_must_stay_centred_on_its_rect() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "soft-fill50-ko")
+    case["rect"] = [c + 5 for c in case["rect"]]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("soft-fill50-ko: bbox" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
     ("edit", "message"),
     [
         (lambda r: r["cases"][0]["drop_shadow"].update(distance=7), "distance is 6.0"),

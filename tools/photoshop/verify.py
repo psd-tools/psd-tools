@@ -71,7 +71,7 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
 def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     where = case["name"]
     problems: list[str] = []
-    _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+    problems += _extent(where, layer, case)
     _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]), _BYTE)
     _expect(
         problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]), _BYTE
@@ -89,6 +89,40 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
         problems.append(f"{where}: expected only a DropShadow, found {found}")
         return problems
     return problems + _drop_shadow(where, effects[0], shadow)
+
+
+def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
+    """Check the layer's bounds, and for a hard-edged layer its pixel alpha."""
+    problems: list[str] = []
+    left, top, right, bottom = case["rect"]
+    if case["feather"] == 0 and case["shape"] == "rect":
+        _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+        pixels = layer.numpy()
+        alpha = None if pixels is None else float(pixels[..., 3].max())
+        _expect(
+            problems,
+            where,
+            "pixel alpha",
+            alpha,
+            _byte(case["alpha"]) / 255,
+            _BYTE / 255,
+        )
+        return problems
+    # A feathered or curved edge reaches past the rectangle, centred on it.
+    bleft, btop, bright, bbottom = layer.bbox
+    centred = (
+        abs(bleft + bright - left - right) <= 1
+        and abs(btop + bbottom - top - bottom) <= 1
+    )
+    inside = bleft >= left - 1 and btop >= top - 1 and bright <= right + 1
+    inside = inside and bbottom <= bottom + 1
+    contains = bleft <= left and btop <= top and bright >= right and bbottom >= bottom
+    if not (centred and (contains if case["feather"] > 0 else inside)):
+        problems.append(
+            f"{where}: bbox {list(layer.bbox)} does not match the "
+            f"{case['shape']} in {case['rect']} with feather {case['feather']}"
+        )
+    return problems
 
 
 def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:

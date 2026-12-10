@@ -20,7 +20,8 @@ uv run python -m tools.photoshop.author tools/photoshop/specs/NAME.json --out ~/
 
 Writes `NAME.psd`, reads it back with psd-tools and fails on any departure from the spec.
 Copy the result into `tests/psd_files/`. Output is not byte-identical between runs
-(Photoshop embeds timestamps); compare composites.
+(Photoshop embeds timestamps); compare composites. A newer Photoshop can render a blend
+mode a level differently, so compare against the version the spec records.
 
 Use an `--out` under `$HOME`: saves under `/private/tmp` have failed.
 
@@ -30,6 +31,11 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 `tools/photoshop/specs/drop-shadow-opacity.json` and `tools/photoshop/spec.py`.
 
 - `cell` and `columns` set the grid; layers are centred in their cell.
+- A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a 96-point
+  polygon in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
+  down at that percent. `fill` and `opacity` are the layer's own.
+- `backdrop` is a colour or stripes: `base` plus `x` / `y` objects that step one channel
+  through `levels` values, `width` px a band.
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
