@@ -31,6 +31,9 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 `tools/photoshop/specs/drop-shadow-opacity.json` and `tools/photoshop/spec.py`.
 
 - `cell` and `columns` set the grid; layers are centred in their cell.
+- A group case has `children` (each a layer with an `offset` from the group's `origin`
+  in its cell, bottom to top), a `blend_mode` of `normal` or `passThrough`, `opacity`
+  and its own `drop_shadow`. A child's shadow is applied before it joins the group.
 - A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a polygon
   in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
   down at that percent. `fill` and `opacity` are the layer's own.

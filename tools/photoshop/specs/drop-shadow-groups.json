@@ -1,0 +1,13 @@
+{
+  "name": "drop-shadow-groups",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 200, 230],
+  "cell": [160, 160],
+  "columns": 4,
+  "cases": [
+    {"name": "group-normal", "origin": [40, 40], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8}, "children": [{"name": "group-normal-yellow", "offset": [0, 0], "size": [40, 40], "color": [255, 220, 0]}, {"name": "group-normal-green", "offset": [24, 24], "size": [40, 40], "color": [0, 160, 60], "opacity": 50}]},
+    {"name": "group-passthrough", "origin": [40, 40], "blend_mode": "passThrough", "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8}, "children": [{"name": "group-passthrough-yellow", "offset": [0, 0], "size": [40, 40], "color": [255, 220, 0]}, {"name": "group-passthrough-green", "offset": [24, 24], "size": [40, 40], "color": [0, 160, 60], "opacity": 50}]},
+    {"name": "group-opacity50", "origin": [40, 40], "opacity": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8}, "children": [{"name": "group-opacity50-yellow", "offset": [0, 0], "size": [40, 40], "color": [255, 220, 0]}, {"name": "group-opacity50-green", "offset": [24, 24], "size": [40, 40], "color": [0, 160, 60], "opacity": 50}]},
+    {"name": "group-child-shadow", "origin": [40, 40], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8}, "children": [{"name": "group-child-shadow-yellow", "offset": [0, 0], "size": [40, 40], "color": [255, 220, 0]}, {"name": "group-child-shadow-green", "offset": [24, 24], "size": [40, 40], "color": [0, 160, 60], "opacity": 50, "drop_shadow": {"mode": "normal", "color": [0, 0, 160], "distance": 3, "size": 4}}]}
+  ]
+}
