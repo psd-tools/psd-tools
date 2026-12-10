@@ -14,6 +14,7 @@ from psd_tools.api.effects import (
     ColorOverlay,
     DropShadow,
     GradientOverlay,
+    OuterGlow,
 )
 from psd_tools.api.layers import (
     AdjustmentLayer,
@@ -34,6 +35,7 @@ from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
 from psd_tools.composite.blend import BLEND_FUNC, get_blend_func, normal
 from psd_tools.composite.effects import (
     draw_drop_shadow,
+    draw_outer_glow,
     draw_stroke_effect_split,
     drop_shadow_bbox,
     drop_shadow_move,
@@ -44,6 +46,7 @@ from psd_tools.constants import (
     BlendMode,
     ChannelID,
     ColorMode,
+    GlowTechnique,
     Knockout,
     Resource,
     StrokeAlignment,
@@ -91,6 +94,8 @@ class _ShadowSpec(NamedTuple):
     blend_mode: BlendMode
     knocks_out: bool
     bbox: tuple[int, int, int, int]
+    glow_range: float | None = None
+    glow_precise: bool = False
 
 
 # Modes whose neutral source leaves the backdrop alone. A drop shadow blends
@@ -243,7 +248,8 @@ _OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
 }
 
 
-# Effects drawn outside the overlay table: the stroke and the drop shadow.
+# Effects drawn outside the overlay table: the stroke and the drop shadow. An
+# outer glow is too, but lies outside the layer and so cannot reorder its clips.
 _OUTER_PAINTED = frozenset({"stroke", "dropshadow"})
 
 
@@ -2965,7 +2971,11 @@ class Compositor:
         infinity is unreadable too: nothing on the way raises for it, and
         composited it would take every pixel of the canvas with it.
         """
-        shadows = utils.readable(layer, "dropshadow")
+        shadows = utils.readable(layer, "dropshadow") + [
+            glow
+            for glow in utils.readable(layer, "outerglow")
+            if reach.is_solid_glow(glow)
+        ]
         if not shadows:
             return
         fill_opacity, opacity = self._get_const(layer)
@@ -2977,7 +2987,7 @@ class Compositor:
         )
         casts_past_canvas = masks.fill_casts_past_canvas(layer)
         for effect in shadows:
-            shadow = cast(DropShadow, effect)
+            shadow = cast(DropShadow | OuterGlow, effect)
             spec = self._read_drop_shadow(
                 layer, shadow, cast_from, casts_past_canvas, opacity
             )
@@ -3008,20 +3018,32 @@ class Compositor:
     def _read_drop_shadow(
         self,
         layer: Layer,
-        shadow: DropShadow,
+        shadow: DropShadow | OuterGlow,
         cast_from: tuple[int, int, int, int],
         casts_past_canvas: bool,
         opacity: float,
     ) -> _ShadowSpec | None:
-        """The shadow's parameters and drawing box, or None when it paints nothing."""
+        """The shadow's parameters and drawing box, or None when it paints nothing.
+
+        An outer glow reads as a shadow with no distance that is always knocked
+        out, and carries its range.
+        """
         try:
-            distance, angle = shadow.distance, shadow.angle
+            glow_range: float | None = None
+            precise = False
+            if isinstance(shadow, OuterGlow):
+                distance, angle = 0.0, 0.0
+                glow_range = shadow.quality_range or 50.0
+                precise = shadow.glow_type == GlowTechnique.PRECISE_MATTE
+                knocks_out = True
+            else:
+                distance, angle = shadow.distance, shadow.angle
+                knocks_out = shadow.layer_knocks_out
             size, spread = shadow.size, shadow.choke
             if not math.isfinite(shadow.opacity):
                 raise ValueError("opacity %r is not finite" % shadow.opacity)
             effect_opacity = min(max(shadow.opacity, 0.0), 100.0) / 100.0
             blend_mode = shadow.blend_mode
-            knocks_out = shadow.layer_knocks_out
             source = reach.shadow_source(cast_from, distance, size, casts_past_canvas)
             bbox = drop_shadow_bbox(
                 source,
@@ -3032,6 +3054,7 @@ class Compositor:
                 spread,
                 layer._psd._max_alloc_bytes,
                 max_dimension=dimension_limit(layer._psd.version),
+                distance_field=precise,
             )
         except utils.UNREADABLE as error:
             logger.debug("Cannot measure a drop shadow of %s: %s", layer, error)
@@ -3039,13 +3062,22 @@ class Compositor:
         if bbox == (0, 0, 0, 0) or effect_opacity * opacity <= 0.0:
             return None
         return _ShadowSpec(
-            distance, angle, size, spread, effect_opacity, blend_mode, knocks_out, bbox
+            distance,
+            angle,
+            size,
+            spread,
+            effect_opacity,
+            blend_mode,
+            knocks_out,
+            bbox,
+            glow_range,
+            precise,
         )
 
     def _draw_drop_shadow(
         self,
         layer: Layer,
-        shadow: DropShadow,
+        shadow: DropShadow | OuterGlow,
         spec: _ShadowSpec,
         knockout_opacity: float,
     ) -> tuple[np.ndarray, np.ndarray] | None:
@@ -3061,15 +3093,25 @@ class Compositor:
             bbox[3] + moved[1],
         )
         try:
-            coverage = draw_drop_shadow(
-                bbox,
-                silhouette,
-                distance=spec.distance,
-                angle=spec.angle,
-                size=spec.size,
-                spread=spec.spread,
-                moved=moved,
-            )
+            if spec.glow_range is None:
+                coverage = draw_drop_shadow(
+                    bbox,
+                    silhouette,
+                    distance=spec.distance,
+                    angle=spec.angle,
+                    size=spec.size,
+                    spread=spec.spread,
+                    moved=moved,
+                )
+            else:
+                coverage = draw_outer_glow(
+                    bbox,
+                    silhouette,
+                    size=spec.size,
+                    spread=spec.spread,
+                    range_=spec.glow_range,
+                    precise=spec.glow_precise,
+                )
             color, _ = paint.draw_solid_color_fill(
                 self._viewport, layer._psd.color_mode, shadow.descriptor
             )

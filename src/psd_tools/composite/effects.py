@@ -26,9 +26,15 @@ Currently supported effects:
   - The blur is a gaussian approximation of Photoshop's own, and contour and
     noise are not applied, so a soft shadow's falloff can differ
 
+- **Outer glow**: a drop shadow with no offset, painted behind the layer and
+  knocked out under it
+
+  - Solid color, Softer or Precise; honors size, spread, range, opacity and
+    blend mode. Gradient glows, contour and noise are not drawn
+
 Partially supported or limited effects:
 
-- Inner shadow, outer glow, inner glow
+- Inner shadow, inner glow
 - These may render but with reduced accuracy
 
 The main function :py:func:`draw_stroke_effect` handles stroke rendering by:
@@ -543,6 +549,9 @@ def draw_stroke_effect_split(
 # shadows its preview renders in the fixture corpus, not derived.
 _SHADOW_SIGMA_PER_SIZE = 0.45
 
+# The narrowest glow range drawn, in percent, which keeps the gain finite.
+_MIN_GLOW_RANGE = 1.0
+
 # How steeply spread stretches the coverage of a silhouette before growing it,
 # so that a faint feathered tail counts as nearly solid. Photoshop's is not
 # known; this is fitted against the feathered cells of the spread fixture.
@@ -618,6 +627,7 @@ def drop_shadow_bbox(
     spread: float = 0.0,
     max_alloc_bytes: AllocBudget | None = None,
     max_dimension: int | None = None,
+    distance_field: bool = False,
 ) -> tuple[int, int, int, int]:
     """The canvas :py:func:`draw_drop_shadow` needs to draw a shadow on.
 
@@ -675,7 +685,11 @@ def drop_shadow_bbox(
     if utils.is_empty(clipped):
         return (0, 0, 0, 0)
     width, height = clipped[2] - clipped[0], clipped[3] - clipped[1]
-    per_pixel = _STROKE_BYTES if spread > 0.0 and size > 0.0 else _SHADOW_BYTES
+    per_pixel = (
+        _STROKE_BYTES
+        if distance_field or (spread > 0.0 and size > 0.0)
+        else _SHADOW_BYTES
+    )
     check_pixel_size(
         width,
         height,
@@ -811,3 +825,64 @@ def draw_drop_shadow(
     if dx or dy:
         alpha = ndimage.shift(alpha, (dy, dx), order=1, mode="constant", cval=0.0)
     return np.clip(alpha, 0.0, 1.0)[:, :, None]
+
+
+def _precise_glow(shape: np.ndarray, size: float, spread: float) -> np.ndarray:
+    """Half the coverage of a Precise glow: a linear ramp over the distance."""
+    if not HAS_SCIPY:
+        raise ImportError(
+            "Outer glow effects require: scipy\n\n"
+            "Install with:\n"
+            "    pip install 'psd-tools[composite]'"
+        )
+    from scipy.ndimage import distance_transform_edt  # type: ignore[import-untyped]  # noqa: PLC0415
+
+    if not all(math.isfinite(value) for value in (size, spread)):
+        raise ValueError(
+            "Outer glow parameters must be finite: size=%r spread=%r" % (size, spread)
+        )
+    size = min(max(float(size), 0.0), _MAX_SHADOW_SIZE)
+    grow = size * min(max(float(spread), 0.0), 100.0) / 100.0
+    touched = shape[:, :, 0] > 0.0
+    if not touched.any():
+        return np.zeros(shape.shape, dtype=np.float32)
+    distance = distance_transform_edt(~touched).astype(np.float32)
+    ramp = 1.0 - np.maximum(distance - grow, 0.0) / (size - grow + 1.0)
+    return (np.clip(ramp, 0.0, 1.0) * np.float32(0.5))[:, :, None]
+
+
+def draw_outer_glow(
+    viewport: tuple[int, int, int, int],
+    shape: np.ndarray,
+    *,
+    size: float,
+    spread: float,
+    range_: float = 50.0,
+    precise: bool = False,
+) -> np.ndarray:
+    """The coverage an outer glow casts around ``shape``, on ``viewport``.
+
+    A glow is a shadow with no offset whose blur is scaled by ``100 / range_``,
+    so the default range of 50% doubles it and a narrower range saturates it
+    closer to the silhouette. ``size`` and ``spread`` mean what they do in
+    :py:func:`draw_drop_shadow`, and the canvas :py:func:`drop_shadow_bbox`
+    sizes for a shadow with no distance holds the glow. The caller tints it and
+    knocks the layer out of it.
+
+    ``precise`` is the Precise technique: the coverage falls off linearly with
+    the distance from the nearest pixel the layer touches, over what ``spread``
+    leaves of ``size``, where the default Softer technique blurs. Size the
+    canvas with ``distance_field=True``.
+
+    A parameter that is not finite raises ``ValueError``.
+    """
+    if not math.isfinite(range_):
+        raise ValueError("Outer glow range must be finite: range=%r" % range_)
+    if precise:
+        coverage = _precise_glow(shape, size, spread)
+    else:
+        coverage = draw_drop_shadow(
+            viewport, shape, distance=0.0, angle=0.0, size=size, spread=spread
+        )
+    gain = 100.0 / min(max(float(range_), _MIN_GLOW_RANGE), 100.0)
+    return np.minimum(coverage * np.float32(gain), np.float32(1.0))
