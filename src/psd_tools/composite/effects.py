@@ -29,8 +29,8 @@ Currently supported effects:
 - **Outer glow**: a drop shadow with no offset, painted behind the layer and
   knocked out under it
 
-  - Solid color; honors size, spread, range, opacity and blend mode. Gradient
-    glows, the Precise technique, contour and noise are not drawn
+  - Solid color, Softer or Precise; honors size, spread, range, opacity and
+    blend mode. Gradient glows, contour and noise are not drawn
 
 Partially supported or limited effects:
 
