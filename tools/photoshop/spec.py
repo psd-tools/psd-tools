@@ -57,6 +57,7 @@ DROP_SHADOW_DEFAULTS: dict[str, Any] = {
 }
 
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
+RESERVED_CASE_NAME = "Background"
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
 _CASE_KEYS = {"name", "size", "color", "opacity", "fill", "drop_shadow"}
 
@@ -132,6 +133,8 @@ def _case(raw: Any, index: int) -> dict[str, Any]:
         raise SpecError(f"{where} must be an object")
     _no_unknown(raw, _CASE_KEYS, where)
     name = _require(raw, "name", str, where)
+    if name == RESERVED_CASE_NAME:
+        raise SpecError(f"{where}: {name!r} is the backdrop layer's name")
     where = f"case {name!r}"
     size = _pair(_require(raw, "size", list, where), f"{where} size")
     if min(size) < 1:
@@ -152,7 +155,7 @@ def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:
         raise SpecError(f"{where}: drop_shadow must be an object")
     _no_unknown(raw, set(DROP_SHADOW_DEFAULTS), f"{where} drop_shadow")
     shadow = {**DROP_SHADOW_DEFAULTS, **raw}
-    if shadow["mode"] not in BLEND_MODES:
+    if not isinstance(shadow["mode"], str) or shadow["mode"] not in BLEND_MODES:
         raise SpecError(f"{where}: unknown blend mode {shadow['mode']!r}")
     shadow["color"] = _color(shadow["color"], f"{where} drop_shadow color")
     for key in ("opacity", "spread", "noise"):

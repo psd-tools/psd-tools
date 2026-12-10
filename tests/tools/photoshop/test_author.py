@@ -56,3 +56,16 @@ def test_main_reports_failures_as_exit_status(
     assert author.main([str(bad), "--out", str(tmp_path)]) == 1
     assert author.main([str(tmp_path / "missing.json"), "--out", str(tmp_path)]) == 1
     assert capsys.readouterr().err.count("error:") == 2
+
+
+def test_a_failed_authoring_run_leaves_no_staging_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_run(resolved: dict, out_path: Path, app: str | None) -> str:
+        shutil.copy(FIXTURE, out_path)
+        raise runner.AuthoringError("ERR a: boom")
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    with pytest.raises(runner.AuthoringError):
+        author.author(SPEC_PATH, tmp_path)
+    assert list(tmp_path.iterdir()) == []

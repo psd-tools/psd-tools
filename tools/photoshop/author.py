@@ -27,14 +27,14 @@ def author(spec_path: Path, out_dir: Path, app: str | None = None) -> Path:
     out_path = out_dir.resolve() / f"{resolved['name']}.psd"
     staging = out_path.with_name(f".staging-{out_path.name}")
     staging.unlink(missing_ok=True)
-    version = runner.run(resolved, staging, app)
-    recorded = resolved["photoshop_version"]
-    if recorded is not None and recorded != version:
-        print(
-            f"warning: spec records Photoshop {recorded}, authored with {version}",
-            file=sys.stderr,
-        )
     try:
+        version = runner.run(resolved, staging, app)
+        recorded = resolved["photoshop_version"]
+        if recorded is not None and recorded != version:
+            print(
+                f"warning: spec records Photoshop {recorded}, authored with {version}",
+                file=sys.stderr,
+            )
         problems = verify(staging, resolved)
         if problems:
             raise runner.AuthoringError("readback differs:\n" + "\n".join(problems))

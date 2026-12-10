@@ -81,6 +81,9 @@ def test_unknown_keys_are_rejected(raw: dict[str, Any]) -> None:
         make(name=".hidden"),
         make(photoshop_version=28),
         [],
+        make(cases=[{**CASE, "name": "Background"}]),
+        make(cases=[{**CASE, "drop_shadow": {"mode": ["multiply"]}}]),
+        make(cases=[{**CASE, "drop_shadow": {"mode": {}}}]),
     ],
 )
 def test_invalid_values_are_rejected(raw: dict[str, Any]) -> None:

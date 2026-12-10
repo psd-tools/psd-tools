@@ -9,6 +9,8 @@ from psd_tools import PSDImage
 from psd_tools.api.effects import DropShadow
 from psd_tools.constants import BlendMode
 
+from .spec import RESERVED_CASE_NAME
+
 BLEND_MODE_BY_ID = {
     "normal": BlendMode.NORMAL,
     "dissolve": BlendMode.DISSOLVE,
@@ -51,7 +53,7 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
     if [psd.width, psd.height] != canvas:
         problems.append(f"canvas is {psd.width}x{psd.height}, expected {canvas}")
 
-    layers = [layer for layer in psd.descendants() if layer.name != "Background"]
+    layers = [layer for layer in psd.descendants() if layer.name != RESERVED_CASE_NAME]
     expected = [c["name"] for c in resolved["cases"]]
     if sorted(layer.name for layer in layers) != sorted(expected):
         problems.append(
