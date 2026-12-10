@@ -2326,6 +2326,23 @@ def test_a_traced_group_is_composited_once_per_box() -> None:
     assert np.array_equal(again, first)
 
 
+def test_a_traced_group_retains_only_the_array_asked_for() -> None:
+    """A stroke's trace keeps the coverage and a shadow's keeps the alpha, not both."""
+    psd = PSDImage.open(full_name("effects/group-stroke-off-canvas.psd"))
+    group = next(sub for sub in psd if sub.name == "Clipped")
+    box = (-13, 3, 13, 29)
+
+    stroke = _canvas(psd)
+    stroke._get_group_shape(group, box)
+    assert len(stroke._cache.group_shapes) == 1
+    assert not stroke._cache.group_alphas
+
+    shadow = _canvas(psd)
+    shadow._get_group_shape(group, box, alpha=True)
+    assert len(shadow._cache.group_alphas) == 1
+    assert not shadow._cache.group_shapes
+
+
 class _CountingHandler(logging.StreamHandler):
     """A handler that says whether it was reached, discarding what it formats.
 
