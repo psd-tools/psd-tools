@@ -1,0 +1,17 @@
+{
+  "name": "drop-shadow-opacity",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 200, 230],
+  "cell": [100, 100],
+  "columns": 4,
+  "cases": [
+    {"name": "op100-fill100-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 100, "fill": 100, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "op50-fill100-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 50, "fill": 100, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "op100-fill50-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 100, "fill": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "op100-fill50-ko0", "size": [40, 40], "color": [255, 220, 0], "opacity": 100, "fill": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "op100-fill0-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 100, "fill": 0, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "op100-fill0-ko0", "size": [40, 40], "color": [255, 220, 0], "opacity": 100, "fill": 0, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "op50-fill50-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 50, "fill": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "op50-fill0-ko1", "size": [40, 40], "color": [255, 220, 0], "opacity": 50, "fill": 0, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}}
+  ]
+}

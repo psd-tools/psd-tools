@@ -1,0 +1,73 @@
+---
+name: photoshop-fixtures
+description: Author a PSD test fixture in the local Photoshop so its expected pixels are Photoshop's own render. Use when a rendering rule (an effect, blend or mask) needs ground truth, or to regenerate an existing fixture.
+---
+
+# Photoshop fixtures
+
+A psd-tools-written fixture only proves psd-tools agrees with itself. A file authored in
+Photoshop carries Photoshop's own composite, so `psd.topil()` is the expectation and
+`psd.composite(force=True)` is what is under test.
+
+Authoring needs a licensed Photoshop on macOS. CI never does: the committed PSDs are the
+test inputs, and `tests/tools/photoshop/` runs without Photoshop.
+
+## Run
+
+```bash
+uv run python -m tools.photoshop.author tools/photoshop/specs/NAME.json --out ~/some-dir
+```
+
+Writes `NAME.psd`, reads it back with psd-tools and fails on any departure from the spec.
+Copy the result into `tests/psd_files/`. Output is not byte-identical between runs
+(Photoshop embeds timestamps); compare composites.
+
+Use an `--out` under `$HOME`: saves under `/private/tmp` have failed.
+
+## Spec
+
+One JSON file per fixture: a grid of `cases`, one layer each. See
+`tools/photoshop/specs/drop-shadow-opacity.json` and `tools/photoshop/spec.py`.
+
+- `cell` and `columns` set the grid; layers are centred in their cell.
+- Unknown keys are an error, so a typo cannot silently do nothing.
+- Set `photoshop_version` to the version authored with (printed by the runner); a
+  mismatch only warns.
+- Defaults live in `DROP_SHADOW_DEFAULTS`. Name every parameter the fixture is about.
+
+A new effect adds `jsx/effects/<effect>.jsx`, its validation in `spec.py` and its readback
+in `verify.py`.
+
+## Fixture design
+
+- One cell per case. An effect spills into its neighbours, so the margin must exceed layer
+  size plus distance plus blur; the spec checks this.
+- Make candidate answers different colours. A white backdrop cannot tell "knocked out to
+  transparency" from "composited onto white".
+- To fit a rule, author twin cells (effect on and off, same geometry), solve a per-pixel
+  factor from a channel the effect leaves untouched, and bin it by the input.
+- Fit against the renderer's own intermediate (its shape, its matte), not the final
+  composite alone.
+- A fixture with hard integer edges cannot tell fractional-edge fixes apart; add a soft one.
+
+## Pitfalls
+
+- **Read it back.** Several `set` forms raise nothing and store nothing. `verify.py` is the
+  only check that a parameter landed.
+- **No variable named `name` at the top level.** It is a read-only global ("Adobe
+  Photoshop"), the assignment is dropped and every layer gets that name. The runner wraps
+  the source in a function.
+- **ES3 only** in `jsx/`: no `JSON`, `let`/`const`, `map`/`forEach`/`indexOf` or trailing
+  commas. A test scans for them.
+- The app name in the AppleScript must be a literal naming the installed year
+  (`Adobe Photoshop 2027`); a wrong year fails with a bogus -2741 syntax error. The
+  runner picks the newest installed.
+- Open documents make a stray `app.open()` or `activeDocument` pick the wrong file, so
+  the build refuses to start while any is open (close them yourself: nothing is saved)
+  and closes only its own document. It sets `displayDialogs` to NO and restores it.
+- `colorSamplers` caps at 10 live samplers; `.remove()` each after reading.
+- `saveAs` with `PNGSaveOptions` fails from ExtendScript. Save a PSD instead.
+- A drop shadow's layer `opacity` and `fillOpacity` are plain DOM properties; set them
+  after the effect.
+- Photoshop normalises descriptors to the document mode, so a cross-mode fill colour cannot
+  be authored.

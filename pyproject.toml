@@ -79,7 +79,7 @@ markers = [
 ]
 
 [tool.ruff]
-src = ["src", "tests"]
+src = ["src", "tests", "."]
 
 [tool.ruff.lint]
 # Ruff 0.16 greatly expanded the default rule set (59 -> 413 rules). Pin the
