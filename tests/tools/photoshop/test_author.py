@@ -25,6 +25,7 @@ def test_a_saved_file_matching_the_spec_is_returned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fake_run(resolved: dict, out_path: Path, app: str | None) -> str:
+        assert out_path.suffix == ".psd"  # Photoshop appends one otherwise
         shutil.copy(FIXTURE, out_path)
         return "28.0.1"
 

@@ -25,7 +25,7 @@ def author(spec_path: Path, out_dir: Path, app: str | None = None) -> Path:
     resolved = spec.load(spec_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir.resolve() / f"{resolved['name']}.psd"
-    staging = out_path.with_name(f".{out_path.name}.staging")
+    staging = out_path.with_name(f".staging-{out_path.name}")
     staging.unlink(missing_ok=True)
     version = runner.run(resolved, staging, app)
     recorded = resolved["photoshop_version"]
