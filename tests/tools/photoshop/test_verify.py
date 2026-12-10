@@ -22,6 +22,78 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "drop-shadow-opacity",
+        "drop-shadow-knockout",
+        "drop-shadow-spread",
+        "drop-shadow-blend-modes",
+    ],
+)
+def test_every_converted_fixture_matches_its_spec(name: str) -> None:
+    resolved = spec.load(ROOT / f"tools/photoshop/specs/{name}.json")
+    assert verify(ROOT / f"tests/psd_files/effects/{name}.psd", resolved) == []
+
+
+def test_a_wrong_pixel_alpha_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    case["alpha"] = 60
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko: pixel alpha" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda c: c.update(shape="ellipse"), "corners are as opaque"),
+        (lambda c: c.update(feather=6), "bbox"),
+    ],
+    ids=["hard square as an ellipse", "hard square as feathered"],
+)
+def test_a_hard_square_is_not_accepted_as_a_soft_shape(edit: Any, message: str) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    edit(case)
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko" in p and message in p for p in problems), problems
+
+
+def test_a_wrong_backdrop_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-blend-modes.json")
+    resolved["backdrop"][5]["color"] = [1, 2, 3]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-blend-modes.psd", resolved
+    )
+    assert any(p.startswith("backdrop: ") for p in problems), problems
+
+
+def test_an_undersized_hard_ellipse_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "alpha50-ko")
+    case["shape"] = "ellipse"
+    case["rect"] = [c + d for c, d in zip(case["rect"], (-6, -6, 6, 6), strict=True)]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("alpha50-ko: bbox" in p for p in problems), problems
+
+
+def test_a_feathered_shape_must_stay_centred_on_its_rect() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-knockout.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "soft-fill50-ko")
+    case["rect"] = [c + 5 for c in case["rect"]]
+    problems = verify(
+        ROOT / "tests/psd_files/effects/drop-shadow-knockout.psd", resolved
+    )
+    assert any("soft-fill50-ko: bbox" in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
     ("edit", "message"),
     [
         (lambda r: r["cases"][0]["drop_shadow"].update(distance=7), "distance is 6.0"),

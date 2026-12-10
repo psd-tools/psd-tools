@@ -4,7 +4,7 @@
 function drawCase(doc, c) {
     var layer = doc.artLayers.add();
     layer.name = c.name;
-    fillRect(doc, c.rect, c.color);
+    fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
     if (c.drop_shadow) {
         applyDropShadow(c.drop_shadow);
     }
@@ -28,7 +28,9 @@ function main(SPEC, OUT) {
             px(SPEC.canvas[0]), px(SPEC.canvas[1]), 72, SPEC.name,
             NewDocumentMode.RGB, DocumentFill.WHITE
         );
-        fillRect(doc, [0, 0, SPEC.canvas[0], SPEC.canvas[1]], SPEC.backdrop);
+        for (var b = 0; b < SPEC.backdrop.length; b++) {
+            fillRect(doc, SPEC.backdrop[b].rect, SPEC.backdrop[b].color, 100, 0, "rect");
+        }
         for (var i = 0; i < SPEC.cases.length; i++) {
             try {
                 drawCase(doc, SPEC.cases[i]);

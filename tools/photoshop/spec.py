@@ -10,6 +10,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
+MAX_BACKDROP_FILLS = 1024
 MAX_EFFECT_PIXELS = 30000  # Photoshop's own ceiling for a shadow distance
 
 # ExtendScript stringIDs of the blend modes.
@@ -60,7 +61,22 @@ DROP_SHADOW_DEFAULTS: dict[str, Any] = {
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
 RESERVED_CASE_NAME = "Background"
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
-_CASE_KEYS = {"name", "size", "color", "opacity", "fill", "drop_shadow"}
+_CASE_KEYS = {
+    "name",
+    "size",
+    "color",
+    "shape",
+    "alpha",
+    "feather",
+    "opacity",
+    "fill",
+    "drop_shadow",
+}
+SHAPES = ("rect", "ellipse")
+_CHANNEL_INDEX = {"red": 0, "green": 1, "blue": 2}
+# A feathered edge fades out within this many radii of the selection edge.
+FEATHER_REACH = 2
+MAX_FEATHER = 250
 
 
 class SpecError(ValueError):
@@ -86,7 +102,6 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     version = spec.get("photoshop_version")
     if version is not None and not isinstance(version, str):
         raise SpecError("photoshop_version must be a string")
-    backdrop = _color(spec.get("backdrop", [255, 255, 255]), "backdrop")
     cell_w, cell_h = _pair(_require(spec, "cell", list, "spec"), "cell")
     columns = _require(spec, "columns", int, "spec")
     raw_cases = _require(spec, "cases", list, "spec")
@@ -98,6 +113,8 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     if max(width, height) > MAX_CANVAS_SIDE:
         raise SpecError(f"canvas {width}x{height} exceeds {MAX_CANVAS_SIDE}px a side")
 
+    backdrop = _backdrop(spec.get("backdrop", [255, 255, 255]), (width, height))
+
     cases: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, raw in enumerate(raw_cases):
@@ -106,7 +123,7 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
             raise SpecError(f"duplicate case name {case['name']!r}")
         seen.add(case["name"])
         size_w, size_h = case["size"]
-        reach = _reach(case["drop_shadow"])
+        reach = _reach(case["drop_shadow"]) + math.ceil(FEATHER_REACH * case["feather"])
         if size_w + 2 * reach > cell_w or size_h + 2 * reach > cell_h:
             raise SpecError(
                 f"case {case['name']!r}: size plus effect reach {reach} does not fit "
@@ -145,10 +162,93 @@ def _case(raw: Any, index: int) -> dict[str, Any]:
         "name": name,
         "size": size,
         "color": _color(raw.get("color", [255, 255, 0]), f"{where} color"),
+        "shape": _shape(raw.get("shape", "rect"), where),
+        "alpha": _alpha(raw.get("alpha", 100), where),
+        "feather": _feather(raw.get("feather", 0), where),
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
     }
+
+
+def _shape(value: Any, where: str) -> str:
+    if not isinstance(value, str) or value not in SHAPES:
+        raise SpecError(f"{where}: shape must be one of {list(SHAPES)}")
+    return value
+
+
+def _alpha(value: Any, where: str) -> int | float:
+    # A fully transparent fill leaves an empty layer; `fill: 0` is the way to hide one.
+    if _percent(value, f"{where} alpha") == 0:
+        raise SpecError(f"{where}: alpha must be above 0")
+    return value
+
+
+def _feather(value: Any, where: str) -> int | float:
+    _number(value, f"{where} feather")
+    if not 0 <= value <= MAX_FEATHER:
+        raise SpecError(f"{where}: feather must be within 0-{MAX_FEATHER}")
+    return value
+
+
+def _backdrop(raw: Any, canvas: tuple[int, int]) -> list[dict[str, Any]]:
+    """Return the backdrop as rectangles to fill.
+
+    A colour is one fill. ``{"base", "x", "y"}`` is stripes: each axis steps one
+    channel through ``levels`` evenly spaced values, ``width`` pixels a step.
+    """
+    if not isinstance(raw, dict):
+        return [{"rect": [0, 0, *canvas], "color": _color(raw, "backdrop")}]
+    _no_unknown(raw, {"base", "x", "y"}, "backdrop")
+    base = _color(raw.get("base", [0, 0, 0]), "backdrop base")
+    xs = _stripes(raw.get("x"), "backdrop x", canvas[0])
+    ys = _stripes(raw.get("y"), "backdrop y", canvas[1])
+    if {x[2] for x in xs[:1]} & {y[2] for y in ys[:1]} - {None}:
+        raise SpecError("backdrop x and y must step different channels")
+    if len(xs) * len(ys) > MAX_BACKDROP_FILLS:
+        raise SpecError(f"backdrop needs more than {MAX_BACKDROP_FILLS} fills")
+    fills = []
+    for top, bottom, y_channel, y_level in ys:
+        for left, right, x_channel, x_level in xs:
+            color = list(base)
+            if y_channel is not None:
+                color[y_channel] = y_level
+            if x_channel is not None:
+                color[x_channel] = x_level
+            fills.append({"rect": [left, top, right, bottom], "color": color})
+    return fills
+
+
+def _stripes(
+    raw: Any, where: str, extent: int
+) -> list[tuple[int, int, int | None, int]]:
+    """Return ``(start, end, channel, level)`` spans covering ``extent``."""
+    if raw is None:
+        return [(0, extent, None, 0)]
+    if not isinstance(raw, dict):
+        raise SpecError(f"{where} must be an object")
+    _no_unknown(raw, {"channel", "width", "levels"}, where)
+    channel = raw.get("channel")
+    if not isinstance(channel, str) or channel not in _CHANNEL_INDEX:
+        raise SpecError(f"{where}: channel must be one of {sorted(_CHANNEL_INDEX)}")
+    width = _require(raw, "width", int, where)
+    levels = _require(raw, "levels", int, where)
+    if width < 1 or not 2 <= levels <= 256:
+        raise SpecError(f"{where}: width must be positive and levels within 2-256")
+    if -(-extent // width) > MAX_BACKDROP_FILLS:
+        raise SpecError(f"{where}: more than {MAX_BACKDROP_FILLS} bands")
+    spans: list[tuple[int, int, int | None, int]] = []
+    for start in range(0, extent, width):
+        step = min(start // width, levels - 1)
+        spans.append(
+            (
+                start,
+                min(start + width, extent),
+                _CHANNEL_INDEX[channel],
+                round(255 * step / (levels - 1)),
+            )
+        )
+    return spans
 
 
 def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:

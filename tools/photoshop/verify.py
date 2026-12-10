@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from psd_tools import PSDImage
 from psd_tools.api.effects import DropShadow
 from psd_tools.constants import BlendMode
@@ -65,13 +67,31 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
         layer = by_name.get(case["name"])
         if layer is not None:
             problems += _case(layer, case)
-    return problems
+    return problems + _backdrop(psd, resolved)
+
+
+def _backdrop(psd: PSDImage, resolved: dict[str, Any]) -> list[str]:
+    """Compare the background layer's pixels with the spec's backdrop fills."""
+    layer = next((x for x in psd if x.name == RESERVED_CASE_NAME), None)
+    pixels = None if layer is None else layer.numpy()
+    if pixels is None:
+        return ["the backdrop layer is missing or empty"]
+    width, height = resolved["canvas"]
+    want = np.zeros((height, width, 3), dtype=np.int32)
+    for fill in resolved["backdrop"]:
+        left, top, right, bottom = fill["rect"]
+        want[top:bottom, left:right] = fill["color"]
+    got = np.rint(pixels[..., :3] * 255).astype(np.int32)
+    if got.shape != want.shape:
+        return [f"backdrop is {got.shape[1]}x{got.shape[0]}, expected {width}x{height}"]
+    wrong = int((got != want).any(axis=-1).sum())
+    return [f"backdrop: {wrong} pixels differ from the spec"] if wrong else []
 
 
 def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     where = case["name"]
     problems: list[str] = []
-    _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+    problems += _extent(where, layer, case)
     _expect(problems, where, "opacity", layer.opacity, _byte(case["opacity"]), _BYTE)
     _expect(
         problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]), _BYTE
@@ -89,6 +109,54 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
         problems.append(f"{where}: expected only a DropShadow, found {found}")
         return problems
     return problems + _drop_shadow(where, effects[0], shadow)
+
+
+def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
+    """Check the layer's bounds, and for an unfeathered one its pixel alpha."""
+    problems: list[str] = []
+    left, top, right, bottom = case["rect"]
+    if case["feather"] == 0:
+        if case["shape"] == "rect":
+            _expect(problems, where, "bbox", list(layer.bbox), case["rect"])
+        pixels = layer.numpy()
+        alpha = None if pixels is None else float(pixels[..., 3].max())
+        _expect(
+            problems,
+            where,
+            "pixel alpha",
+            alpha,
+            _byte(case["alpha"]) / 255,
+            _BYTE / 255,
+        )
+        if case["shape"] == "rect":
+            return problems
+    # A feathered or curved edge reaches past the rectangle, centred on it.
+    bleft, btop, bright, bbottom = layer.bbox
+    centred = (
+        abs(bleft + bright - left - right) <= 1
+        and abs(btop + bbottom - top - bottom) <= 1
+    )
+    # An inscribed polygon's tips are anti-aliased, so each edge may fall a pixel short.
+    near = all(abs(a - b) <= 1 for a, b in zip(layer.bbox, case["rect"], strict=True))
+    spills = bleft < left and btop < top and bright > right and bbottom > bottom
+    if not (centred and (spills if case["feather"] > 0 else near)):
+        problems.append(
+            f"{where}: bbox {list(layer.bbox)} does not match the "
+            f"{case['shape']} in {case['rect']} with feather {case['feather']}"
+        )
+    if case["shape"] == "ellipse" and _corners_are_filled(layer):
+        problems.append(f"{where}: the layer's corners are as opaque as its centre")
+    return problems
+
+
+def _corners_are_filled(layer: Any) -> bool:
+    """Whether the layer's bounding-box corners are opaque, as a rectangle's are."""
+    pixels = layer.numpy()
+    if pixels is None:
+        return True
+    alpha = pixels[..., 3]
+    corners = (alpha[0, 0], alpha[0, -1], alpha[-1, 0], alpha[-1, -1])
+    return bool(max(corners) > 0.5 * alpha.max())
 
 
 def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:

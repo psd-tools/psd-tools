@@ -1,0 +1,21 @@
+{
+  "name": "drop-shadow-knockout",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 200, 230],
+  "cell": [100, 100],
+  "columns": 4,
+  "cases": [
+    {"name": "soft-fill100-ko", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 100, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "soft-fill50-ko", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "soft-fill0-ko", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 0, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "soft-fill100-open", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 100, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "alpha25-ko", "size": [40, 40], "color": [255, 220, 0], "alpha": 25, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "alpha50-ko", "size": [40, 40], "color": [255, 220, 0], "alpha": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "alpha75-ko", "size": [40, 40], "color": [255, 220, 0], "alpha": 75, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": true}},
+    {"name": "alpha50-open", "size": [40, 40], "color": [255, 220, 0], "alpha": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "alpha25-open", "size": [40, 40], "color": [255, 220, 0], "alpha": 25, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "alpha75-open", "size": [40, 40], "color": [255, 220, 0], "alpha": 75, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "soft-fill50-open", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 50, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}},
+    {"name": "soft-fill0-open", "size": [40, 32], "shape": "ellipse", "feather": 6, "color": [255, 220, 0], "fill": 0, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 6, "size": 8, "knockout": false}}
+  ]
+}

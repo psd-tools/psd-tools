@@ -1,0 +1,17 @@
+{
+  "name": "drop-shadow-spread",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 200, 230],
+  "cell": [140, 140],
+  "columns": 4,
+  "cases": [
+    {"name": "hard-spread0", "color": [255, 220, 0], "size": [60, 60], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 0}},
+    {"name": "hard-spread25", "color": [255, 220, 0], "size": [60, 60], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 25}},
+    {"name": "hard-spread50", "color": [255, 220, 0], "size": [60, 60], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 50}},
+    {"name": "hard-spread100", "color": [255, 220, 0], "size": [60, 60], "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 100}},
+    {"name": "soft-spread0", "color": [255, 220, 0], "size": [56, 44], "shape": "ellipse", "feather": 8, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 0}},
+    {"name": "soft-spread25", "color": [255, 220, 0], "size": [56, 44], "shape": "ellipse", "feather": 8, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 25}},
+    {"name": "soft-spread50", "color": [255, 220, 0], "size": [56, 44], "shape": "ellipse", "feather": 8, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 50}},
+    {"name": "soft-spread100", "color": [255, 220, 0], "size": [56, 44], "shape": "ellipse", "feather": 8, "drop_shadow": {"mode": "normal", "color": [200, 0, 0], "distance": 4, "size": 12, "spread": 100}}
+  ]
+}
