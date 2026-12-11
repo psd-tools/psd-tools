@@ -104,9 +104,9 @@ Preview versus drawing
 ^^^^^^^^^^^^^^^^^^^^^^
 
 ``PSDImage.composite()`` returns the stored preview when the document has one,
-has not been edited, and none of ``ignore_preview``, ``force`` or
-``layer_filter`` is given. Those arguments are how a test reaches the
-renderer. Otherwise it renders layers. Within a render,
+has not been edited, and none of ``ignore_preview``, ``force``,
+``layer_filter``, ``viewport`` or a non-default ``color`` or ``alpha`` is given.
+The first three are how a test reaches the renderer. Otherwise it renders layers. Within a render,
 ``force=True`` draws vector shapes with aggdraw instead of reading the layer's
 stored channel, which carries Photoshop's own rasterization. A change to the
 drawing code is invisible to the default mode, so verify both.

@@ -32,10 +32,7 @@ Currently supported effects:
   - Solid color, Softer or Precise; honors size, spread, range, opacity and
     blend mode. Gradient glows, contour and noise are not drawn
 
-Partially supported or limited effects:
-
-- Inner shadow, inner glow
-- These may render but with reduced accuracy
+Not drawn: inner shadow, inner glow, satin, bevel and emboss.
 
 The main function :py:func:`draw_stroke_effect` handles stroke rendering by:
 

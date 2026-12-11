@@ -8,4 +8,5 @@ Usage
     usage/opening-and-saving
     usage/layers
     usage/editing
+    usage/compositing
     usage/exporting

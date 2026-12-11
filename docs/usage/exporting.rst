@@ -18,53 +18,8 @@ Export layer and mask separately without composition::
     image = layer.topil()
     mask = layer.mask.topil()
 
-To composite specific layers, such as layers except for texts, use layer_filter
-option::
-
-    image = psd.composite(
-        layer_filter=lambda layer: layer.is_visible() and layer.kind != 'type')
-
-.. note::
-
-    Advanced compositing features require optional dependencies. Install with::
-
-        pip install psd-tools[composite]
-
-    These dependencies (``aggdraw``, ``scipy``) are needed for:
-
-    - Vector strokes
-    - Gradient and pattern fills
-    - Layer effects
-
-    Basic compositing works without them by using cached previews or simple
-    pixel-based operations. If a feature requires missing dependencies, an
-    ``ImportError`` with installation instructions will be raised.
-
-    Note that most layer effects are not supported. Adjustment layers have
-    limited support (BrightnessContrast, Levels, Curves, Exposure, Invert,
-    Posterize, Threshold). The compositing result may look different from
-    Photoshop.
-
-.. note::
-
-    Color mode caveats when compositing:
-
-    - Duotone and LAB blending is approximated, and warns when used.
-    - CMYK and LAB images are converted to sRGB through the embedded ICC
-      profile by default. Pass ``apply_icc=False`` to
-      :py:meth:`~psd_tools.PSDImage.composite` or
-      :py:meth:`~psd_tools.PSDImage.topil` to keep the document's
-      own colour space. A CMYK document without an embedded profile stays
-      in CMYK, which PNG cannot store; save it as TIFF or JPEG instead.
-    - Multichannel documents come back as a single-channel image, because PIL
-      has no multichannel mode and only the first spot channel survives the
-      conversion. Use :py:func:`psd_tools.composite.composite` to get every
-      channel as a NumPy array.
-    - Photoshop discards the layer records when it opens a multichannel
-      document and displays the merged image data, so compositing a
-      multichannel document that has layers does not reproduce what Photoshop
-      shows for the same file. Use
-      :py:meth:`~psd_tools.PSDImage.topil` for the merged data.
+Options such as ``layer_filter``, ``viewport`` and the backdrop, the effects
+that render, and colour-mode caveats are in :doc:`compositing`.
 
 .. _exporting-layers-as-png-files:
 

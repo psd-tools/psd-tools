@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+import psd_tools.composite as composite_module
 from psd_tools.api.layers import Group
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.utils import get_transparency_index, has_transparency
@@ -1017,3 +1018,42 @@ def test_new_writes_hdrt_only_at_depth_32(
     buffer.seek(0)
     reopened = PSDImage.open(buffer)
     assert reopened._record.color_mode_data.value == value
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"viewport": (0, 0, 10, 10)},
+        {"color": (1.0, 0.0, 0.0)},
+        {"alpha": 1.0},
+        {"color": 0.0},
+    ],
+)
+def test_composite_options_skip_preview(
+    kwargs: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    psd = PSDImage.open(full_name("layers/smartobject-layer.psd"))
+    assert psd.has_preview()
+    rendered: list[bool] = []
+    real = composite_module.composite_pil
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        rendered.append(True)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(composite_module, "composite_pil", spy)
+    actual = np.asarray(psd.composite(**kwargs))
+    assert rendered
+    expected = np.asarray(psd.composite(ignore_preview=True, **kwargs))
+    assert np.array_equal(actual, expected)
+
+
+def test_composite_default_backdrop_keeps_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psd = PSDImage.open(full_name("layers/smartobject-layer.psd"))
+    monkeypatch.setattr(
+        composite_module, "composite_pil", lambda *a, **k: pytest.fail("rendered")
+    )
+    psd.composite()
+    psd.composite(color=1.0, alpha=0.0)
