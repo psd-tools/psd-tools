@@ -13,14 +13,11 @@ from ..utils import full_name
 
 LAYER_MODES = ("multiply", "screen", "lineardodge", "dodge")
 NAMES = [
-    f"{effect}-{own}-{mode}-fill128-lop153"
+    f"{effect}-{own}-{mode}-fill128-lop{opacity}"
     for effect in ("grad", "patt")
     for own in ("nrml", "mltp", "scrn")
     for mode in LAYER_MODES
-] + [
-    f"{effect}-scrn-{mode}-fill128-lop255"
-    for effect in ("grad", "patt")
-    for mode in LAYER_MODES
+    for opacity in (153, 255)
 ]
 
 
