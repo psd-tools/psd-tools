@@ -9,4 +9,6 @@ Usage
     usage/layers
     usage/editing
     usage/compositing
+    usage/type-and-smart-objects
+    usage/low-level
     usage/exporting
