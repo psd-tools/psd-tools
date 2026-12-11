@@ -8,6 +8,9 @@ than copying it. The internal model of the layer structure is updated
 automatically. To bring a layer in from another document, copy it with
 ``copy_to()``.
 
+Editing goes through the high-level API; mutating the low-level structures under
+it is outside the contract (:doc:`/architecture`).
+
 The following methods are valid for both PSDImage and Group objects. Besides
 indexing, iteration, ``reversed()``, ``len()``, ``in`` and ``del group[i]``,
 they are the only list operations provided: ``sort()``, ``reverse()``, ``+=``,

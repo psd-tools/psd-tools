@@ -20,6 +20,9 @@ Changelog
   not supported. (#1221)
 - [docs] Add Installation and Supported features pages, replacing the feature lists on the
   index page. The table gives what each layer kind reads, composites and edits. (#1221)
+- [docs] Link the Working with layers and Modifying the layer structure pages to the
+  Architecture contracts, and point their type layer and smart object text at the new page.
+  (#1221)
 
 1.28.0 (2026-12-11)
 -------------------
