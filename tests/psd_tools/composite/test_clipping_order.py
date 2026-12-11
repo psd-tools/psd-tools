@@ -120,6 +120,17 @@ def test_independent_clips_without_transparency_shapes_in_cropped_render(
     )
 
 
+def test_grouped_clips_keep_the_viewport_cull(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    compositor = Compositor(
+        (0, 0, 4, 4), np.zeros((4, 4, 3)), np.zeros((4, 4, 1)), force=force
+    )
+    assert not compositor._accepts(psd[1], False)
+
+
 @pytest.mark.parametrize(
     "filename",
     [

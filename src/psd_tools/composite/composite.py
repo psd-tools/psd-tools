@@ -1035,6 +1035,7 @@ def _clips_beyond_bbox(layer: Layer) -> bool:
     return (
         layer.kind == "pixel"
         and layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
+        and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
         and bool(layer.clip_layers)
     )
 
