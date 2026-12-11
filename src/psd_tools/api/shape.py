@@ -395,7 +395,7 @@ class Origination:
             get_scalar(rect, key, float, None)
             for key in (b"Left", b"Top ", b"Rght", b"Btom")
         ]
-        if any(side is None for side in sides):
+        if any(side is None or not math.isfinite(side) for side in sides):
             return None
         return (sides[0], sides[1], sides[2], sides[3])  # type: ignore[return-value]
 

@@ -203,6 +203,7 @@ _OverlayDraw = Callable[[Layer, Any, int], tuple[np.ndarray | None, np.ndarray |
 def _draw_color_overlay(
     layer: Layer, descriptor: Any, channels: int
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
+    paint.check_fill_box(layer._psd, layer.bbox)
     return paint.draw_solid_color_fill(layer.bbox, layer._psd.color_mode, descriptor)
 
 
@@ -2189,6 +2190,9 @@ class Compositor:
                 color = fill_color
                 shape = fill_shape
                 if shape is None:
+                    # Reached without a fill check when the fill draws nothing,
+                    # such as a pattern the document does not hold.
+                    paint.check_fill_box(layer._psd, layer.bbox)
                     shape = np.ones((layer.height, layer.width, 1), dtype=np.float32)
         return color, shape
 

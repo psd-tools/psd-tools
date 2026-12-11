@@ -4,6 +4,10 @@ Changelog
 1.28.0 (unreleased)
 -------------------
 
+- [security] ``composite()`` raises only ``ValueError`` on a malformed vector mask, shape
+  bounding box or pattern channel count, and charges a solid fill at a layer's own box to
+  the allocation budget and per-axis limit instead of allocating without bound.
+
 - [fix] ``composite(force=True)`` now draws a solid-colour Outer Glow, Softer or Precise,
   with size, spread, range, opacity and blend mode. Gradient glows are still not drawn,
   and the Softer falloff is a gaussian approximation. (#382)

@@ -103,6 +103,7 @@ What it bounds
 - The canvas that ``composite()`` builds, and each canvas that a stroke size,
   vector stroke width or pattern scale grows. A layer effect over the budget is
   skipped; a vector stroke or fill layer over it raises.
+- Solid and gradient fills drawn at a layer's own box.
 
 What it does not bound
 ----------------------
@@ -110,7 +111,6 @@ What it does not bound
 - Parsing, which uses the separate limits above.
 - The total of a composite. Each allocation is checked on its own, and
   compositing holds several at once, in numbers that grow with the layer count.
-- Solid and gradient fills drawn at a layer's own box.
 
 Other limits
 ------------

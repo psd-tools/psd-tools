@@ -406,7 +406,8 @@ def _draw_path(
     # Group merged path components.
     paths: list[list] = []
     for subpath in layer.vector_mask.paths:
-        if subpath.operation == -1:
+        # -1 merges into the previous component; a leading one has none.
+        if subpath.operation == -1 and paths:
             paths[-1].append(subpath)
         else:
             paths.append([subpath])
@@ -425,6 +426,8 @@ def _draw_path(
         assert plane.shape == mask.shape
 
         op = subpath_list[0].operation
+        if op == -1:  # A leading merge has nothing to merge into; take it as a union.
+            op = 1
         if op == 0:  # Exclude = Union - Intersect.
             mask = mask + plane - 2 * mask * plane
         elif op == 1:  # Union (Combine).
