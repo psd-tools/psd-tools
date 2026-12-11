@@ -7,35 +7,11 @@ as described in specification_.
 .. _specification: https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/
 .. _psd-tools: https://github.com/psd-tools/psd-tools
 
-Installation
-------------
-
-Use `pip` to install the package::
-
-    pip install psd-tools
-
-For advanced layer compositing features, install with the ``composite`` extra::
-
-    pip install psd-tools[composite]
-
-This installs optional dependencies (``aggdraw``, ``scipy``)
-required for:
-
-- Vector shape and stroke rendering
-- Gradient and pattern fills
-- Layer effects rendering
-
-Basic compositing operations work without these dependencies by using cached
-previews or simple NumPy-based operations.
-
-.. note::
-
-    In order to extract images from 32bit PSD files PIL/Pillow must be built
-    with LITTLECMS or LITTLECMS2 support (``apt-get install liblcms2-2`` or
-    ``brew install little-cms2``)
-
 Getting started
 ---------------
+
+Install with ``pip install psd-tools``; see :doc:`installation` for the optional
+rendering extras.
 
 .. code-block:: python
 
@@ -48,39 +24,16 @@ Getting started
         print(layer)
         image = layer.composite()
 
-Check out the :doc:`usage` documentation for more examples.
-
-Features
---------
-
-Supported:
-
-* Read and write of the low-level PSD/PSB file structure
-* Raw layer image export in NumPy and PIL format
-
-Limited support:
-
-* Composition of basic pixel-based layers
-* Composition of fill layer effects
-* Vector masks
-* Editing of some layer attributes such as layer name
-* Basic editing of pixel layers and groups, such as adding or removing a layer
-* Blending modes except for dissolve
-* Drawing of bezier curves
-
-Not supported:
-
-* Editing of various layers such as type layers, shape layers, smart objects, etc.
-* Editing of texts in type layers
-* Composition of adjustment layers
-* Composition of many layer effects
-* Font rendering
+Check out the :doc:`usage` documentation for more examples, and
+:doc:`features` for what each layer kind supports.
 
 .. toctree::
     :caption: User guide
     :maxdepth: 1
 
+    installation
     usage
+    features
     untrusted
 
 .. toctree::

@@ -18,6 +18,8 @@ Changelog
 - [docs] Add a Compositing page to the user guide. It lists the layer effects, adjustment
   layers and blend modes that render, and corrects a note that said most effects were
   not supported. (#1221)
+- [docs] Add Installation and Supported features pages, replacing the feature lists on the
+  index page. The table gives what each layer kind reads, composites and edits. (#1221)
 
 1.28.0 (2026-12-11)
 -------------------
