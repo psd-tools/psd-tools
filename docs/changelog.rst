@@ -9,7 +9,7 @@ Changelog
   the allocation budget and per-axis limit instead of allocating without bound. (#1203)
 
 - [fix] ``OuterGlow.spread`` now returns the Spread the glow was set to, where it used to
-  return the jitter and so read ``0.0``. It equals ``choke``, which is a percent. (#1200)
+  return the jitter and so read ``0.0``. It equals ``choke``, which is a percent. (#1200, #1204)
 
 - [fix] ``composite(force=True)`` now draws a solid-colour Outer Glow, Softer or Precise,
   with size, spread, range, opacity and blend mode. Gradient glows are still not drawn,
