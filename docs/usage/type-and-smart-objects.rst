@@ -86,6 +86,8 @@ clockwise.
 
 An embedded PSD can be opened as a document::
 
+    from psd_tools import PSDImage
+
     if so.is_psd():
         with so.open() as f:
             embedded = PSDImage.open(f)

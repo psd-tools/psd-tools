@@ -8,9 +8,11 @@ expose a field.
 .. note::
 
     The structures are read-only by design. Mutating them under the high-level
-    API is outside the contract, and the API may keep reading cached values. After
-    an edit the API cannot see, call
-    :py:meth:`~psd_tools.PSDImage.mark_updated`. See :doc:`/architecture`.
+    API is outside the contract. After an edit the API cannot see,
+    :py:meth:`~psd_tools.PSDImage.mark_updated` marks the stored preview stale so
+    that it is rendered again. It does not refresh wrappers that already read the
+    record, such as a smart object or typesetting, so fetch those again or reopen
+    the file. See :doc:`/architecture`.
 
 Reaching the structures
 -----------------------
