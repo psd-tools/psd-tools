@@ -13,6 +13,8 @@ Changelog
 - [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
   ``alpha`` other than the default. It used to ignore them and return the stored preview.
   (#1221)
+- [docs] Add Type layers and smart objects and Low-level structures pages to the user guide.
+  (#1221)
 - [docs] Add a Compositing page to the user guide. It lists the layer effects, adjustment
   layers and blend modes that render, and corrects a note that said most effects were
   not supported. (#1221)
