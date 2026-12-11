@@ -28,9 +28,10 @@ needs a missing package raises ``ImportError`` with this install command. See
 32-bit documents
 ----------------
 
-Extracting images from 32-bit PSD files needs Pillow built with LittleCMS or
-LittleCMS2. Install the library before Pillow, for example
-``apt-get install liblcms2-2`` or ``brew install little-cms2``.
+Pillow's binary wheels bundle LittleCMS2, which converts 32-bit documents, so
+``pip install`` needs nothing more. Only a Pillow built from source needs the
+library installed first, for example ``apt-get install liblcms2-dev`` or
+``brew install little-cms2``.
 
 Installing from source
 ----------------------
