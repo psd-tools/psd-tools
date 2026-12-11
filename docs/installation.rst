@@ -25,14 +25,6 @@ Without them, the stored preview and pixel layers still render. A feature that
 needs a missing package raises ``ImportError`` with this install command. See
 :doc:`usage/compositing`.
 
-32-bit documents
-----------------
-
-Pillow's binary wheels bundle LittleCMS2, which converts 32-bit documents, so
-``pip install`` needs nothing more. Only a Pillow built from source needs the
-library installed first, for example ``apt-get install liblcms2-dev`` or
-``brew install little-cms2``.
-
 Installing from source
 ----------------------
 
