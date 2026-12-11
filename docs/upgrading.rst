@@ -14,7 +14,7 @@ optional dependencies that must be explicitly installed.
 
 **What changed:**
 
-- Dependencies ``aggdraw``, ``scipy``, and ``scikit-image`` are now optional
+- Dependencies ``aggdraw`` and ``scipy`` are now optional
 - Basic compositing with NumPy continues to work without these dependencies
 - Advanced features (vector masks, gradients, patterns, effects) require the composite extra
 
