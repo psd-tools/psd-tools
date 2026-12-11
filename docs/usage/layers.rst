@@ -43,19 +43,6 @@ Create a new group object.::
     group = psdimage.create_group(name="Group name")
     layer = group.create_pixel_layer(pil_image, name="Layer in group")
 
-:py:class:`~psd_tools.api.layers.TypeLayer` is a layer with texts::
-
-    print(layer.text)
-
-Typographic details such as fonts, character styles, and paragraph styles are
-available via the :py:attr:`~psd_tools.api.layers.TypeLayer.typesetting`
-property. See :py:mod:`~psd_tools.api.typesetting` for full API reference::
-
-    for paragraph in layer.typesetting:
-        print(paragraph.style.justification)
-        for run in paragraph:
-            print(run.text, run.style.font_name, run.style.font_size)
-
 :py:class:`~psd_tools.api.layers.ShapeLayer` draws a vector shape, and the
 shape information is stored in `vector_mask` and `origination` property.
 Other layers can also have shape information as a mask::
@@ -64,20 +51,14 @@ Other layers can also have shape information as a mask::
     for shape in layer.origination:
         print(shape)
 
-:py:class:`~psd_tools.api.layers.SmartObjectLayer` embeds or links an
-external file for non-destructive editing. The file content is accessible
-via `smart_object` property::
+:py:class:`~psd_tools.api.layers.TypeLayer` holds text, and
+:py:class:`~psd_tools.api.layers.SmartObjectLayer` embeds or links an external
+file; see :doc:`type-and-smart-objects`. Check ``layer.kind`` first::
 
-    import io
-    from PIL import Image
-    so = layer.smart_object
-    if so.detected_filetype in ('jpg', 'png'):
-        # External links are read from the current working directory by
-        # default; pass open(external_dir=...) to point at the directory that
-        # holds the linked files, or open(trust_full_path=True) for fully
-        # trusted PSDs to follow the absolute path stored in the file.
-        with so.open() as f:
-            image = Image.open(io.BytesIO(f.read()))
+    if layer.kind == 'type':
+        print(layer.text)
+    elif layer.kind == 'smartobject':
+        print(layer.smart_object.filename)
 
 :py:class:`~psd_tools.api.adjustments.SolidColorFill`,
 :py:class:`~psd_tools.api.adjustments.PatternFill`, and
@@ -96,3 +77,5 @@ read its stored background with
     for artboard in psdimage.artboards:
         image = artboard.composite()
         print(artboard.name, artboard.bbox, artboard.background.kind)
+
+See :doc:`/architecture` for how artboards clip the viewport when compositing.
