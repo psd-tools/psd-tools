@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import numpy as np
 
 from psd_tools.api import numpy_io
-from psd_tools.api.utils import check_pixel_size, dimension_limit
+from psd_tools.api.utils import (
+    check_pixel_size,
+    dimension_limit,
+    get_color_channels,
+)
 from psd_tools.color_convert import (
     cmyk_to_rgb,
     gray_to_cmyk,
@@ -236,6 +240,7 @@ def create_fill_desc(
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Create a fill image, laid out on ``anchor`` and drawn on ``viewport``."""
     if desc.classID == b"solidColorLayer":
+        check_fill_box(layer._psd, viewport)
         return draw_solid_color_fill(viewport, layer._psd.color_mode, desc)
     if desc.classID == b"patternLayer":
         return draw_pattern_fill(viewport, layer._psd, desc, anchor)
@@ -243,6 +248,25 @@ def create_fill_desc(
         _check_gradient_size(layer, viewport)
         return draw_gradient_fill(viewport, layer._psd.color_mode, desc, anchor)
     return None, None
+
+
+def check_fill_box(psd: Any, viewport: tuple[int, int, int, int]) -> None:
+    """Raise :class:`ValueError` when a solid fill drawn on ``viewport`` is over budget.
+
+    The box is a layer's own, read from the file, so it is bounded like a
+    gradient's: by the per-axis limit and the allocation budget.
+    """
+    width, height = viewport[2] - viewport[0], viewport[3] - viewport[1]
+    if width < 1 or height < 1:
+        return
+    check_pixel_size(
+        width,
+        height,
+        channels=get_color_channels(psd),
+        max_alloc_bytes=getattr(psd, "_max_alloc_bytes", None),
+        warn=False,
+        max_dimension=dimension_limit(psd.version),
+    )
 
 
 def _check_gradient_size(layer: "Layer", viewport: tuple[int, int, int, int]) -> None:
@@ -272,6 +296,7 @@ def create_fill(
         return None, None
     blocks = layer.tagged_blocks
     if (desc := blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING)) is not None:
+        check_fill_box(layer._psd, viewport)
         return draw_solid_color_fill(viewport, layer._psd.color_mode, desc)
     if (desc := blocks.get_data(Tag.PATTERN_FILL_SETTING)) is not None:
         return draw_pattern_fill(
@@ -282,6 +307,7 @@ def create_fill(
         return draw_gradient_fill(viewport, layer._psd.color_mode, desc)
     if (desc := blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)) is not None:
         if Key.Color in desc:
+            check_fill_box(layer._psd, viewport)
             return draw_solid_color_fill(viewport, layer._psd.color_mode, desc)
         elif Enum.Pattern in desc:
             return draw_pattern_fill(
@@ -467,9 +493,20 @@ def draw_pattern_fill(
     # never split off, and the array reached the canvas one plane too wide and
     # was rejected as inconsistent with it (#741).
     channels = numpy_io.get_pattern_color_channels(pattern)
-    if pixels.shape[2] > channels:
-        return pixels[:, :, :channels], pixels[:, :, -1:]
-    return pixels, None
+    color, shape = (
+        (pixels[:, :, :channels], pixels[:, :, -1:])
+        if pixels.shape[2] > channels
+        else (pixels, None)
+    )
+    # The slot layout is the file's. One plane is widened to the canvas; any
+    # other width has to be the canvas's own, which the compositor asserts.
+    expected = get_color_channels(psd)
+    if color.shape[2] not in (1, expected):
+        raise _UnreadableDescriptor(
+            f"Pattern {pattern_id!r} has {color.shape[2]} color channels, "
+            f"expected 1 or {expected}."
+        )
+    return color, shape
 
 
 def _vertical_overlay_geometry(
