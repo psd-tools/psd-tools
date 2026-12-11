@@ -77,18 +77,14 @@ Not supported:
 * Font rendering
 
 .. toctree::
-    :caption: Notes
+    :caption: User guide
     :maxdepth: 1
 
     usage
     untrusted
-    migration
-    changelog
-    contributing
-    architecture
 
 .. toctree::
-    :caption: Package reference
+    :caption: High-level API
     :maxdepth: 1
 
     reference/psd_tools
@@ -101,10 +97,11 @@ Not supported:
     reference/psd_tools.api.shape
     reference/psd_tools.api.smart_object
     reference/psd_tools.api.typesetting
-    reference/psd_tools.color_convert
-    reference/psd_tools.composite
-    reference/psd_tools.compression
-    reference/psd_tools.constants
+
+.. toctree::
+    :caption: Low-level PSD API
+    :maxdepth: 1
+
     reference/psd_tools.psd
     reference/psd_tools.psd.adjustments
     reference/psd_tools.psd.base
@@ -121,7 +118,25 @@ Not supported:
     reference/psd_tools.psd.patterns
     reference/psd_tools.psd.tagged_blocks
     reference/psd_tools.psd.vector
+
+.. toctree::
+    :caption: Utilities
+    :maxdepth: 1
+
+    reference/psd_tools.color_convert
+    reference/psd_tools.composite
+    reference/psd_tools.compression
+    reference/psd_tools.constants
     reference/psd_tools.terminology
+
+.. toctree::
+    :caption: Project
+    :maxdepth: 1
+
+    changelog
+    upgrading
+    architecture
+    contributing
 
 Indices and tables
 ------------------
