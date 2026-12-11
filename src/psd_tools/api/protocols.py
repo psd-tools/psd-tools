@@ -616,6 +616,8 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
         :param alpha: Backdrop alpha.
         :param layer_filter: Layer filter callable.
         :param ignore_preview: Whether to skip using pre-composed preview.
+            ``force``, ``layer_filter``, ``viewport`` and a non-default
+            ``color`` or ``alpha`` skip it too.
         :param apply_icc: Whether to apply ICC profile conversion.
         :return: PIL Image.
         """

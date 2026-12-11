@@ -492,7 +492,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         :param viewport: Viewport bounding box specified by (x1, y1, x2, y2)
             tuple. Default is the viewbox of the PSD.
         :param ignore_preview: Boolean flag to whether skip compositing when a
-            pre-composited preview is available.
+            pre-composited preview is available. The preview is also skipped
+            when ``force``, ``layer_filter``, ``viewport`` or a non-default
+            ``color`` or ``alpha`` is given.
         :param force: Boolean flag to force vector drawing.
         :param color: Backdrop color, as a scalar, a per-channel sequence, or a
             full ``(height, width, channels)`` array.
@@ -506,8 +508,17 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         """
         from psd_tools.composite import composite_pil  # noqa: PLC0415
 
+        custom_backdrop = (
+            color is not None and np.any(np.asarray(color) != 1.0)
+        ) or bool(np.any(np.asarray(alpha) != 0.0))
         if (
-            not (ignore_preview or force or layer_filter)
+            not (
+                ignore_preview
+                or force
+                or layer_filter
+                or viewport is not None
+                or custom_backdrop
+            )
             and self.has_preview()
             and not self.is_updated()
         ):

@@ -10,6 +10,9 @@ Changelog
 - [docs] Split the Usage page into five pages under ``usage/``; ``usage`` stays as the
   index. Links to a section of the old page, such as ``usage.html#command-line``, no longer
   resolve. (#1221)
+- [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
+  ``alpha`` other than the default. It used to ignore them and return the stored preview.
+  (#1221)
 - [docs] Add a Compositing page to the user guide. It lists the layer effects, adjustment
   layers and blend modes that render, and corrects a note that said most effects were
   not supported. (#1221)

@@ -14,17 +14,14 @@ Preview or render
 -----------------
 
 ``PSDImage.composite()`` returns the document's stored preview when it has one
-and the document has not been edited. Passing ``force``, ``ignore_preview`` or
-``layer_filter`` renders the layers instead::
+and the document has not been edited. Passing ``ignore_preview``, ``force``,
+``layer_filter``, ``viewport``, or a ``color`` or ``alpha`` other than the
+default renders the layers instead::
 
     image = psd.composite(ignore_preview=True)
 
 ``force=True`` also draws vector shapes instead of reading the pixels Photoshop
 stored with the layer.
-
-``viewport``, ``color`` and ``alpha`` apply only when the layers are rendered.
-Alone, they leave the stored preview in place, so pass ``ignore_preview=True``
-with them.
 
 Choosing what is drawn
 ----------------------
@@ -38,7 +35,7 @@ Choosing what is drawn
 ``viewport`` is an ``(x1, y1, x2, y2)`` box in document coordinates. It defaults
 to the canvas for a document and to the layer's bounding box for a layer::
 
-    image = psd.composite(viewport=(0, 0, 100, 100), ignore_preview=True)
+    image = psd.composite(viewport=(0, 0, 100, 100))
 
 A layer's effects can paint outside its bounding box. Pass
 ``include_effects=True`` to :py:meth:`Layer.composite()
@@ -52,7 +49,7 @@ Backdrop
 ``color`` and ``alpha`` set what the layers are drawn over, in the range 0 to 1.
 ``color`` is a scalar, one value per channel, or a full array::
 
-    image = psd.composite(color=(1.0, 0.0, 0.0), alpha=1.0, ignore_preview=True)
+    image = psd.composite(color=(1.0, 0.0, 0.0), alpha=1.0)
 
 The default is a white, fully transparent backdrop for a document.
 
