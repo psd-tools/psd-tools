@@ -4,24 +4,14 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
-- [docs] Group the documentation index into User guide, High-level API, Low-level PSD API,
-  Utilities and Project sections, and rename the Migration Guide to ``upgrading``. The old
-  ``migration`` URL still points to it. (#1221)
-- [docs] Split the Usage page into five pages under ``usage/``; ``usage`` stays as the
-  index. Links to a section of the old page, such as ``usage.html#command-line``, no longer
-  resolve. (#1221)
+- [docs] Restructure the documentation: the index groups pages into User guide, High-level API,
+  Low-level PSD API, Utilities and Project, and the Migration Guide is now ``upgrading``
+  (the old ``migration`` URL still points to it). Usage is split into pages under ``usage/``,
+  with new Compositing, Type layers and smart objects, and Low-level structures pages, plus
+  Installation and Supported features pages. Links to a section of the old page, such as
+  ``usage.html#command-line``, no longer resolve. (#1221)
 - [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
   ``alpha`` other than the default. It used to ignore them and return the stored preview.
-  (#1221)
-- [docs] Add Type layers and smart objects and Low-level structures pages to the user guide.
-  (#1221)
-- [docs] Add a Compositing page to the user guide. It lists the layer effects, adjustment
-  layers and blend modes that render, and corrects a note that said most effects were
-  not supported. (#1221)
-- [docs] Add Installation and Supported features pages, replacing the feature lists on the
-  index page. The table gives what each layer kind reads, composites and edits. (#1221)
-- [docs] Link the Working with layers and Modifying the layer structure pages to the
-  Architecture contracts, and point their type layer and smart object text at the new page.
   (#1221)
 
 1.28.0 (2026-12-11)
