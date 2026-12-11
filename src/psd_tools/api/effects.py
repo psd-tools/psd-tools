@@ -319,7 +319,7 @@ class _ColorMixin(_EffectProtocol):
 class _ChokeNoiseMixin(_ColorMixin):
     @property
     def choke(self) -> float:
-        """Choke level in pixels."""
+        """Choke level in percent."""
         return get_scalar(self.descriptor, Key.ChokeMatte, float, 0.0)
 
     @property
@@ -493,8 +493,8 @@ class OuterGlow(_GlowEffect):
 
     @property
     def spread(self) -> float:
-        """Spread level in percent."""
-        return get_scalar(self.descriptor, Key.ShadingNoise, float, 0.0)
+        """Spread level in percent, the same value as `choke`."""
+        return self.choke
 
 
 @register(Klass.InnerGlow.value)

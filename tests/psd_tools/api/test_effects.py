@@ -117,6 +117,20 @@ def test_outer_glow(fixture: PSDImage) -> None:
     assert effect.gradient is None
 
 
+@pytest.mark.parametrize(
+    "name, spread", [("softer-spread", 50.0), ("precise-spread", 25.0)]
+)
+def test_outer_glow_spread_is_the_choke_not_the_jitter(
+    name: str, spread: float
+) -> None:
+    psd = PSDImage.open(full_name(f"effects/outer-glow-{name}.psd"))
+    effect = next(layer for layer in psd if layer.name == "obj").effects[0]
+    assert isinstance(effect, effects.OuterGlow)
+    assert effect.quality_jitter == 0.0
+    assert effect.spread == spread
+    assert effect.choke == spread
+
+
 def test_inner_glow(fixture: PSDImage) -> None:
     effect = fixture[4].effects[0]
     assert isinstance(effect, effects.InnerGlow)
