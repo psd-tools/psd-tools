@@ -1,6 +1,13 @@
 Changelog
 =========
 
+1.29.0 (unreleased)
+-------------------
+
+- [docs] Group the documentation index into User guide, High-level API, Low-level PSD API,
+  Utilities and Project sections, and rename the Migration Guide to ``upgrading``. The old
+  ``migration`` URL still points to it. (#1221)
+
 1.28.0 (2026-12-11)
 -------------------
 
