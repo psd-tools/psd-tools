@@ -69,6 +69,69 @@ def test_photoshop_clipping_order(filename: str, force: bool) -> None:
 
 
 @pytest.mark.parametrize(
+    "case",
+    [
+        "normal",
+        "half",
+        "multiply",
+        "screen",
+        "dodge",
+        "mask",
+        "maskhalf-clear",
+        "maskhalf-half",
+        "maskhalf-multiply",
+        "small",
+        "opacity",
+        "fill",
+        "basemultiply",
+        "flag1",
+    ],
+)
+def test_photoshop_independent_clips_without_transparency_shapes(
+    case: str, force: bool
+) -> None:
+    psd = PSDImage.open(
+        full_name(f"clipping-order/clipping-independent-no-shapes-{case}.psd")
+    )
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    np.testing.assert_allclose(
+        render(psd, force).astype(float),
+        np.asarray(expected.convert("RGBA"), dtype=float),
+        atol=1,
+    )
+
+
+@pytest.mark.parametrize("viewport", [(0, 0, 4, 4), (0, 0, 32, 4), (2, 20, 5, 31)])
+def test_independent_clips_without_transparency_shapes_in_cropped_render(
+    viewport: tuple[int, int, int, int], force: bool
+) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    left, top, right, bottom = viewport
+    cropped = psd.composite(
+        viewport=viewport, ignore_preview=True, force=force, apply_icc=False
+    )
+    assert cropped is not None
+    np.testing.assert_array_equal(
+        np.asarray(cropped.convert("RGBA")),
+        render(psd, force)[top:bottom, left:right],
+    )
+
+
+def test_grouped_clips_keep_the_viewport_cull(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd[1].tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    compositor = Compositor(
+        (0, 0, 4, 4), np.zeros((4, 4, 3)), np.zeros((4, 4, 1)), force=force
+    )
+    assert not compositor._accepts(psd[1], False)
+
+
+@pytest.mark.parametrize(
     "filename",
     [
         "smart-overlay-10.psd",
