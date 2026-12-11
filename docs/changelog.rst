@@ -8,7 +8,8 @@ Changelog
   Low-level PSD API, Utilities and Project, and the Migration Guide is now ``upgrading``
   (the old ``migration`` URL still points to it). Usage is split into pages under ``usage/``,
   with new Compositing, Type layers and smart objects, and Low-level structures pages, plus
-  Installation and Supported features pages. Links to a section of the old page, such as
+  Installation and Supported features pages, and the guide links to the Architecture
+  contracts. Links to a section of the old page, such as
   ``usage.html#command-line``, no longer resolve. (#1221)
 - [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
   ``alpha`` other than the default. It used to ignore them and return the stored preview.

@@ -53,10 +53,12 @@ Other layers can also have shape information as a mask::
 
 :py:class:`~psd_tools.api.layers.TypeLayer` holds text, and
 :py:class:`~psd_tools.api.layers.SmartObjectLayer` embeds or links an external
-file; see :doc:`type-and-smart-objects`::
+file; see :doc:`type-and-smart-objects`. Check ``layer.kind`` first::
 
-    print(layer.text)
-    data = layer.smart_object.data
+    if layer.kind == 'type':
+        print(layer.text)
+    elif layer.kind == 'smartobject':
+        print(layer.smart_object.filename)
 
 :py:class:`~psd_tools.api.adjustments.SolidColorFill`,
 :py:class:`~psd_tools.api.adjustments.PatternFill`, and
