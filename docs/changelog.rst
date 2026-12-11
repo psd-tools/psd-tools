@@ -1,180 +1,66 @@
 Changelog
 =========
 
-1.28.0 (unreleased)
+1.28.0 (2026-12-11)
 -------------------
-
-- [security] ``composite()`` raises only ``ValueError`` on a malformed vector mask, shape
-  bounding box or pattern channel count, and charges a solid fill at a layer's own box to
-  the allocation budget and per-axis limit instead of allocating without bound. (#1203)
-
-- [fix] ``composite()`` now clips the clip layers of a pixel base with Transparency Shapes
-  Layer off to its masks and opacity rather than its alpha, as Photoshop does, when Blend
-  Clipped Layers as Group is also off. (#1212)
-
-- [fix] ``OuterGlow.spread`` now returns the Spread the glow was set to, where it used to
-  return the jitter and so read ``0.0``. It equals ``choke``, which is a percent. (#1200, #1204)
-
-- [fix] ``composite(force=True)`` now draws a solid-colour Outer Glow, Softer or Precise,
-  with size, spread, range, opacity and blend mode. Gradient glows are still not drawn,
-  and the Softer falloff is a gaussian approximation. (#382)
-
-- [fix] Compositing a document whose groups carry strokes but no drop shadows retains half
-  as many group canvases until the pass ends. (#1072)
-
-- [fix] An overlay or inner stroke on a layer with a non-Normal blend mode keeps its own
-  blend mode and no longer passes through the layer's, and the Fill scale now applies to
-  layers with effects. "Blend Interior Effects as Group" on is unchanged. (#1190, #1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on pixel layers that carry clip layers, and a Color
-  Dodge base honours "Blend Clipped Layers as Group" off. (#1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on pixel layers clipped to a partially transparent
-  base. (#1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  on pixel layers with a shallow or deep knockout when Transparency Shapes Layer is on.
-  (#1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on pixel layers with a vector mask. (#1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on CMYK and Grayscale pixel layers, as on RGB. (#1066)
-
-- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
-  and Transparency Shapes Layer on 16- and 32-bit RGB pixel layers, as on 8-bit. (#1066)
-
-- [fix] Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill and
-  Transparency Shapes Layer on RGB8 pixel layers, as Color Dodge already does.
-  CMYK, Grayscale, effects and vector masks are unchanged. (#1066)
-
-- [fix] "Blend Clipped Layers as Group" off is honoured for a pixel base without
-  overlay effects: clips now blend with the canvas the base's mode produces, as in
-  Photoshop. Groups, knockout, Color Dodge and Stroke bases and overlays keep the
-  previous order. (#1065)
-
-- [fix] A lone Gradient or Color Overlay of any blend mode or opacity now
-  paints beneath the clipped layers when "Blend Interior Effects as Group" is on and
-  "Blend Clipped Layers as Group" is off, as in Photoshop. Other effects and clip
-  kinds keep the previous order. (#1065)
-
-- [docs] Add a usage recipe that exports each eligible layer as a PNG with a JSON index,
-  and states what such standalone previews do not promise. (#1053)
-
-- [fix] A solid fill's drop shadow cast past the canvas edge is no longer culled or clipped
-  by a group canvas when the viewport extends beyond the canvas. (#1177)
-
-- [fix] ``composite()`` rounds exported alpha to the nearest byte, halves up, as
-  Photoshop does, instead of truncating. Float roundoff just below opaque no longer
-  exports 254, in every bit depth and every mode whose image carries alpha. Fractional
-  alphas can differ by one level from earlier releases. (#1064)
-
-- [fix] ``update_mask()`` and ``update_mask_from_array()`` now drop a stored real mask,
-  so the new mask is what ``toarray("mask")`` and compositing use. Affects layers whose
-  mask has the real-mask flag set. (#1119)
-
-- [docs] The API reference now states the unit of a live shape's ``bbox`` and an
-  artboard's ``bbox`` (pixels) and of ``SmartObject.resolution`` (pixels per inch).
-  No behaviour changes. (#1086, #1087, #1088, #1089)
-
-- [docs] The API reference now documents the previously missing enums, classes and
-  helpers that other pages already cross-reference, including the adjustment,
-  typesetting and descriptor-block types. No behaviour changes. (#1082, #1143)
-
-- [fix] A drop shadow with Spread on a feathered or semi-transparent layer now grows
-  from the faintest edge, as Photoshop does, not from its brightest. Affects any
-  render of such a layer with Spread above 0. (#1075)
-
-- [fix] A drop shadow of a full-canvas solid fill under a mask is now cast from past
-  the canvas edge, as Photoshop does, so it shades the edges opposite its offset.
-  Affects any render of such a layer. (#1156)
-
-- [fix] A drop shadow of a solid fill with a feathered mask is now cast from the
-  blurred silhouette, bleed included, not clipped to the layer's box. Affects
-  ``force=True`` renders and any fill whose box is cropped to its mask. (#1137)
-
-- [fix] A drop shadow in Color Burn, Color Dodge, Linear Burn, Linear Dodge, Linear Light,
-  Vivid Light, Hard Mix or Difference now blends as Photoshop does. Affects any
-  render of a layer with such a shadow. (#1076)
-
-- [fix] An effect that is enabled but not marked present, as other writers and some
-  Photoshop files store it, is now listed and drawn, as Photoshop does. Affects
-  ``layer.effects`` and ``force=True`` renders. (#1149)
-
-- [fix] A drop shadow cast into view from a layer far outside it is now drawn, not
-  dropped for exceeding ``max_alloc_bytes`` (#1074)
-
-- [fix] Multi-effect lists take precedence over stale single effects for shadows,
-  color and gradient overlays, and strokes, including empty or disabled lists.
-  Files edited across Photoshop versions or by other tools may now list fewer
-  effects and render without the stale one. (#1148)
-
-- [fix] Independently blended clipping can follow Color Overlay on Smart Objects,
-  including masked, translucent clips using supported color blend modes and
-  adjustments. Effects without painters no longer prevent this ordering; they
-  remain undrawn. (#1146)
-
-- [docs] Fix stale prose cross-references and docutils syntax warnings in
-  documentation and docstrings (#1082, #1142)
-
-- [fix] A drop shadow is now cast from a shape's vector stroke as well as its fill when
-  the shape is redrawn (``force=True``, or no stored pixels). Before, it followed the
-  fill alone, and a stroke-only shape cast nothing (#1070)
-
-- [fix] A drop shadow set to knock out is now also cut under the layer's stroke
-  effect. Before, the shadow showed through a semi-transparent stroke band (#1139)
-
-- [fix] Aligned vertical Smooth and full-smoothness Classic gradient overlays
-  with zero offsets and integer endpoints now use layer height rather than width.
-  Color interpolation remains approximate (#1138)
-
-- [fix] ``composite()`` now renders a layer mask's Feather. A layer with both a user and
-  a vector mask, a vector mask over a fill, or a mask read from a real channel still
-  renders unfeathered (#326)
-
-- [fix] A document with fewer merged-image planes than its header declares, such as a
-  truncated bitmap, now raises ``ValueError`` from ``numpy()`` and ``composite()``
-  instead of ``IndexError`` (#1123)
-
-- [fix] A gradient fill layer with a forged bbox now raises ``ValueError`` over
-  ``max_alloc_bytes`` instead of allocating until the process is killed. A very large
-  gradient layer, over about 33 megapixels at the default budget, now needs a higher
-  ``max_alloc_bytes`` (#1129)
-
-- [fix] Adding layers to a layerless RGBA or LA document retains its merged
-  transparency, including after saving and reopening the empty document (#1120, #1127)
-
-- [fix] A tagged block parser that fails with any exception now falls back to the raw
-  bytes instead of aborting ``PSDImage.open()``; layer-structure blocks still raise (#1112)
-
-- [api] ``SmartObject.open()`` and ``SmartObject.data`` on
-  an alias link raise ``ValueError`` instead of ``NotImplementedError``. Callers that
-  catch ``NotImplementedError`` must catch ``ValueError`` instead (#1111)
-
-- [api] Add ``toarray()`` on ``PSDImage`` and layers (``numpy()`` stays as an alias),
-  ``PSDImage.fromarray()``, ``Layer.create_mask_from_array()`` and
-  ``Layer.update_mask_from_array()``, the array counterparts of the PIL entry points
-  (#995)
 
 - [api] **Backwards-incompatible.** Remove the APIs deprecated in 1.27.0:
   ``Layer.move_to_group()`` (use ``move_to()``), ``Group.group_layers()``
-  (``parent.create_group()``), ``Layer.delete_layer()``
-  (``layer.parent.remove(layer)``), ``Layer.clipping_layer`` (``clipping``) and
-  ``Effect.value`` (``Effect.descriptor``) (#1008)
+  (``parent.create_group()``), ``Layer.delete_layer()`` (``layer.parent.remove(layer)``),
+  ``Layer.clipping_layer`` (``clipping``) and ``Effect.value`` (``Effect.descriptor``).
+  (#1008)
 
-- [docs] ``PSDImage`` is documented once, under ``psd_tools``; the
-  ``psd_tools.api`` page is now an overview that links to it. The package-level
-  warnings are documented there too (#1115)
+- [api] ``SmartObject.open()`` and ``SmartObject.data`` on an alias link raise
+  ``ValueError`` instead of ``NotImplementedError``; callers catching the latter must
+  catch ``ValueError``. (#1111)
 
-- [fix] A shape or fill layer that falls back to its stored pixels when its fill
-  cannot be read is no longer masked or stroked a second time under
-  ``force=True`` (#1059, #1116)
+- [api] Add ``toarray()`` on ``PSDImage`` and layers (``numpy()`` stays as an alias),
+  ``PSDImage.fromarray()``, ``Layer.create_mask_from_array()`` and
+  ``Layer.update_mask_from_array()``. (#995)
 
-- [fix] An inner stroke on a curved edge no longer fully covers pixels at its
-  inner ridge that should be only partly covered (#957, #1125)
+- [security] ``composite()`` raises only ``ValueError`` on a malformed vector mask, shape
+  bounding box or pattern channel count, and budgets a solid fill's size. A gradient layer
+  over about 33 megapixels now needs a higher ``max_alloc_bytes``. (#1203, #1129)
+
+- [fix] Malformed files fail cleanly: a truncated merged image raises ``ValueError``
+  instead of ``IndexError``, and a tagged block parser that raises falls back to raw
+  bytes instead of aborting ``PSDImage.open()``. (#1123, #1112)
+
+- [fix] ``composite(force=True)`` draws a solid-colour Outer Glow; gradient glows are
+  still not drawn. ``OuterGlow.spread`` now returns the Spread, not the jitter. (#382, #1200)
+
+- [fix] Drop shadows match Photoshop more closely: eight blend modes, Spread on feathered
+  layers, full-canvas and feathered fills, the layer's own stroke and its knockout, and
+  shadows cast from past the canvas edge or from a distant layer. (#1076, #1075, #1156,
+  #1137, #1070, #1139, #1074, #1177)
+
+- [fix] Color Dodge, Linear Dodge, Color Burn, Linear Burn and Vivid Light respect Fill
+  and Transparency Shapes Layer on pixel layers in every mode and bit depth, with vector
+  masks, knockout or clip layers. Overlays and inner strokes keep their own blend mode.
+  (#1066, #1190)
+
+- [fix] Clipping follows Photoshop: "Blend Clipped Layers as Group" off, a lone overlay
+  beneath its clips, Transparency Shapes Layer off on the base, and Smart Object bases.
+  (#1065, #1212, #1146)
+
+- [fix] Effects that are enabled but not marked present are drawn, and multi-effect lists
+  take precedence over stale single effects. Files edited across versions may render
+  differently. (#1149, #1148)
+
+- [fix] ``composite()`` renders a layer mask's Feather, rounds exported alpha to the
+  nearest byte (fractional alphas can differ by one level), and corrects vertical
+  gradient overlays and curved inner strokes. (#326, #1064, #1138, #957)
+
+- [fix] ``update_mask()`` drops a stored real mask; a stored-pixel fallback is no longer
+  masked or stroked twice under ``force=True``; a layerless RGBA document keeps its
+  alpha once layers are added. (#1119, #1059, #1120)
+
+- [fix] Compositing a document with grouped strokes retains half as many group canvases.
+  (#1072)
+
+- [docs] Add a layer-PNG export recipe, state the units of live shape and artboard
+  ``bbox`` and ``SmartObject.resolution``, document the missing reference types, and
+  document ``PSDImage`` once under ``psd_tools``. (#1053, #1086, #1082, #1115)
 
 1.27.0 (2026-11-18)
 -------------------
