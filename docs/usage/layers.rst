@@ -69,6 +69,7 @@ external file for non-destructive editing. The file content is accessible
 via `smart_object` property::
 
     import io
+    from PIL import Image
     so = layer.smart_object
     if so.detected_filetype in ('jpg', 'png'):
         # External links are read from the current working directory by
