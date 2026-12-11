@@ -69,6 +69,37 @@ def test_photoshop_clipping_order(filename: str, force: bool) -> None:
 
 
 @pytest.mark.parametrize(
+    "case",
+    [
+        "normal",
+        "half",
+        "multiply",
+        "screen",
+        "dodge",
+        "mask",
+        "small",
+        "opacity",
+        "fill",
+        "basemultiply",
+        "flag1",
+    ],
+)
+def test_photoshop_independent_clips_without_transparency_shapes(
+    case: str, force: bool
+) -> None:
+    psd = PSDImage.open(
+        full_name(f"clipping-order/clipping-independent-no-shapes-{case}.psd")
+    )
+    expected = psd.topil(apply_icc=False)
+    assert expected is not None
+    np.testing.assert_allclose(
+        render(psd, force).astype(float),
+        np.asarray(expected.convert("RGBA"), dtype=float),
+        atol=1,
+    )
+
+
+@pytest.mark.parametrize(
     "filename",
     [
         "smart-overlay-10.psd",

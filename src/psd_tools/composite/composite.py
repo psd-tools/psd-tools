@@ -1539,9 +1539,19 @@ class Compositor:
         pixel, then interpolated into the canvas by the base's real coverage.
         """
         everywhere = np.ones_like(source.alpha)
+        # Without Transparency Shapes Layer the clips cover the whole canvas,
+        # limited by the base's masks and opacity, and the base goes on with
+        # its own alpha (#1212).
+        ignores_shape = (
+            base.kind == "pixel"
+            and base.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
+            and source.opacity > 0
+        )
         scratch = self.child(self._viewport, self._color, self._alpha)
         scratch._composite_source(
-            replace(
+            replace(source, alpha=source.alpha / source.opacity, mask=source.shape_mask)
+            if ignores_shape
+            else replace(
                 source,
                 shape=everywhere,
                 alpha=everywhere,
@@ -1553,7 +1563,7 @@ class Compositor:
         )
         for clip_layer in clip_layers:
             scratch.apply(clip_layer, clip_compositing=True)
-        coverage = source.alpha
+        coverage = everywhere * source.mask if ignores_shape else source.alpha
         alpha_b, color_b = self._alpha, self._color
         self._shape_g = cast(
             np.ndarray, utils.union(self._shape_g, scratch.shape * source.shape)

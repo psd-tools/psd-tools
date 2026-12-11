@@ -8,6 +8,10 @@ Changelog
   bounding box or pattern channel count, and charges a solid fill at a layer's own box to
   the allocation budget and per-axis limit instead of allocating without bound. (#1203)
 
+- [fix] ``composite()`` now clips the clip layers of a pixel base with Transparency Shapes
+  Layer off to its masks and opacity rather than its alpha, as Photoshop does, when Blend
+  Clipped Layers as Group is also off. (#1212)
+
 - [fix] ``OuterGlow.spread`` now returns the Spread the glow was set to, where it used to
   return the jitter and so read ``0.0``. It equals ``choke``, which is a percent. (#1200, #1204)
 
