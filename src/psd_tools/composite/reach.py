@@ -12,7 +12,7 @@ from psd_tools.api.layers import Artboard, FillLayer, GroupMixin, Layer
 from psd_tools.api.utils import dimension_limit
 from psd_tools.composite import feather, masks, utils, vector
 from psd_tools.composite.effects import drop_shadow_bbox, stroke_bbox
-from psd_tools.constants import GlowTechnique, StrokeAlignment
+from psd_tools.constants import GlowTechnique, StrokeAlignment, Tag
 from psd_tools.terminology import Key
 
 logger = logging.getLogger(__name__)
@@ -265,11 +265,25 @@ def effect_reach(
 ContentBBoxes = dict[int, tuple[int, int, int, int]]
 
 
+def clips_beyond_bbox(layer: Layer) -> bool:
+    """Whether the layer's clips can paint outside its own box (#1212, #1217)."""
+    return (
+        layer.kind == "pixel"
+        and layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
+        and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
+        and bool(layer.clip_layers)
+    )
+
+
 def paint_bbox(layer: Layer, memo: ContentBBoxes) -> tuple[int, int, int, int]:
     """Every box ``layer`` and everything inside it can put paint on."""
     bbox = effect_reach(layer, memo)
     if isinstance(layer, GroupMixin):
         bbox = utils.union_bbox(bbox, content_bbox(layer, memo))
+    elif clips_beyond_bbox(layer):
+        for clip in layer.clip_layers:
+            if clip.is_visible():
+                bbox = utils.union_bbox(bbox, paint_bbox(clip, memo))
     return bbox
 
 
@@ -291,10 +305,10 @@ def content_bbox(
     which Photoshop's own render leaves empty.
 
     The children counted are the ones ``Group.extract_bbox()`` counts, so the
-    box can only grow and never move. A clipping child is left out because it
-    cannot paint outside the layer it clips to:
-    :py:meth:`Compositor._apply_clip_layers` keeps its color and discards its
-    coverage, and that layer is a non-clipping child already counted.
+    box can only grow and never move. Clipping children are normally bounded
+    by the base layer they clip to, except when :py:func:`clips_beyond_bbox`
+    holds, in which case :py:func:`paint_bbox` counts their extents through
+    the base child (#1217).
 
     Visibility is read the way ``Group.bbox`` reads it and not the way
     ``layer_filter`` does, so a child the filter excludes is measured here, as
