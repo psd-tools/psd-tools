@@ -93,6 +93,18 @@ def install_dir(subdir: str) -> Path:
     return target
 
 
+def install(psd: Path, target: Path) -> Path:
+    """Move a copy of ``psd`` into ``target``, replacing a same-named file or link."""
+    dest = target / psd.name
+    staging = target / f".staging-{psd.name}"
+    try:
+        shutil.copy(psd, staging)
+        os.replace(staging, dest)
+    finally:
+        staging.unlink(missing_ok=True)
+    return dest
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command line; return the process exit status."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -114,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         "Windows: path of Photoshop.exe",
     )
     args = parser.parse_args(argv)
-    if args.check and (args.out or args.install):
+    if args.check and (args.out or args.install is not None):
         parser.error("--check takes neither --out nor --install")
     if not args.check and args.out is None:
         parser.error("--out is required unless --check is given")
@@ -125,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         target = install_dir(args.install) if args.install is not None else None
         out_path = author(args.spec, args.out, args.app)
         if target is not None:
-            out_path = Path(shutil.copy(out_path, target / out_path.name))
+            out_path = install(out_path, target)
     except (spec.SpecError, runner.AuthoringError, json.JSONDecodeError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

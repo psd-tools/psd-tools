@@ -143,3 +143,41 @@ def test_a_bad_install_folder_fails_before_photoshop_runs(
     argv = [str(SPEC_PATH), "--out", str(tmp_path), "--install", "missing"]
     assert author.main(argv) == 1
     assert "--install 'missing'" in capsys.readouterr().err
+
+
+def test_install_replaces_a_file_and_never_writes_through_a_link(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "effects"
+    target.mkdir()
+    outside = tmp_path / "outside.psd"
+    outside.write_bytes(b"keep")
+    (target / FIXTURE.name).symlink_to(outside)
+    dest = author.install(FIXTURE, target)
+    assert dest == target / FIXTURE.name
+    assert not dest.is_symlink()
+    assert dest.read_bytes() == FIXTURE.read_bytes()
+    assert outside.read_bytes() == b"keep"
+    assert [p.name for p in target.iterdir()] == [FIXTURE.name]
+
+
+def test_main_installs_the_authored_psd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "psd_files"
+    (root / "effects").mkdir(parents=True)
+    (root / "effects" / FIXTURE.name).write_bytes(b"stale")
+    monkeypatch.setattr(author, "FIXTURE_ROOT", root.resolve())
+    monkeypatch.setattr(
+        runner,
+        "run",
+        lambda resolved, out_path, app: shutil.copy(FIXTURE, out_path) and "28.0.1",
+    )
+    argv = [str(SPEC_PATH), "--out", str(tmp_path / "out"), "--install", "effects"]
+    assert author.main(argv) == 0
+    assert (root / "effects" / FIXTURE.name).read_bytes() == FIXTURE.read_bytes()
+
+
+def test_check_rejects_an_empty_install_value() -> None:
+    with pytest.raises(SystemExit):
+        author.main([str(SPEC_PATH), "--check", "--install", ""])
