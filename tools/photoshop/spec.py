@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -72,6 +73,7 @@ TECHNIQUES = ("softer", "precise")
 
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
 RESERVED_CASE_NAME = "Background"
+TWIN_SUFFIX = "-off"
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
 _CASE_KEYS = {
     "name",
@@ -84,6 +86,7 @@ _CASE_KEYS = {
     "fill",
     "drop_shadow",
     "outer_glow",
+    "twin",
 }
 _GROUP_KEYS = {
     "name",
@@ -130,7 +133,8 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     if columns < 1 or not raw_cases:
         raise SpecError("spec needs at least one column and one case")
 
-    rows = -(-len(raw_cases) // columns)
+    slots = sum(1 + (_wants_twin(r)) for r in raw_cases)
+    rows = -(-slots // columns)
     width, height = columns * cell_w, rows * cell_h
     if max(width, height) > MAX_CANVAS_SIDE:
         raise SpecError(f"canvas {width}x{height} exceeds {MAX_CANVAS_SIDE}px a side")
@@ -139,8 +143,10 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
 
     cases: list[dict[str, Any]] = []
     seen: set[str] = set()
+    reserved: set[str] = set()
     for index, raw in enumerate(raw_cases):
-        cell = [(index % columns) * cell_w, (index // columns) * cell_h]
+        slot = len(cases)
+        cell = _cell(slot, columns, cell_w, cell_h)
         if isinstance(raw, dict) and ("children" in raw or "origin" in raw):
             case = _group(raw, index, cell, (cell_w, cell_h))
         else:
@@ -155,11 +161,29 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
             left = cell[0] + (cell_w - size_w) // 2
             top = cell[1] + (cell_h - size_h) // 2
             case["rect"] = [left, top, left + size_w, top + size_h]
-        for layer_name in _names(case):
-            if layer_name in seen:
-                raise SpecError(f"duplicate case name {layer_name!r}")
-            seen.add(layer_name)
-        cases.append(case)
+        group = [case]
+        if case["twin"] is not None:
+            if not isinstance(spec.get("backdrop", [255, 255, 255]), (list, tuple)):
+                raise SpecError(
+                    f"case {case['name']!r}: a twin needs a plain-colour backdrop, "
+                    "since striped cells would not share a base"
+                )
+            if (slot + 1) % columns == 0:
+                raise SpecError(
+                    f"case {case['name']!r}: its twin would wrap onto the next row; "
+                    "put the pair in one row"
+                )
+            case["cell"] = [cell[0], cell[1], cell[0] + cell_w, cell[1] + cell_h]
+            twin_cell = _cell(slot + 1, columns, cell_w, cell_h)
+            group.append(_twin(case, cell, twin_cell, (cell_w, cell_h)))
+            reserved.add(case["twin"])
+        for member in group:
+            for layer_name in _names(member):
+                if layer_name in seen:
+                    why = " (reserved by a twin)" if layer_name in reserved else ""
+                    raise SpecError(f"duplicate case name {layer_name!r}{why}")
+                seen.add(layer_name)
+        cases.extend(group)
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -168,6 +192,37 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
         "canvas": [width, height],
         "backdrop": backdrop,
         "cases": cases,
+    }
+
+
+def _cell(slot: int, columns: int, cell_w: int, cell_h: int) -> list[int]:
+    return [(slot % columns) * cell_w, (slot // columns) * cell_h]
+
+
+def _wants_twin(raw: Any) -> bool:
+    return isinstance(raw, dict) and raw.get("twin") is True
+
+
+def _twin(
+    case: dict[str, Any], cell: list[int], twin_cell: list[int], size: tuple[int, int]
+) -> dict[str, Any]:
+    """Return ``case`` as an effect-free layer in ``twin_cell``, same geometry."""
+    dx, dy = twin_cell[0] - cell[0], twin_cell[1] - cell[1]
+    left, top, right, bottom = case["rect"]
+    return {
+        **copy.deepcopy(case),
+        "name": case["twin"],
+        "twin": None,
+        "twin_of": case["name"],
+        "drop_shadow": None,
+        "outer_glow": None,
+        "rect": [left + dx, top + dy, right + dx, bottom + dy],
+        "cell": [
+            twin_cell[0],
+            twin_cell[1],
+            twin_cell[0] + size[0],
+            twin_cell[1] + size[1],
+        ],
     }
 
 
@@ -217,6 +272,8 @@ def _group(
     group = {
         "name": name,
         "kind": "group",
+        "twin": None,
+        "twin_of": None,
         "blend_mode": mode,
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": 100,
@@ -271,9 +328,16 @@ def _case(
     glow = raw.get("outer_glow")
     if shadow is not None and glow is not None:
         raise SpecError(f"{where}: drop_shadow and outer_glow are mutually exclusive")
+    twin = _flag(raw.get("twin", False), f"{where} twin")
+    if twin and parent is not None:
+        raise SpecError(f"{where}: a group child cannot have a twin")
+    if twin and shadow is None and glow is None:
+        raise SpecError(f"{where}: a twin needs an effect to leave out")
     return {
         "name": name,
         "kind": "layer",
+        "twin": name + TWIN_SUFFIX if twin else None,
+        "twin_of": None,
         "size": size,
         "color": _color(raw.get("color", [255, 255, 0]), f"{where} color"),
         "shape": _shape(raw.get("shape", "rect"), where),
@@ -284,6 +348,12 @@ def _case(
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
         "outer_glow": None if glow is None else _outer_glow(glow, where),
     }
+
+
+def _flag(value: Any, where: str) -> bool:
+    if not isinstance(value, bool):
+        raise SpecError(f"{where} must be true or false")
+    return value
 
 
 def _shape(value: Any, where: str) -> str:

@@ -330,3 +330,92 @@ def test_a_group_child_may_carry_an_outer_glow() -> None:
     near_edge = {**group, "origin": [10, 10]}
     with pytest.raises(spec.SpecError, match="does not fit"):
         spec.resolve(make(cell=[100, 100], columns=1, cases=[near_edge]))
+
+
+GLOW: dict[str, Any] = {"mode": "normal", "size": 10}
+
+
+def twinned(**case: Any) -> dict[str, Any]:
+    base = {**CASE, "outer_glow": GLOW, "twin": True}
+    return make(columns=2, cases=[{**base, **case}, {**CASE, "name": "b"}])
+
+
+def test_a_twin_is_an_effect_free_copy_in_the_next_cell() -> None:
+    resolved = spec.resolve(twinned(name="obj"))
+    assert resolved["canvas"] == [200, 160]
+    on, off, other = resolved["cases"]
+    assert (on["twin"], off["twin_of"], off["name"]) == ("obj-off", "obj", "obj-off")
+    assert off["outer_glow"] is None and off["drop_shadow"] is None
+    assert on["outer_glow"]["size"] == 10
+    left, top, right, bottom = on["rect"]
+    assert off["rect"] == [left + 100, top, right + 100, bottom]
+    assert on["cell"] == [0, 0, 100, 80] and off["cell"] == [100, 0, 200, 80]
+    assert other["rect"][1] > 80
+
+
+def test_a_twin_keeps_the_geometry_but_not_the_effect() -> None:
+    resolved = spec.resolve(twinned(shape="ellipse", feather=3, alpha=50, fill=40))
+    on, off = resolved["cases"][:2]
+    shared = ("size", "color", "shape", "alpha", "feather", "opacity", "fill")
+    assert [on[k] for k in shared] == [off[k] for k in shared]
+
+
+def test_twin_false_is_no_twin() -> None:
+    resolved = spec.resolve(twinned(twin=False))
+    assert [c["name"] for c in resolved["cases"]] == ["a", "b"]
+
+
+@pytest.mark.parametrize("value", [1, "yes", None])
+def test_twin_must_be_a_bool(value: Any) -> None:
+    with pytest.raises(spec.SpecError, match="twin must be true or false"):
+        spec.resolve(twinned(twin=value))
+
+
+def test_a_twin_needs_an_effect() -> None:
+    raw = make(cases=[{**CASE, "twin": True}])
+    with pytest.raises(spec.SpecError, match="needs an effect"):
+        spec.resolve(raw)
+
+
+def test_a_drop_shadow_can_have_a_twin() -> None:
+    case = {**CASE, "twin": True, "drop_shadow": {"distance": 3}}
+    resolved = spec.resolve(make(cases=[case]))
+    assert resolved["cases"][1]["drop_shadow"] is None
+
+
+def test_a_twin_that_would_wrap_is_rejected() -> None:
+    raw = twinned()
+    raw["cases"].insert(0, {**CASE, "name": "first"})
+    with pytest.raises(spec.SpecError, match="wrap onto the next row"):
+        spec.resolve(raw)
+
+
+def test_a_twin_needs_a_plain_backdrop() -> None:
+    raw = twinned(name="obj")
+    raw["backdrop"] = {
+        "base": [0, 0, 0],
+        "x": {"channel": "red", "width": 20, "levels": 4},
+    }
+    with pytest.raises(spec.SpecError, match="plain-colour backdrop"):
+        spec.resolve(raw)
+
+
+def test_a_twin_name_is_reserved() -> None:
+    raw = twinned(name="obj")
+    raw["cases"][1]["name"] = "obj-off"
+    with pytest.raises(spec.SpecError, match="obj-off.*reserved by a twin"):
+        spec.resolve(raw)
+
+
+def test_a_case_named_like_a_twin_is_fine_without_one() -> None:
+    raw = make(cases=[{**CASE, "name": "obj"}, {**CASE, "name": "obj-off"}])
+    assert len(spec.resolve(raw)["cases"]) == 2
+
+
+def test_a_group_and_a_group_child_cannot_have_a_twin() -> None:
+    child = {**CASE, "offset": [0, 0], "outer_glow": GLOW, "twin": True}
+    group = {"name": "g", "origin": [0, 0], "children": [child]}
+    with pytest.raises(spec.SpecError, match="group child cannot have a twin"):
+        spec.resolve(make(cases=[group]))
+    with pytest.raises(spec.SpecError, match="unknown keys.*twin"):
+        spec.resolve(make(cases=[{**group, "twin": True}]))
