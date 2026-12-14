@@ -64,6 +64,8 @@ in `verify.py`.
   transparency" from "composited onto white".
 - To fit a rule, author twin cells (effect on and off, same geometry), solve a per-pixel
   factor from a channel the effect leaves untouched, and bin it by the input.
+  `tools/photoshop/fit.py` has both steps: `solve_factor` and `bin_by_input`, whose
+  per-bin `spread` is near zero when the input alone determines the factor.
 - Fit against the renderer's own intermediate (its shape, its matte), not the final
   composite alone.
 - A fixture with hard integer edges cannot tell fractional-edge fixes apart; add a soft one.
