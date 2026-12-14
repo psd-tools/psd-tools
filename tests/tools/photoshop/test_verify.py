@@ -1,5 +1,6 @@
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -9,7 +10,12 @@ from psd_tools.constants import Tag
 from tools.photoshop import spec
 from tools.photoshop import verify as verify_module
 from tools.photoshop.fields import BLEND_MODES
-from tools.photoshop.verify import BLEND_MODE_ENUMS, verify
+from tools.photoshop.verify import (
+    BLEND_MODE_ENUMS,
+    _effects_descriptor,
+    _enabled_effects,
+    verify,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC_PATH = ROOT / "tools/photoshop/specs/drop-shadow-opacity.json"
@@ -326,3 +332,27 @@ def test_a_layer_the_spec_calls_filled_is_not_accepted_empty() -> None:
         ROOT / "tests/psd_files/effects/layout-escape-hatches.psd", resolved
     )
     assert any(p.startswith("nothing:") for p in problems), problems
+
+
+def test_every_enabled_effect_in_a_multi_slot_is_found() -> None:
+    psd = PSDImage.open(ROOT / "tests/psd_files/effects/double-stroke-effects.psd")
+    layer = next(x for x in psd.descendants() if x.name == "Rectangle 1")
+    assert [n for n, _ in _enabled_effects(_effects_descriptor(layer))] == [
+        "stroke",
+        "stroke",
+    ]
+
+
+class _Blocks(dict):  # type: ignore[type-arg]
+    def get_data(self, tag: Tag) -> Any:
+        return self[tag]
+
+
+def test_an_unparsed_effects_block_falls_through_to_the_next_tag() -> None:
+    first, _, last = verify_module.EFFECT_TAGS
+    layer = SimpleNamespace(
+        _record=SimpleNamespace(tagged_blocks=_Blocks({first: None, last: {"a": 1}}))
+    )
+    assert _effects_descriptor(layer) == {"a": 1}
+    layer._record.tagged_blocks = _Blocks({first: None})
+    assert _enabled_effects(_effects_descriptor(layer)) == []

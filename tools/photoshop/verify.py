@@ -10,6 +10,7 @@ import numpy as np
 
 from psd_tools import PSDImage
 from psd_tools.constants import BlendMode, Tag
+from psd_tools.psd.descriptor import List
 
 from .effects import EFFECTS
 
@@ -148,8 +149,9 @@ def _effects_descriptor(layer: Any) -> Any:
     """Return the layer's effects descriptor, read as stored; empty when it has none."""
     blocks = layer._record.tagged_blocks
     for tag in EFFECT_TAGS:
-        if tag in blocks:
-            return blocks.get_data(tag)
+        data = blocks.get_data(tag) if tag in blocks else None
+        if data is not None:
+            return data
     return {}
 
 
@@ -157,7 +159,7 @@ def _enabled_effects(descriptor: Any) -> list[tuple[str, Any]]:
     """Return ``(name, settings)`` for every effect switched on, in any slot."""
     found = []
     for key, value in descriptor.items():
-        for item in value if isinstance(value, list) else [value]:
+        for item in value if isinstance(value, (list, List)) else [value]:
             if hasattr(item, "get") and _bool(item, b"enab"):
                 found.append(
                     (EFFECT_NAMES.get(key, key.decode("latin-1").strip()), item)
