@@ -33,7 +33,7 @@ class Candidate(Protocol):
 
 @dataclass(frozen=True)
 class Distance:
-    """Euclidean distance in pixels from the matte; 0 on and inside it."""
+    """Euclidean distance in pixels to the nearest pixel with matte of 0.5 or more."""
 
     name: ClassVar[str] = "distance"
 
@@ -66,10 +66,16 @@ class Gaussian:
 
 @dataclass(frozen=True)
 class Box:
-    """The matte averaged over a square window ``width`` pixels wide."""
+    """The matte averaged over a square window ``width`` pixels wide (a whole number)."""
 
     width: float
     name: ClassVar[str] = "box"
+
+    def __post_init__(self) -> None:
+        if self.width < 1 or self.width != int(self.width):
+            raise ValueError(
+                f"width must be a whole number of pixels, got {self.width}"
+            )
 
     @property
     def params(self) -> dict[str, float]:
@@ -78,7 +84,7 @@ class Box:
 
     def __call__(self, pair: Pair) -> NDArray[np.floating]:
         """The input value at every pixel of the pair's cell."""
-        size = max(1, round(self.width))
+        size = int(self.width)
         return ndimage.uniform_filter(pair.matte, size, mode="constant")
 
 

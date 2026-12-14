@@ -90,5 +90,17 @@ def test_cli_prints_the_ranking_and_writes_the_plot(
         ]
     )  # fmt: skip
     assert code == 0
-    assert "gaussian {'sigma': 9.0}" in capsys.readouterr().out
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("gaussian {'sigma': 9.0}")
     assert Image.open(png).size == (480, 320)
+
+
+@pytest.mark.parametrize("text", ["gaussian:sigma=3:1:1", "gaussian:sigma=nan"])
+def test_parse_candidate_rejects_empty_or_nonfinite_grids(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_candidate(text)
+
+
+def test_box_rejects_a_fractional_width() -> None:
+    with pytest.raises(ValueError, match="whole number"):
+        parse_candidate("box:width=2.5")

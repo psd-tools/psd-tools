@@ -6,15 +6,17 @@ import argparse
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image, ImageDraw
 
 from tools.photoshop import spec
-from tools.photoshop.candidates import Candidate, expand
 from tools.photoshop.pair import Pair
+
+if TYPE_CHECKING:
+    from tools.photoshop.candidates import Candidate
 
 _MIN_SPAN = 0.05  # below this a channel cannot tell the effect from the base
 _MIN_BIN = 8  # a smaller bin says nothing about spread
@@ -182,9 +184,11 @@ def plot_curve(result: Fit, path: Path, size: tuple[int, int] = (480, 320)) -> N
 
 def _grid(text: str) -> list[float]:
     parts = [float(p) for p in text.split(":")]
+    if not all(np.isfinite(parts)):
+        raise ValueError(f"grid values must be finite, got {text!r}")
     if len(parts) == 1:
         return parts
-    if len(parts) != 3 or parts[2] <= 0:
+    if len(parts) != 3 or parts[2] <= 0 or parts[1] < parts[0]:
         raise ValueError(f"expected VALUE or START:STOP:STEP, got {text!r}")
     start, stop, increment = parts
     count = int(np.floor((stop - start) / increment + 1e-9)) + 1
@@ -193,6 +197,8 @@ def _grid(text: str) -> list[float]:
 
 def parse_candidate(text: str) -> list[Candidate]:
     """Parse ``name`` or ``name:key=VALUE|START:STOP:STEP[,key=...]`` into candidates."""
+    from tools.photoshop.candidates import expand  # noqa: PLC0415  # needs scipy
+
     name, _, rest = text.partition(":")
     grid: dict[str, list[float]] = {}
     for item in filter(None, rest.split(",")):
@@ -220,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
     pair = Pair.load(args.psd, spec.load(args.spec), args.case)
     candidates = [c for text in args.candidate for c in parse_candidate(text)]
     ranked = fit(pair, candidates, args.step, args.channel)
+    if not ranked:
+        parser.error("no candidates to fit")
     for result in ranked[: args.top]:
         print(
             f"{result.candidate.name} {result.candidate.params}: "
