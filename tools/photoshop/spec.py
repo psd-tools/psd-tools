@@ -34,7 +34,15 @@ SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
 MAX_BACKDROP_FILLS = 1024
 
-_SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
+_SPEC_KEYS = {
+    "name",
+    "photoshop_version",
+    "backdrop",
+    "canvas",
+    "cell",
+    "columns",
+    "cases",
+}
 RESERVED_CASE_NAME = "Background"
 TWIN_SUFFIX = "-off"
 _NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -48,8 +56,11 @@ _CASE_KEYS = {
     "opacity",
     "fill",
     "twin",
+    "position",
+    "empty",
     *EFFECTS,
 }
+_EMPTY_KEYS = {"name", "opacity", "fill", "empty"}
 _GROUP_KEYS = {
     "name",
     "origin",
@@ -95,10 +106,19 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     slots = sum(1 + (_wants_twin(r)) for r in raw_cases)
     rows = -(-slots // columns)
     width, height = columns * cell_w, rows * cell_h
+    if "canvas" in spec:
+        canvas_w, canvas_h = _pair(_require(spec, "canvas", list, "spec"), "canvas")
+        if canvas_w < width or canvas_h < height:
+            raise SpecError(
+                f"canvas {canvas_w}x{canvas_h} is smaller than its "
+                f"{width}x{height} grid of cells"
+            )
+        width, height = canvas_w, canvas_h
     if max(width, height) > MAX_CANVAS_SIDE:
         raise SpecError(f"canvas {width}x{height} exceeds {MAX_CANVAS_SIDE}px a side")
 
-    backdrop = _backdrop(spec.get("backdrop", [255, 255, 255]), (width, height))
+    raw_backdrop = spec.get("backdrop", [255, 255, 255])
+    backdrop = [] if raw_backdrop is None else _backdrop(raw_backdrop, (width, height))
 
     cases: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -110,19 +130,27 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
             case = _group(raw, index, cell, (cell_w, cell_h))
         else:
             case = _case(raw, index)
+            position = case.pop("position")
             size_w, size_h = case["size"]
             reach = _layer_reach(case)
-            if size_w + 2 * reach > cell_w or size_h + 2 * reach > cell_h:
-                raise SpecError(
-                    f"case {case['name']!r}: size plus effect reach {reach} does not "
-                    f"fit the {cell_w}x{cell_h} cell"
-                )
-            left = cell[0] + (cell_w - size_w) // 2
-            top = cell[1] + (cell_h - size_h) // 2
-            case["rect"] = [left, top, left + size_w, top + size_h]
+            if case["empty"]:
+                case["rect"] = [0, 0, 0, 0]
+            elif position is None:
+                if size_w + 2 * reach > cell_w or size_h + 2 * reach > cell_h:
+                    raise SpecError(
+                        f"case {case['name']!r}: size plus effect reach {reach} does "
+                        f"not fit the {cell_w}x{cell_h} cell"
+                    )
+                left = cell[0] + (cell_w - size_w) // 2
+                top = cell[1] + (cell_h - size_h) // 2
+                case["rect"] = [left, top, left + size_w, top + size_h]
+            else:
+                left, top = cell[0] + position[0], cell[1] + position[1]
+                case["rect"] = [left, top, left + size_w, top + size_h]
+                _fits(case["rect"], reach, cell, (cell_w, cell_h), case["name"])
         group = [case]
         if case["twin"] is not None:
-            if not isinstance(spec.get("backdrop", [255, 255, 255]), (list, tuple)):
+            if not isinstance(raw_backdrop, (list, tuple)):
                 raise SpecError(
                     f"case {case['name']!r}: a twin needs a plain-colour backdrop, "
                     "since striped cells would not share a base"
@@ -227,6 +255,7 @@ def _group(
     group = {
         "name": name,
         "kind": "group",
+        "empty": False,
         "twin": None,
         "twin_of": None,
         "blend_mode": mode,
@@ -278,6 +307,8 @@ def _case(
     _no_unknown(raw, _CASE_KEYS | extra, where)
     name = _layer_name(raw, where)
     where = f"case {name!r}"
+    if _flag(raw.get("empty", False), f"{where} empty"):
+        return _empty(raw, where, parent)
     size = _pair(_require(raw, "size", list, where), f"{where} size")
     if min(size) < 1:
         raise SpecError(f"{where}: size must be positive")
@@ -285,6 +316,11 @@ def _case(
         key: None if raw.get(key) is None else effect.validate(raw[key], where, size)
         for key, effect in EFFECTS.items()
     }
+    if parent is not None and "position" in raw:
+        raise SpecError(f"{where}: a group child is placed by offset, not position")
+    position = raw.get("position")
+    if position is not None:
+        position = _pair(position, f"{where} position")
     twin = _flag(raw.get("twin", False), f"{where} twin")
     if twin and parent is not None:
         raise SpecError(f"{where}: a group child cannot have a twin")
@@ -296,6 +332,8 @@ def _case(
     return {
         "name": name,
         "kind": "layer",
+        "empty": False,
+        "position": position,
         "twin": name + TWIN_SUFFIX if twin else None,
         "twin_of": None,
         "size": size,
@@ -306,6 +344,29 @@ def _case(
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
         **effects,
+    }
+
+
+def _empty(raw: dict[str, Any], where: str, parent: str | None) -> dict[str, Any]:
+    """Resolve a layer with no pixels: only its name, opacity and fill apply."""
+    if parent is not None:
+        raise SpecError(f"{where}: a group child cannot be empty")
+    _no_unknown(raw, _EMPTY_KEYS, f"{where} (empty)")
+    return {
+        "name": raw["name"],
+        "kind": "layer",
+        "empty": True,
+        "position": None,
+        "twin": None,
+        "twin_of": None,
+        "size": [0, 0],
+        "color": [0, 0, 0],
+        "shape": "rect",
+        "alpha": 100,
+        "feather": 0,
+        "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
+        "fill": _percent(raw.get("fill", 100), f"{where} fill"),
+        **_NO_EFFECTS,
     }
 
 

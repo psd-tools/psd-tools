@@ -52,7 +52,12 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
   the right in its row; groups and group children take none. `pair.Pair.load(psd, resolved,
   name)` returns the two cells (`on`, `off`), the raw pixel-alpha `matte` and the effect.
 - `backdrop` is a colour or stripes: `base` plus `x` / `y` objects that step one channel
-  through `levels` values, `width` px a band.
+  through `levels` values, `width` px a band. `null` leaves the document transparent,
+  with no background layer (a twin needs a colour).
+- `canvas: [w, h]` sets the canvas size; it must cover the `columns` x `cell` grid. A
+  top-level layer's `position: [x, y]` is its top-left within its cell, replacing
+  centring (the layer and its effects must still fit the cell). `empty: true` is a
+  layer with no pixels, taking only `name`, `opacity` and `fill`; not a group child.
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
@@ -90,7 +95,8 @@ registers `APPLY.<key>`, and its readback in `verify.CHECKERS`.
   Photoshop"), the assignment is dropped and every layer gets that name. The runner wraps
   the source in a function.
 - **Localized Photoshop.** The background layer is named in the UI language ("背景"), so
-  `verify.py` takes the bottom-most layer as the backdrop instead of matching "Background".
+  `verify.py` takes the bottom-most layer as the backdrop instead of matching "Background"
+  (none when the spec's backdrop is `null`).
 - **ES3 only** in `jsx/`: no `JSON`, `let`/`const`, `map`/`forEach`/`indexOf` or trailing
   commas. A test scans for them.
 - **macOS:** the app name in the AppleScript must be a literal naming the installed year

@@ -70,7 +70,7 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
     if [psd.width, psd.height] != canvas:
         problems.append(f"canvas is {psd.width}x{psd.height}, expected {canvas}")
 
-    backdrop = _backdrop_layer(psd)
+    backdrop = _backdrop_layer(psd, resolved)
     layers = [layer for layer in psd.descendants() if layer is not backdrop]
     cases = [c for top in resolved["cases"] for c in [top, *top.get("children", [])]]
     expected = [c["name"] for c in cases]
@@ -87,15 +87,17 @@ def verify(path: Path, resolved: dict[str, Any]) -> list[str]:
     return problems + _backdrop(psd, resolved)
 
 
-def _backdrop_layer(psd: PSDImage) -> Any:
-    """Return the background layer: the bottom-most one."""
+def _backdrop_layer(psd: PSDImage, resolved: dict[str, Any]) -> Any:
+    """Return the background layer: the bottom-most one, none for a transparent spec."""
     # Not found by name: a localized Photoshop names it in its own language ("背景").
-    return next(iter(psd), None)
+    return next(iter(psd), None) if resolved["backdrop"] else None
 
 
 def _backdrop(psd: PSDImage, resolved: dict[str, Any]) -> list[str]:
     """Compare the background layer's pixels with the spec's backdrop fills."""
-    layer = _backdrop_layer(psd)
+    if not resolved["backdrop"]:
+        return []
+    layer = _backdrop_layer(psd, resolved)
     pixels = None if layer is None else layer.numpy()
     if pixels is None:
         return ["the backdrop layer is missing or empty"]
@@ -166,6 +168,9 @@ def _group(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
 def _extent(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
     """Check the layer's bounds, and for an unfeathered one its pixel alpha."""
     problems: list[str] = []
+    if case["empty"]:
+        _expect(problems, where, "bbox", list(layer.bbox), [0, 0, 0, 0])
+        return problems
     left, top, right, bottom = case["rect"]
     if case["feather"] == 0:
         if case["shape"] == "rect":
