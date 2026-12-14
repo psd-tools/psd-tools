@@ -69,3 +69,77 @@ def test_a_failed_authoring_run_leaves_no_staging_file(
     with pytest.raises(runner.AuthoringError):
         author.author(SPEC_PATH, tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_check_prints_the_layout_without_photoshop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*args: object) -> str:
+        raise AssertionError("Photoshop must not run")
+
+    monkeypatch.setattr(runner, "run", fail)
+    assert author.main([str(SPEC_PATH), "--check"]) == 0
+    first, *rest = capsys.readouterr().out.splitlines()
+    assert first.startswith("drop-shadow-opacity: canvas ")
+    assert any("drop_shadow" in line and "rect [" in line for line in rest)
+
+
+def test_check_lists_empty_layers_twins_and_transparency(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    layout = ROOT / "tools/photoshop/specs/layout-escape-hatches.json"
+    assert author.main([str(layout), "--check"]) == 0
+    out = capsys.readouterr().out
+    assert "transparent" in out
+    assert "nothing: layer rect [0, 0, 0, 0] empty" in out
+    assert (
+        author.main(
+            [str(ROOT / "tools/photoshop/specs/outer-glow-softer-twin.json"), "--check"]
+        )
+        == 0
+    )
+    assert "twin of" in capsys.readouterr().out
+
+
+def test_check_reports_a_bad_spec_as_exit_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    assert author.main([str(bad), "--check"]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def test_check_conflicts_with_out_and_authoring_needs_out() -> None:
+    with pytest.raises(SystemExit):
+        author.main([str(SPEC_PATH), "--check", "--out", "x"])
+    with pytest.raises(SystemExit):
+        author.main([str(SPEC_PATH)])
+
+
+def test_install_names_an_existing_fixture_folder_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "psd_files"
+    (root / "effects").mkdir(parents=True)
+    (tmp_path / "sibling").mkdir()
+    (root / "link").symlink_to(tmp_path / "sibling")
+    monkeypatch.setattr(author, "FIXTURE_ROOT", root.resolve())
+    assert author.install_dir("effects") == (root / "effects").resolve()
+    for bad in ("missing", "../sibling", "link", ".", ""):
+        with pytest.raises(author.spec.SpecError, match="--install"):
+            author.install_dir(bad)
+
+
+def test_a_bad_install_folder_fails_before_photoshop_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail(*args: object) -> str:
+        raise AssertionError("Photoshop must not run")
+
+    monkeypatch.setattr(runner, "run", fail)
+    argv = [str(SPEC_PATH), "--out", str(tmp_path), "--install", "missing"]
+    assert author.main(argv) == 1
+    assert "--install 'missing'" in capsys.readouterr().err

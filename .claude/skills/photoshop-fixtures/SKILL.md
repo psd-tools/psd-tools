@@ -24,6 +24,8 @@ Copy the result into `tests/psd_files/`. Output is not byte-identical between ru
 mode a level differently, so compare against the version the spec records.
 
 Use an `--out` under `$HOME`: saves under `/private/tmp` have failed.
+`--check` resolves the spec and prints its layout without Photoshop; `--install SUBDIR` also
+copies the verified PSD into `tests/psd_files/SUBDIR`.
 
 On Windows the runner reads `Photoshop.exe` from the registry `App Paths` key, starts it
 if no process of that exact image name runs, and sends the script through COM
