@@ -97,6 +97,8 @@ def install(psd: Path, target: Path) -> Path:
     """Move a copy of ``psd`` into ``target``, replacing a same-named file or link."""
     dest = target / psd.name
     staging = target / f".staging-{psd.name}"
+    # Unlink first: copying onto a stale staging link would write through it.
+    staging.unlink(missing_ok=True)
     try:
         shutil.copy(psd, staging)
         os.replace(staging, dest)

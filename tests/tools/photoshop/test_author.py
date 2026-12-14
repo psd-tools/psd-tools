@@ -181,3 +181,14 @@ def test_main_installs_the_authored_psd(
 def test_check_rejects_an_empty_install_value() -> None:
     with pytest.raises(SystemExit):
         author.main([str(SPEC_PATH), "--check", "--install", ""])
+
+
+def test_install_does_not_write_through_a_stale_staging_link(tmp_path: Path) -> None:
+    target = tmp_path / "effects"
+    target.mkdir()
+    outside = tmp_path / "outside.psd"
+    outside.write_bytes(b"keep")
+    (target / f".staging-{FIXTURE.name}").symlink_to(outside)
+    author.install(FIXTURE, target)
+    assert outside.read_bytes() == b"keep"
+    assert (target / FIXTURE.name).read_bytes() == FIXTURE.read_bytes()
