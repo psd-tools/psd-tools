@@ -32,3 +32,9 @@ def test_bin_by_input_reports_spread_per_level() -> None:
     assert bins[0].spread == 0
     assert bins[1].median == pytest.approx(0.3)
     assert bins[1].spread == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("step", [0.0, -0.1, float("nan"), float("inf")])
+def test_bin_by_input_rejects_an_unusable_step(step: float) -> None:
+    with pytest.raises(ValueError, match="step"):
+        bin_by_input(np.array([0.0]), np.array([0.0]), step=step)

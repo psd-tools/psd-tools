@@ -51,6 +51,8 @@ def bin_by_input(
     step: float,
 ) -> list[Bin]:
     """Group ``solved`` by ``inputs`` rounded to ``step``, skipping NaN, ascending."""
+    if not (np.isfinite(step) and step > 0):
+        raise ValueError(f"step must be finite and positive, got {step}")
     keep = ~np.isnan(solved) & ~np.isnan(inputs)
     levels = np.rint(inputs[keep] / step) * step
     values = solved[keep]
