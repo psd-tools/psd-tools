@@ -46,6 +46,10 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - A layer case takes one effect, not both: `drop_shadow` or `outer_glow` (`technique`
   `softer` or `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are
   fixed). A group takes only a drop shadow.
+- `twin: true` on a layer case adds `<name>-off`: the same geometry with the effect left
+  out, in the next cell. It needs an effect, a plain-colour backdrop and a free cell to
+  the right in its row; groups and group children take none. `pair.Pair.load(psd, resolved,
+  name)` returns the two cells (`on`, `off`), the raw pixel-alpha `matte` and the effect.
 - `backdrop` is a colour or stripes: `base` plus `x` / `y` objects that step one channel
   through `levels` values, `width` px a band.
 - Unknown keys are an error, so a typo cannot silently do nothing.
