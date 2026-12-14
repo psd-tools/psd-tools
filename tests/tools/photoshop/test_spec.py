@@ -471,3 +471,23 @@ def test_an_outside_stroke_that_overflows_its_cell_is_rejected() -> None:
     case = {**CASE, "stroke": {"position": "outside", "size": spec.MAX_STROKE_PIXELS}}
     with pytest.raises(spec.SpecError, match="does not fit"):
         spec.resolve(make(cases=[case]))
+
+
+@pytest.mark.parametrize(
+    ("position", "size", "covers"),
+    [
+        ("inside", 20, True),
+        ("inside", 19, False),
+        ("center", 40, True),
+        ("outside", 5, False),
+    ],
+)
+def test_a_stroke_that_covers_the_whole_layer_is_rejected(
+    position: str, size: int, covers: bool
+) -> None:
+    case = {**CASE, "size": [40, 40], "stroke": {"position": position, "size": size}}
+    if covers:
+        with pytest.raises(spec.SpecError, match="cover the whole layer"):
+            spec.resolve(make(cases=[case]))
+    else:
+        spec.resolve(make(cases=[case]))

@@ -365,7 +365,7 @@ def _case(
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
         "outer_glow": None if glow is None else _outer_glow(glow, where),
-        "stroke": None if stroke is None else _stroke(stroke, where),
+        "stroke": None if stroke is None else _stroke(stroke, size, where),
     }
 
 
@@ -498,7 +498,7 @@ def _outer_glow(raw: Any, where: str) -> dict[str, Any]:
     return glow
 
 
-def _stroke(raw: Any, where: str) -> dict[str, Any]:
+def _stroke(raw: Any, layer_size: list[int], where: str) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise SpecError(f"{where}: stroke must be an object")
     _no_unknown(raw, set(STROKE_DEFAULTS), f"{where} stroke")
@@ -514,6 +514,9 @@ def _stroke(raw: Any, where: str) -> dict[str, Any]:
     _number(stroke["size"], f"{where} stroke size")
     if not 1 <= stroke["size"] <= MAX_STROKE_PIXELS:
         raise SpecError(f"{where}: stroke size must be within 1-{MAX_STROKE_PIXELS}")
+    depth = {"inside": 1, "center": 0.5}.get(stroke["position"], 0) * stroke["size"]
+    if 2 * depth >= min(layer_size):
+        raise SpecError(f"{where}: the stroke would cover the whole layer")
     return stroke
 
 
