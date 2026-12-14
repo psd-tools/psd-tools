@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -123,3 +124,9 @@ def test_a_constant_input_is_a_single_bin(glow_pair: Pair) -> None:
     flat = Intermediate("flat", lambda p: np.full_like(p.matte, 7.0))
     (result,) = fit(glow_pair, [flat])
     assert [b.level for b in result.bins] == [0]
+
+
+def test_a_non_normal_blend_mode_is_refused(glow_pair: Pair) -> None:
+    screen = replace(glow_pair, effect={**glow_pair.effect, "mode": "screen"})
+    with pytest.raises(ValueError, match="'screen'"):
+        fit(screen, [Gaussian(9)])

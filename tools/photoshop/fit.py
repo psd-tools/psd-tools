@@ -109,8 +109,12 @@ def fit(
     Only pixels outside the matte count, since the effect draws nowhere else.
     Each input is shifted and scaled so its range there is 0..1, and ``step`` is a
     fraction of that range; the curve's levels are in the same unit.
-    ``channel`` defaults to the one with the most usable pixels.
+    ``channel`` defaults to the one with the most usable pixels. Only ``normal``
+    blend mode is solved; any other raises ``ValueError``.
     """
+    mode = pair.effect.get("mode", "normal")
+    if mode != "normal":
+        raise ValueError(f"fit solves normal blend mode only, not {mode!r}")
     if channel is None:
         channel = max(
             range(3), key=lambda c: np.count_nonzero(_usable(pair, c) & _outside(pair))
