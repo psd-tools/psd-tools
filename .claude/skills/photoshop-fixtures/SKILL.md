@@ -70,6 +70,10 @@ in `verify.py`.
   factor from a channel the effect leaves untouched, and bin it by the input.
   `tools/photoshop/fit.py` has both steps: `solve_factor` and `bin_by_input`, whose
   per-bin `spread` is near zero when the input alone determines the factor.
+  `fit.fit(pair, candidates)` ranks named inputs from `candidates.py` (`Distance`,
+  `Gaussian`, `Box`, `Intermediate`) and returns each transfer curve and its 8-bit error;
+  `python -m tools.photoshop.fit SPEC PSD CASE --candidate gaussian:sigma=4:12:0.25` runs
+  it from the shell (`--png` plots the best curve).
 - Fit against the renderer's own intermediate (its shape, its matte), not the final
   composite alone.
 - A fixture with hard integer edges cannot tell fractional-edge fixes apart; add a soft one.

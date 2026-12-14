@@ -1,0 +1,94 @@
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+pytest.importorskip("scipy")
+
+from tools.photoshop import spec
+from tools.photoshop.candidates import (
+    Distance,
+    Gaussian,
+    expand,
+)
+from tools.photoshop.fit import (
+    fit,
+    format_curve,
+    main,
+    parse_candidate,
+)
+from tools.photoshop.pair import Pair
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture
+def glow_pair() -> Pair:
+    return Pair.load(
+        ROOT / "tests/psd_files/effects/outer-glow-softer-twin.psd",
+        spec.load(ROOT / "tools/photoshop/specs/outer-glow-softer-twin.json"),
+        "obj",
+    )
+
+
+def test_fit_ranks_the_blur_the_glow_follows_first(glow_pair: Pair) -> None:
+    ranked = fit(
+        glow_pair,
+        [
+            *expand("gaussian", {"sigma": [3.0, 9.0, 15.0]}),
+            Distance(),
+            *expand("box", {"width": [9.0]}),
+        ],
+    )
+    best = ranked[0]
+    assert best.candidate.params == {"sigma": 9.0}
+    assert best.spread < ranked[1].spread
+    assert best.mean_levels < 1
+    assert [b.level for b in best.bins] == sorted(b.level for b in best.bins)
+
+
+def test_a_channel_the_glow_never_lights_scores_infinite(glow_pair: Pair) -> None:
+    blue = fit(glow_pair, [Gaussian(9)], channel=2)[0]
+    assert blue.bins == []
+    assert blue.spread == float("inf")
+
+
+def test_parse_candidate_reads_values_and_ranges() -> None:
+    assert [c.params for c in parse_candidate("gaussian:sigma=4:5:0.5")] == [
+        {"sigma": 4.0},
+        {"sigma": 4.5},
+        {"sigma": 5.0},
+    ]
+    assert [c.params for c in parse_candidate("box:width=7")] == [{"width": 7.0}]
+    assert parse_candidate("distance")[0].name == "distance"
+
+
+@pytest.mark.parametrize(
+    "text", ["gaussian:sigma", "gaussian:sigma=1:2", "gaussian:sigma=1:2:0"]
+)
+def test_parse_candidate_rejects_malformed_grids(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_candidate(text)
+
+
+def test_format_curve_lists_each_bin(glow_pair: Pair) -> None:
+    best = fit(glow_pair, [Gaussian(9)])[0]
+    assert len(format_curve(best).splitlines()) == len(best.bins) + 1
+
+
+def test_cli_prints_the_ranking_and_writes_the_plot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    png = tmp_path / "curve.png"
+    code = main(
+        [
+            str(ROOT / "tools/photoshop/specs/outer-glow-softer-twin.json"),
+            str(ROOT / "tests/psd_files/effects/outer-glow-softer-twin.psd"),
+            "obj",
+            "--candidate", "gaussian:sigma=8:10:1",
+            "--png", str(png),
+        ]
+    )  # fmt: skip
+    assert code == 0
+    assert "gaussian {'sigma': 9.0}" in capsys.readouterr().out
+    assert Image.open(png).size == (480, 320)
