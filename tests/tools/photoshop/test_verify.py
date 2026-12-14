@@ -7,11 +7,17 @@ import pytest
 from psd_tools import PSDImage
 from psd_tools.api.effects import OuterGlow
 from tools.photoshop import spec
-from tools.photoshop.verify import verify
+from tools.photoshop.fields import BLEND_MODES
+from tools.photoshop.verify import BLEND_MODE_BY_ID, verify
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC_PATH = ROOT / "tools/photoshop/specs/drop-shadow-opacity.json"
 FIXTURE = ROOT / "tests/psd_files/effects/drop-shadow-opacity.psd"
+
+
+def test_blend_mode_tables_name_the_same_modes() -> None:
+    assert set(BLEND_MODE_BY_ID) == BLEND_MODES
+    assert len(set(BLEND_MODE_BY_ID.values())) == len(BLEND_MODE_BY_ID)
 
 
 @pytest.fixture
