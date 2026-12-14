@@ -18,7 +18,7 @@ EFFECT_KEYS = ("drop_shadow", "outer_glow")
 class Pair:
     """A case's cell rendered with (``on``) and without (``off``) its effect.
 
-    ``on`` and ``off`` are ``(H, W, 3)`` floats in 0..1, cropped to the cell. ``matte``
+    ``on`` and ``off`` are ``(H, W, 3)`` floats in 0..1, cropped to the cell in the document's own colour space, as ``color`` is. ``matte``
     is the layer's raw pixel alpha in cell coordinates, before fill, opacity and effect.
     ``effect`` is the resolved effect dict and ``color`` its colour in 0..1.
     """
@@ -40,7 +40,7 @@ class Pair:
         if case is None or case.get("twin") is None:
             raise KeyError(f"{name!r} is not a case with a twin")
         twin = next(c for c in resolved["cases"] if c["name"] == case["twin"])
-        image = psd.topil()
+        image = psd.topil(apply_icc=False)
         if image is None:
             raise ValueError("the PSD has no composite")
         canvas = np.asarray(image.convert("RGB"), dtype=np.float64) / 255
@@ -64,7 +64,7 @@ class Pair:
 
 def _crop(canvas: NDArray[np.floating], cell: list[int]) -> NDArray[np.floating]:
     left, top, right, bottom = cell
-    return canvas[top:bottom, left:right]
+    return canvas[top:bottom, left:right].copy()
 
 
 def _matte(layer: Any, cell: list[int]) -> NDArray[np.floating]:

@@ -1,8 +1,10 @@
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
+from psd_tools import PSDImage
 from tools.photoshop import spec
 from tools.photoshop.pair import Pair, _matte
 from tools.photoshop.verify import verify
@@ -69,3 +71,23 @@ def test_a_matte_is_clipped_to_the_cell() -> None:
 
 def test_an_empty_layer_has_an_empty_matte() -> None:
     assert not _matte(_Layer((0, 0, 4, 4), None), [0, 0, 10, 10]).any()
+
+
+def test_the_cells_do_not_keep_the_canvas_alive(pair: Pair) -> None:
+    assert pair.on.base is None and pair.off.base is None
+
+
+def test_the_cells_are_read_without_icc_conversion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psd = PSDImage.open(FIXTURE)
+    seen: list[bool] = []
+    real = psd.topil
+
+    def topil(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("apply_icc", True))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(psd, "topil", topil)
+    Pair.load(psd, spec.load(SPEC), "obj")
+    assert seen == [False]
