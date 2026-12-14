@@ -1,0 +1,11 @@
+{
+  "name": "effects-combined",
+  "photoshop_version": "28.0.1",
+  "backdrop": [255, 255, 255],
+  "cell": [100, 100],
+  "columns": 2,
+  "cases": [
+    {"name": "shadow-stroke", "size": [30, 30], "color": [255, 255, 0], "drop_shadow": {"distance": 8, "size": 4}, "stroke": {"size": 3}},
+    {"name": "three", "size": [30, 30], "color": [255, 255, 0], "drop_shadow": {"distance": 6, "size": 4}, "outer_glow": {"size": 6}, "stroke": {"position": "inside", "size": 2}}
+  ]
+}
