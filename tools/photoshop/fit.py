@@ -107,7 +107,7 @@ def fit(
     """Score each candidate on the pixels the effect can reach; best first.
 
     Only pixels outside the matte count, since the effect draws nowhere else.
-    Each input is scaled so its largest value there is 1, and ``step`` is a
+    Each input is shifted and scaled so its range there is 0..1, and ``step`` is a
     fraction of that range; the curve's levels are in the same unit.
     ``channel`` defaults to the one with the most usable pixels.
     """
@@ -139,8 +139,10 @@ def _score(
     channel: int,
 ) -> Fit:
     inputs = candidate(pair)
-    top = np.nanmax(inputs[~np.isnan(solved)], initial=0.0)
-    inputs = inputs / top if top > 0 else inputs
+    scored = inputs[~np.isnan(solved) & ~np.isnan(inputs)]
+    if scored.size:
+        low, span = scored.min(), np.ptp(scored)
+        inputs = (inputs - low) / span if span > 0 else inputs - low
     bins = bin_by_input(inputs, solved, step)
     reliable = [b.spread for b in bins if b.size >= _MIN_BIN]
     if not reliable:

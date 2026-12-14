@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -9,6 +10,7 @@ from tools.photoshop import spec
 from tools.photoshop.candidates import (
     Distance,
     Gaussian,
+    Intermediate,
     expand,
 )
 from tools.photoshop.fit import (
@@ -104,3 +106,20 @@ def test_parse_candidate_rejects_empty_or_nonfinite_grids(text: str) -> None:
 def test_box_rejects_a_fractional_width() -> None:
     with pytest.raises(ValueError, match="whole number"):
         parse_candidate("box:width=2.5")
+
+
+def test_inputs_are_scaled_to_the_range_they_span(glow_pair: Pair) -> None:
+    near = Intermediate("near", Distance())
+    shifted = Intermediate("shifted", lambda p: Distance()(p) + 100)
+    scaled = Intermediate("scaled", lambda p: Distance()(p) * 3 + 5)
+    results = fit(glow_pair, [near, shifted, scaled])
+    assert len({r.spread for r in results}) == 1
+    assert len({tuple(b.level for b in r.bins) for r in results}) == 1
+    assert results[0].bins[0].level == 0
+    assert results[0].bins[-1].level == pytest.approx(1)
+
+
+def test_a_constant_input_is_a_single_bin(glow_pair: Pair) -> None:
+    flat = Intermediate("flat", lambda p: np.full_like(p.matte, 7.0))
+    (result,) = fit(glow_pair, [flat])
+    assert [b.level for b in result.bins] == [0]
