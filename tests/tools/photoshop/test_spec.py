@@ -465,3 +465,9 @@ def test_a_twin_of_a_stroke_has_none() -> None:
     raw = make(cases=[{**CASE, "stroke": {}, "twin": True}], columns=2)
     cases = spec.resolve(raw)["cases"]
     assert cases[0]["stroke"] is not None and cases[1]["stroke"] is None
+
+
+def test_an_outside_stroke_that_overflows_its_cell_is_rejected() -> None:
+    case = {**CASE, "stroke": {"position": "outside", "size": spec.MAX_STROKE_PIXELS}}
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cases=[case]))

@@ -56,7 +56,7 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
-- Defaults live in `DROP_SHADOW_DEFAULTS` and `OUTER_GLOW_DEFAULTS`. Name every parameter the fixture is about.
+- Defaults live in `DROP_SHADOW_DEFAULTS`, `OUTER_GLOW_DEFAULTS` and `STROKE_DEFAULTS`. Name every parameter the fixture is about.
 
 A new effect adds `jsx/effects/<effect>.jsx`, its validation in `spec.py` and its readback
 in `verify.py`.
