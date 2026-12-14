@@ -1,0 +1,13 @@
+{
+  "name": "layout-escape-hatches",
+  "photoshop_version": "28.0.1",
+  "backdrop": null,
+  "canvas": [300, 260],
+  "cell": [120, 120],
+  "columns": 2,
+  "cases": [
+    {"name": "corner", "size": [30, 20], "color": [255, 0, 0], "position": [10, 5]},
+    {"name": "nothing", "empty": true, "opacity": 50},
+    {"name": "ellipse", "size": [40, 30], "shape": "ellipse", "color": [0, 128, 255], "position": [70, 80]}
+  ]
+}

@@ -41,6 +41,8 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "outer-glow-precise-spread",
         "outer-glow-precise-feathered",
         "stroke-positions",
+        "effects-combined",
+        "layout-escape-hatches",
     ],
 )
 def test_every_converted_fixture_matches_its_spec(name: str) -> None:
@@ -246,3 +248,28 @@ def test_a_missing_effect_on_a_combined_layer_is_reported() -> None:
     resolved["cases"][0]["outer_glow"] = dict(spec.OUTER_GLOW_DEFAULTS)
     problems = verify(COMBINED_FIXTURE, resolved)
     assert any("expected effects" in p and "OuterGlow" in p for p in problems)
+
+
+def test_a_stray_background_on_a_transparent_spec_is_reported() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/drop-shadow-opacity.json")
+    resolved["backdrop"] = []
+    problems = verify(FIXTURE, resolved)
+    assert any(p.startswith("layers are") for p in problems), problems
+
+
+def test_pixels_on_a_layer_the_spec_calls_empty_are_reported() -> None:
+    resolved = spec.load(SPEC_PATH)
+    resolved["cases"][0]["empty"] = True
+    resolved["cases"][0]["rect"] = [0, 0, 0, 0]
+    name = resolved["cases"][0]["name"]
+    problems = verify(FIXTURE, resolved)
+    assert any(p.startswith(f"{name}: bbox") for p in problems), problems
+
+
+def test_a_layer_the_spec_calls_filled_is_not_accepted_empty() -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/layout-escape-hatches.json")
+    next(c for c in resolved["cases"] if c["name"] == "nothing")["empty"] = False
+    problems = verify(
+        ROOT / "tests/psd_files/effects/layout-escape-hatches.psd", resolved
+    )
+    assert any(p.startswith("nothing:") for p in problems), problems

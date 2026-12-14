@@ -47,7 +47,9 @@ function drawCase(doc, c) {
     }
     var layer = doc.artLayers.add();
     layer.name = c.name;
-    fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
+    if (!c.empty) {
+        fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
+    }
     applyEffects(c);
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
@@ -68,8 +70,11 @@ function main(SPEC, OUT) {
         }
         doc = app.documents.add(
             px(SPEC.canvas[0]), px(SPEC.canvas[1]), 72, SPEC.name,
-            NewDocumentMode.RGB, DocumentFill.WHITE
+            NewDocumentMode.RGB,
+            SPEC.backdrop.length > 0 ? DocumentFill.WHITE : DocumentFill.TRANSPARENT
         );
+        // A transparent document starts with an empty layer; it goes once the cases exist.
+        var seed = SPEC.backdrop.length > 0 ? null : doc.activeLayer;
         for (var b = 0; b < SPEC.backdrop.length; b++) {
             fillRect(doc, SPEC.backdrop[b].rect, SPEC.backdrop[b].color, 100, 0, "rect");
         }
@@ -80,6 +85,9 @@ function main(SPEC, OUT) {
             } catch (e) {
                 log.push("ERR " + SPEC.cases[i].name + ": " + e);
             }
+        }
+        if (seed) {
+            seed.remove();
         }
         savePsd(doc, OUT);
         log.push("SAVED " + OUT);

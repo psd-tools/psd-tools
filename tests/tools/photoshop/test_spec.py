@@ -506,3 +506,61 @@ def test_a_twin_leaves_out_one_effect_only() -> None:
     case = {**CASE, "drop_shadow": {}, "stroke": {}, "twin": True}
     with pytest.raises(spec.SpecError, match="one effect"):
         spec.resolve(make(columns=2, cases=[case]))
+
+
+def test_an_explicit_canvas_may_exceed_the_grid_but_not_undercut_it() -> None:
+    assert spec.resolve(make(canvas=[300, 200]))["canvas"] == [300, 200]
+    with pytest.raises(spec.SpecError, match="smaller than"):
+        spec.resolve(make(canvas=[199, 160]))
+    with pytest.raises(spec.SpecError, match="exceeds"):
+        spec.resolve(make(canvas=[spec.MAX_CANVAS_SIDE + 1, 160]))
+
+
+def test_a_position_replaces_centring_and_must_fit_its_cell() -> None:
+    case = {**CASE, "position": [5, 7], "stroke": {"size": 3}}
+    rect = spec.resolve(make(cases=[case]))["cases"][0]["rect"]
+    assert rect == [5, 7, 45, 27]
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cases=[{**case, "position": [2, 7]}]))
+
+
+def test_a_twin_follows_its_layer_position() -> None:
+    case = {**CASE, "position": [5, 7], "stroke": {}, "twin": True}
+    first, twin = spec.resolve(make(cases=[case]))["cases"]
+    assert twin["rect"] == [105, 7, 145, 27]
+    assert first["rect"] == [5, 7, 45, 27]
+
+
+def test_a_group_child_is_placed_by_offset_only() -> None:
+    child = {**CASE, "offset": [0, 0], "position": [1, 1]}
+    group = {"name": "g", "origin": [20, 20], "children": [child]}
+    with pytest.raises(spec.SpecError, match="offset, not position"):
+        spec.resolve(make(cases=[group]))
+
+
+def test_a_null_backdrop_resolves_to_no_fills_and_rejects_a_twin() -> None:
+    assert spec.resolve(make(backdrop=None))["backdrop"] == []
+    twinned = {**CASE, "stroke": {}, "twin": True}
+    with pytest.raises(spec.SpecError, match="plain-colour backdrop"):
+        spec.resolve(make(backdrop=None, cases=[twinned]))
+
+
+def test_an_empty_layer_has_no_rect_and_takes_no_pixel_settings() -> None:
+    empty = spec.resolve(make(cases=[{"name": "e", "empty": True, "opacity": 40}]))
+    layer = empty["cases"][0]
+    assert (layer["rect"], layer["opacity"], layer["empty"]) == ([0, 0, 0, 0], 40, True)
+    assert all(layer[key] is None for key in spec.EFFECTS)
+    with pytest.raises(spec.SpecError, match="unknown keys"):
+        spec.resolve(make(cases=[{"name": "e", "empty": True, "size": [1, 1]}]))
+
+
+def test_an_empty_layer_cannot_be_a_group_child() -> None:
+    child = {"name": "e", "empty": True, "offset": [0, 0]}
+    group = {"name": "g", "origin": [0, 0], "children": [child]}
+    with pytest.raises(spec.SpecError, match="cannot be empty"):
+        spec.resolve(make(cases=[group]))
+
+
+def test_empty_must_be_a_boolean() -> None:
+    with pytest.raises(spec.SpecError, match="true or false"):
+        spec.resolve(make(cases=[{**CASE, "empty": 1}]))
