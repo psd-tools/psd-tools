@@ -10,6 +10,14 @@ SPEC_PATH = ROOT / "tools/photoshop/specs/drop-shadow-opacity.json"
 FIXTURE = ROOT / "tests/psd_files/effects/drop-shadow-opacity.psd"
 
 
+def link(path: Path, target: Path) -> None:
+    """Make ``path`` a symlink to ``target``, or skip where links need a privilege."""
+    try:
+        path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create symlinks here")
+
+
 def test_a_failed_run_neither_passes_on_nor_deletes_an_existing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,7 +131,7 @@ def test_install_names_an_existing_fixture_folder_only(
     root = tmp_path / "psd_files"
     (root / "effects").mkdir(parents=True)
     (tmp_path / "sibling").mkdir()
-    (root / "link").symlink_to(tmp_path / "sibling")
+    link(root / "link", tmp_path / "sibling")
     monkeypatch.setattr(author, "FIXTURE_ROOT", root.resolve())
     assert author.install_dir("effects") == (root / "effects").resolve()
     for bad in ("missing", "../sibling", "link", ".", ""):
@@ -152,7 +160,7 @@ def test_install_replaces_a_file_and_never_writes_through_a_link(
     target.mkdir()
     outside = tmp_path / "outside.psd"
     outside.write_bytes(b"keep")
-    (target / FIXTURE.name).symlink_to(outside)
+    link(target / FIXTURE.name, outside)
     dest = author.install(FIXTURE, target)
     assert dest == target / FIXTURE.name
     assert not dest.is_symlink()
@@ -188,7 +196,7 @@ def test_install_does_not_write_through_a_stale_staging_link(tmp_path: Path) -> 
     target.mkdir()
     outside = tmp_path / "outside.psd"
     outside.write_bytes(b"keep")
-    (target / f".staging-{FIXTURE.name}").symlink_to(outside)
+    link(target / f".staging-{FIXTURE.name}", outside)
     author.install(FIXTURE, target)
     assert outside.read_bytes() == b"keep"
     assert (target / FIXTURE.name).read_bytes() == FIXTURE.read_bytes()
