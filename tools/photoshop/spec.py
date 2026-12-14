@@ -13,6 +13,7 @@ SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
 MAX_BACKDROP_FILLS = 1024
 MAX_EFFECT_PIXELS = 30000  # Photoshop's own ceiling for a shadow distance
+MAX_STROKE_PIXELS = 250  # Photoshop's own ceiling for a stroke size
 
 # ExtendScript stringIDs of the blend modes.
 BLEND_MODES = frozenset(
@@ -71,6 +72,15 @@ OUTER_GLOW_DEFAULTS: dict[str, Any] = {
 }
 TECHNIQUES = ("softer", "precise")
 
+STROKE_DEFAULTS: dict[str, Any] = {
+    "mode": "normal",
+    "color": [255, 0, 0],
+    "opacity": 100,
+    "position": "outside",
+    "size": 3,
+}
+STROKE_POSITIONS = ("outside", "inside", "center")
+
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
 RESERVED_CASE_NAME = "Background"
 TWIN_SUFFIX = "-off"
@@ -86,6 +96,7 @@ _CASE_KEYS = {
     "fill",
     "drop_shadow",
     "outer_glow",
+    "stroke",
     "twin",
 }
 _GROUP_KEYS = {
@@ -216,6 +227,7 @@ def _twin(
         "twin_of": case["name"],
         "drop_shadow": None,
         "outer_glow": None,
+        "stroke": None,
         "rect": [left + dx, top + dy, right + dx, bottom + dy],
         "cell": [
             twin_cell[0],
@@ -231,9 +243,11 @@ def _names(case: dict[str, Any]) -> list[str]:
 
 
 def _layer_reach(case: dict[str, Any]) -> int:
-    glow = case["outer_glow"]
-    effect = _reach(case["drop_shadow"]) + (
-        0 if glow is None else math.ceil(glow["size"])
+    glow, stroke = case["outer_glow"], case["stroke"]
+    effect = (
+        _reach(case["drop_shadow"])
+        + (0 if glow is None else math.ceil(glow["size"]))
+        + (0 if stroke is None else _stroke_reach(stroke))
     )
     return effect + math.ceil(FEATHER_REACH * case["feather"])
 
@@ -279,6 +293,7 @@ def _group(
         "fill": 100,
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
         "outer_glow": None,
+        "stroke": None,
         "feather": 0,
         "rect": rect,
         "children": children,
@@ -326,12 +341,15 @@ def _case(
         raise SpecError(f"{where}: size must be positive")
     shadow = raw.get("drop_shadow")
     glow = raw.get("outer_glow")
-    if shadow is not None and glow is not None:
-        raise SpecError(f"{where}: drop_shadow and outer_glow are mutually exclusive")
+    stroke = raw.get("stroke")
+    if sum(e is not None for e in (shadow, glow, stroke)) > 1:
+        raise SpecError(
+            f"{where}: drop_shadow, outer_glow and stroke are mutually exclusive"
+        )
     twin = _flag(raw.get("twin", False), f"{where} twin")
     if twin and parent is not None:
         raise SpecError(f"{where}: a group child cannot have a twin")
-    if twin and shadow is None and glow is None:
+    if twin and shadow is None and glow is None and stroke is None:
         raise SpecError(f"{where}: a twin needs an effect to leave out")
     return {
         "name": name,
@@ -347,6 +365,7 @@ def _case(
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
         "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
         "outer_glow": None if glow is None else _outer_glow(glow, where),
+        "stroke": None if stroke is None else _stroke(stroke, where),
     }
 
 
@@ -477,6 +496,32 @@ def _outer_glow(raw: Any, where: str) -> dict[str, Any]:
     if not 0 <= glow["size"] <= MAX_EFFECT_PIXELS:
         raise SpecError(f"{where}: size must be within 0-{MAX_EFFECT_PIXELS}")
     return glow
+
+
+def _stroke(raw: Any, where: str) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise SpecError(f"{where}: stroke must be an object")
+    _no_unknown(raw, set(STROKE_DEFAULTS), f"{where} stroke")
+    stroke = {**STROKE_DEFAULTS, **raw}
+    if not isinstance(stroke["mode"], str) or stroke["mode"] not in BLEND_MODES:
+        raise SpecError(f"{where}: unknown blend mode {stroke['mode']!r}")
+    if stroke["position"] not in STROKE_POSITIONS:
+        raise SpecError(
+            f"{where}: stroke position must be one of {list(STROKE_POSITIONS)}"
+        )
+    stroke["color"] = _color(stroke["color"], f"{where} stroke color")
+    stroke["opacity"] = _percent(stroke["opacity"], f"{where} stroke opacity")
+    _number(stroke["size"], f"{where} stroke size")
+    if not 1 <= stroke["size"] <= MAX_STROKE_PIXELS:
+        raise SpecError(f"{where}: stroke size must be within 1-{MAX_STROKE_PIXELS}")
+    return stroke
+
+
+def _stroke_reach(stroke: dict[str, Any]) -> int:
+    """Pixels a stroke can reach beyond the layer's edge."""
+    if stroke["position"] == "inside":
+        return 0
+    return math.ceil(stroke["size"] / (2 if stroke["position"] == "center" else 1))
 
 
 def _reach(shadow: dict[str, Any] | None) -> int:

@@ -1,0 +1,12 @@
+{
+  "name": "stroke-positions",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 0, 255],
+  "cell": [120, 120],
+  "columns": 2,
+  "cases": [
+    {"name": "outside", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"position": "outside", "size": 8}},
+    {"name": "inside", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"position": "inside", "size": 8}},
+    {"name": "center", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"position": "center", "size": 8}}
+  ]
+}

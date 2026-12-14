@@ -8,8 +8,13 @@ from typing import Any, cast
 import numpy as np
 
 from psd_tools import PSDImage
-from psd_tools.api.effects import DropShadow, OuterGlow
-from psd_tools.constants import BlendMode, GlowTechnique
+from psd_tools.api.effects import DropShadow, OuterGlow, Stroke
+from psd_tools.constants import (
+    BlendMode,
+    GlowTechnique,
+    StrokeFillType,
+    StrokePosition,
+)
 
 BLEND_MODE_BY_ID = {
     "normal": BlendMode.NORMAL,
@@ -43,6 +48,11 @@ BLEND_MODE_BY_ID = {
 GLOW_TECHNIQUE_BY_ID = {
     "softer": GlowTechnique.SOFT_MATTE,
     "precise": GlowTechnique.PRECISE_MATTE,
+}
+STROKE_POSITION_BY_ID = {
+    "outside": StrokePosition.OUTSIDE,
+    "inside": StrokePosition.INSIDE,
+    "center": StrokePosition.CENTER,
 }
 _CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
 _TOLERANCE = 1e-3
@@ -115,16 +125,20 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     effects = list(layer.effects)
     if effects and not layer.effects.enabled:
         problems.append(f"{where}: the master effects switch is off")
-    shadow, glow = case["drop_shadow"], case["outer_glow"]
-    if shadow is None and glow is None:
+    shadow, glow, stroke = case["drop_shadow"], case["outer_glow"], case["stroke"]
+    if shadow is None and glow is None and stroke is None:
         _expect(problems, where, "effects", [e.name for e in effects], [])
         return problems
-    kind = DropShadow if glow is None else OuterGlow
+    kind = (
+        Stroke if stroke is not None else OuterGlow if glow is not None else DropShadow
+    )
     if len(effects) != 1 or not isinstance(effects[0], kind):
         found = [e.name for e in effects]
         problems.append(f"{where}: expected only a {kind.__name__}, found {found}")
         return problems
     effect = effects[0]
+    if isinstance(effect, Stroke):
+        return problems + _stroke(where, effect, stroke)
     if isinstance(effect, OuterGlow):
         return problems + _outer_glow(where, effect, glow)
     return problems + _drop_shadow(where, cast(DropShadow, effect), shadow)
@@ -248,6 +262,28 @@ def _outer_glow(where: str, effect: OuterGlow, glow: dict[str, Any]) -> list[str
     _expect(problems, prefix, "anti-aliased", effect.anti_aliased, False)
     color = [float(effect.color.get(channel)) for channel in _CHANNELS]
     _expect(problems, prefix, "color", color, glow["color"])
+    return problems
+
+
+def _stroke(where: str, effect: Stroke, stroke: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    prefix = f"{where} stroke"
+    _expect(problems, prefix, "enabled", effect.enabled, True)
+    _expect(
+        problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[stroke["mode"]]
+    )
+    _expect(
+        problems,
+        prefix,
+        "position",
+        effect.position,
+        STROKE_POSITION_BY_ID[stroke["position"]],
+    )
+    _expect(problems, prefix, "fill type", effect.fill_type, StrokeFillType.SOLID_COLOR)
+    _expect(problems, prefix, "opacity", effect.opacity, stroke["opacity"])
+    _expect(problems, prefix, "size", effect.size, stroke["size"])
+    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
+    _expect(problems, prefix, "color", color, stroke["color"])
     return problems
 
 
