@@ -21,6 +21,7 @@ class Pair:
     ``on`` and ``off`` are ``(H, W, 3)`` floats in 0..1, cropped to the cell in the document's own colour space, as ``color`` is. ``matte``
     is the layer's raw pixel alpha in cell coordinates, before fill, opacity and effect.
     ``effect`` is the resolved effect dict and ``color`` its colour in 0..1.
+    ``cell`` is the ``on`` cell's ``(left, top, right, bottom)`` in the document.
     """
 
     name: str
@@ -30,6 +31,7 @@ class Pair:
     effect_kind: str
     effect: dict[str, Any]
     color: tuple[float, float, float]
+    cell: tuple[int, int, int, int]
 
     @classmethod
     def load(cls, psd: PSDImage | Path, resolved: dict[str, Any], name: str) -> Pair:
@@ -44,6 +46,7 @@ class Pair:
         if image is None:
             raise ValueError("the PSD has no composite")
         canvas = np.asarray(image.convert("RGB"), dtype=np.float64) / 255
+        left, top, right, bottom = case["cell"]
         kind = next(k for k in EFFECT_KEYS if case[k] is not None)
         effect = case[kind]
         layer = next(layer for layer in psd.descendants() if layer.name == name)
@@ -59,6 +62,7 @@ class Pair:
                 effect["color"][1] / 255,
                 effect["color"][2] / 255,
             ),
+            cell=(left, top, right, bottom),
         )
 
 
