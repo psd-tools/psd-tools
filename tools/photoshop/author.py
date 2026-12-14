@@ -38,7 +38,7 @@ def author(spec_path: Path, out_dir: Path, app: str | None = None) -> Path:
     try:
         version = runner.run(resolved, staging, app)
         recorded = resolved["photoshop_version"]
-        if recorded is not None and recorded != version:
+        if recorded is not None and not spec.version_matches(recorded, version):
             print(
                 f"warning: spec records Photoshop {recorded}, authored with {version}",
                 file=sys.stderr,

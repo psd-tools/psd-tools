@@ -83,6 +83,11 @@ def load(path: Path) -> dict[str, Any]:
     return resolve(json.loads(path.read_text(encoding="utf-8")))
 
 
+def version_matches(recorded: str, actual: str) -> bool:
+    """Return whether ``actual`` is ``recorded`` or a dotted refinement of it."""
+    return actual == recorded or actual.startswith(recorded + ".")
+
+
 def resolve(spec: dict[str, Any]) -> dict[str, Any]:
     """Validate ``spec`` and return it with defaults filled and positions computed.
 

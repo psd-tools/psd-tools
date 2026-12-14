@@ -1,6 +1,6 @@
 {
   "name": "drop-shadow-blend-modes",
-  "photoshop_version": "28.0.1",
+  "photoshop_version": "27.11",
   "backdrop": {"base": [0, 0, 150], "x": {"channel": "red", "width": 24, "levels": 16}, "y": {"channel": "green", "width": 20, "levels": 16}},
   "cell": [64, 64],
   "columns": 6,
