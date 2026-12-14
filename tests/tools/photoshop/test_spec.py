@@ -424,3 +424,70 @@ def test_a_group_and_a_group_child_cannot_have_a_twin() -> None:
 def test_a_twin_in_a_single_column_is_rejected() -> None:
     with pytest.raises(spec.SpecError, match="wrap onto the next row"):
         spec.resolve(twinned(name="obj") | {"columns": 1})
+
+
+def test_stroke_defaults_merge_with_overrides() -> None:
+    raw = make(cases=[{**CASE, "stroke": {"position": "inside"}}])
+    stroke = spec.resolve(raw)["cases"][0]["stroke"]
+    assert stroke == {**spec.STROKE_DEFAULTS, "position": "inside"}
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ({"stroke": []}, "must be an object"),
+        ({"stroke": {"spread": 1}}, "unknown keys"),
+        ({"stroke": {"position": "around"}}, "position"),
+        ({"stroke": {"mode": "bogus"}}, "blend mode"),
+        ({"stroke": {"size": 0}}, "size"),
+        ({"stroke": {"size": spec.MAX_STROKE_PIXELS + 1}}, "size"),
+        ({"stroke": {"opacity": 101}}, "opacity"),
+        ({"stroke": {}, "outer_glow": {}}, "mutually exclusive"),
+    ],
+)
+def test_invalid_strokes_are_rejected(case: dict[str, Any], reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, **case}]))
+
+
+@pytest.mark.parametrize(
+    ("position", "reach"), [("outside", 7), ("center", 4), ("inside", 0)]
+)
+def test_stroke_reach_depends_on_its_position(position: str, reach: int) -> None:
+    case = {"stroke": {"position": position, "size": 7}}
+    assert (
+        spec._layer_reach(spec.resolve(make(cases=[{**CASE, **case}]))["cases"][0])
+        == reach
+    )
+
+
+def test_a_twin_of_a_stroke_has_none() -> None:
+    raw = make(cases=[{**CASE, "stroke": {}, "twin": True}], columns=2)
+    cases = spec.resolve(raw)["cases"]
+    assert cases[0]["stroke"] is not None and cases[1]["stroke"] is None
+
+
+def test_an_outside_stroke_that_overflows_its_cell_is_rejected() -> None:
+    case = {**CASE, "stroke": {"position": "outside", "size": spec.MAX_STROKE_PIXELS}}
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cases=[case]))
+
+
+@pytest.mark.parametrize(
+    ("position", "size", "covers"),
+    [
+        ("inside", 20, True),
+        ("inside", 19, False),
+        ("center", 40, True),
+        ("outside", 5, False),
+    ],
+)
+def test_a_stroke_that_covers_the_whole_layer_is_rejected(
+    position: str, size: int, covers: bool
+) -> None:
+    case = {**CASE, "size": [40, 40], "stroke": {"position": position, "size": size}}
+    if covers:
+        with pytest.raises(spec.SpecError, match="cover the whole layer"):
+            spec.resolve(make(cases=[case]))
+    else:
+        spec.resolve(make(cases=[case]))

@@ -33,6 +33,9 @@ function drawCase(doc, c) {
     if (c.outer_glow) {
         applyOuterGlow(c.outer_glow);
     }
+    if (c.stroke) {
+        applyStroke(c.stroke);
+    }
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
     return layer;

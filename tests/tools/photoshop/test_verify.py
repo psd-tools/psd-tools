@@ -40,6 +40,7 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "outer-glow-screen",
         "outer-glow-precise-spread",
         "outer-glow-precise-feathered",
+        "stroke-positions",
     ],
 )
 def test_every_converted_fixture_matches_its_spec(name: str) -> None:
@@ -210,3 +211,21 @@ def test_a_pinned_outer_glow_setting_is_read_back(
     monkeypatch.setattr(OuterGlow, attribute, property(lambda self: value))
     problems = verify(GLOW_FIXTURE, spec.load(GLOW_SPEC))
     assert any(message in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "field"),
+    [
+        ("position", "inside", "position"),
+        ("size", 9, "size"),
+        ("opacity", 50, "opacity"),
+        ("mode", "multiply", "mode"),
+        ("color", [1, 2, 3], "color"),
+    ],
+)
+def test_a_departure_in_a_stroke_is_reported(key: str, value: Any, field: str) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/stroke-positions.json")
+    case = next(c for c in resolved["cases"] if c["name"] == "outside")
+    case["stroke"][key] = value
+    problems = verify(ROOT / "tests/psd_files/effects/stroke-positions.psd", resolved)
+    assert any(f"outside stroke: {field} is" in p for p in problems), problems
