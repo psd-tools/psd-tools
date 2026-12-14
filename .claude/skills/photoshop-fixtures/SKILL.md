@@ -74,6 +74,9 @@ in `verify.py`.
   `Gaussian`, `Box`, `Intermediate`) and returns each transfer curve and its 8-bit error;
   `python -m tools.photoshop.fit SPEC PSD CASE --candidate gaussian:sigma=4:12:0.25` runs
   it from the shell (`--png` plots the best curve).
+  `residual.residual_vs_renderer(pair, psd)` composites with `force=True` and returns the
+  per-pixel error in levels against Photoshop's cell; a fit is done when its mean drops
+  (`python -m tools.photoshop.residual SPEC PSD CASE --png error.png`).
 - Fit against the renderer's own intermediate (its shape, its matte), not the final
   composite alone.
 - A fixture with hard integer edges cannot tell fractional-edge fixes apart; add a soft one.
