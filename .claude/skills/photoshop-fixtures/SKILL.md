@@ -43,10 +43,10 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a polygon
   in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
   down at that percent. `fill` and `opacity` are the layer's own.
-- A layer case takes one effect: `drop_shadow`, `outer_glow` (`technique` `softer` or
+- A layer case takes any of the effects, set in one pass: `drop_shadow`, `outer_glow` (`technique` `softer` or
   `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are fixed) or
   `stroke` (solid colour; `position` `outside`, `inside` or `center`, `size`, `mode`,
-  `opacity`). A group takes only a drop shadow.
+  `opacity`). A group takes only a drop shadow; a twin leaves out one effect, so it takes one.
 - `twin: true` on a layer case adds `<name>-off`: the same geometry with the effect left
   out, in the next cell. It needs an effect, a plain-colour backdrop and a free cell to
   the right in its row; groups and group children take none. `pair.Pair.load(psd, resolved,
@@ -56,10 +56,10 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
-- Defaults live in `DROP_SHADOW_DEFAULTS`, `OUTER_GLOW_DEFAULTS` and `STROKE_DEFAULTS`. Name every parameter the fixture is about.
+- Defaults live in `DROP_SHADOW_DEFAULTS`, `OUTER_GLOW_DEFAULTS` and `STROKE_DEFAULTS` in `effects.py`. Name every parameter the fixture is about.
 
-A new effect adds `jsx/effects/<effect>.jsx`, its validation in `spec.py` and its readback
-in `verify.py`.
+A new effect is one `Effect` entry in `effects.py`, a `jsx/effects/<effect>.jsx` that
+registers `APPLY.<key>`, and its readback in `verify.CHECKERS`.
 
 ## Fixture design
 

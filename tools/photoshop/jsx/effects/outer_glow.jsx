@@ -1,6 +1,6 @@
 // Outer glow through an ActionManager `set` on layerEffects, keyed by char IDs.
 
-function applyOuterGlow(p) {
+APPLY.outer_glow = function (effects, p) {
     var color = new ActionDescriptor();
     color.putDouble(charId("Rd  "), p.color[0]);
     color.putDouble(charId("Grn "), p.color[1]);
@@ -18,16 +18,5 @@ function applyOuterGlow(p) {
     glow.putUnitDouble(charId("ShdN"), charId("#Prc"), 0);
     glow.putBoolean(charId("AntA"), false);
     glow.putUnitDouble(charId("Inpr"), charId("#Prc"), p.range);
-
-    var effects = new ActionDescriptor();
-    effects.putUnitDouble(charId("Scl "), charId("#Prc"), 100);
     effects.putObject(charId("OrGl"), charId("OrGl"), glow);
-
-    var target = new ActionReference();
-    target.putProperty(charId("Prpr"), charId("Lefx"));
-    target.putEnumerated(charId("Lyr "), charId("Ordn"), charId("Trgt"));
-    var command = new ActionDescriptor();
-    command.putReference(charId("null"), target);
-    command.putObject(charId("T   "), charId("Lefx"), effects);
-    executeAction(charId("setd"), command, DialogModes.NO);
-}
+};

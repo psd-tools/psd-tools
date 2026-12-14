@@ -2,6 +2,29 @@
 // starting with ERR is a failure.
 
 // A child's shadow is applied before it moves into the group, then the group's.
+// One `set` carries every effect: a later `set` would replace the earlier ones.
+function applyEffects(c) {
+    var effects = new ActionDescriptor();
+    var any = false;
+    for (var key in APPLY) {
+        if (c[key]) {
+            APPLY[key](effects, c[key]);
+            any = true;
+        }
+    }
+    if (!any) {
+        return;
+    }
+    effects.putUnitDouble(charId("Scl "), charId("#Prc"), 100);
+    var target = new ActionReference();
+    target.putProperty(charId("Prpr"), charId("Lefx"));
+    target.putEnumerated(charId("Lyr "), charId("Ordn"), charId("Trgt"));
+    var command = new ActionDescriptor();
+    command.putReference(charId("null"), target);
+    command.putObject(charId("T   "), charId("Lefx"), effects);
+    executeAction(charId("setd"), command, DialogModes.NO);
+}
+
 function drawGroup(doc, c) {
     var layers = [];
     for (var i = 0; i < c.children.length; i++) {
@@ -14,9 +37,7 @@ function drawGroup(doc, c) {
     }
     group.blendMode = c.blend_mode === "passThrough" ? BlendMode.PASSTHROUGH : BlendMode.NORMAL;
     doc.activeLayer = group;
-    if (c.drop_shadow) {
-        applyDropShadow(c.drop_shadow);
-    }
+    applyEffects(c);
     group.opacity = c.opacity;
 }
 
@@ -27,15 +48,7 @@ function drawCase(doc, c) {
     var layer = doc.artLayers.add();
     layer.name = c.name;
     fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
-    if (c.drop_shadow) {
-        applyDropShadow(c.drop_shadow);
-    }
-    if (c.outer_glow) {
-        applyOuterGlow(c.outer_glow);
-    }
-    if (c.stroke) {
-        applyStroke(c.stroke);
-    }
+    applyEffects(c);
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
     return layer;

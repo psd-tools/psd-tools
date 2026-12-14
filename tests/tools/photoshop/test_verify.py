@@ -198,7 +198,9 @@ def test_an_outer_glow_is_not_accepted_as_a_drop_shadow() -> None:
     resolved["cases"][0]["outer_glow"] = None
     resolved["cases"][0]["drop_shadow"] = dict(spec.DROP_SHADOW_DEFAULTS)
     problems = verify(GLOW_FIXTURE, resolved)
-    assert any("expected only a DropShadow, found ['OuterGlow']" in p for p in problems)
+    assert any(
+        "expected effects ['DropShadow'], found ['OuterGlow']" in p for p in problems
+    )
 
 
 @pytest.mark.parametrize(

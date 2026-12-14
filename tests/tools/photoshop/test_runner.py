@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from tools.photoshop import runner, spec
+from tools.photoshop.effects import EFFECTS
 
 RESOLVED = spec.resolve(
     {
@@ -56,7 +57,7 @@ def test_source_embeds_spec_and_output_without_global_assignments() -> None:
     out = json.dumps(str(Path("/out/fixture.psd")))
     assert f"return main({json.dumps(RESOLVED)}, {out});" in source
     assert source.startswith("(function () {") and source.endswith("})();")
-    assert "function applyDropShadow" in source
+    assert "APPLY.drop_shadow" in source
     # Everything sits inside the wrapper, so a `var name` could not hit the global.
     assert not re.search(r"\bvar name\b", source)
     assert "closeAll" not in source
@@ -201,3 +202,8 @@ def test_check_log_returns_the_version() -> None:
 def test_check_log_fails_loudly(log: str) -> None:
     with pytest.raises(runner.AuthoringError):
         runner.check_log(log)
+
+
+def test_every_effect_registers_its_drawing_function() -> None:
+    source = runner.build_source({"name": "x"}, Path("out.psd"))
+    assert all(f"APPLY.{key} = " in source for key in EFFECTS)

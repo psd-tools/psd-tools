@@ -9,77 +9,30 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .effects import (  # noqa: F401  (re-exported)
+    DROP_SHADOW_DEFAULTS,
+    EFFECTS,
+    MAX_EFFECT_PIXELS,
+    MAX_STROKE_PIXELS,
+    OUTER_GLOW_DEFAULTS,
+    STROKE_DEFAULTS,
+    STROKE_POSITIONS,
+    TECHNIQUES,
+)
+from .fields import (  # noqa: F401  (re-exported)
+    BLEND_MODES,
+    SpecError,
+)
+from .fields import color as _color
+from .fields import no_unknown as _no_unknown
+from .fields import number as _number
+from .fields import pair as _pair
+from .fields import percent as _percent
+from .fields import require as _require
+
 SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
 MAX_BACKDROP_FILLS = 1024
-MAX_EFFECT_PIXELS = 30000  # Photoshop's own ceiling for a shadow distance
-MAX_STROKE_PIXELS = 250  # Photoshop's own ceiling for a stroke size
-
-# ExtendScript stringIDs of the blend modes.
-BLEND_MODES = frozenset(
-    {
-        "normal",
-        "dissolve",
-        "darken",
-        "multiply",
-        "colorBurn",
-        "linearBurn",
-        "darkerColor",
-        "lighten",
-        "screen",
-        "colorDodge",
-        "linearDodge",
-        "lighterColor",
-        "overlay",
-        "softLight",
-        "hardLight",
-        "vividLight",
-        "linearLight",
-        "pinLight",
-        "hardMix",
-        "difference",
-        "exclusion",
-        "blendSubtraction",
-        "blendDivide",
-        "hue",
-        "saturation",
-        "color",
-        "luminosity",
-    }
-)
-
-DROP_SHADOW_DEFAULTS: dict[str, Any] = {
-    "mode": "multiply",
-    "color": [0, 0, 0],
-    "opacity": 75,
-    "angle": 120,
-    "distance": 5,
-    "size": 5,
-    "spread": 0,
-    "noise": 0,
-    "knockout": True,
-}
-
-OUTER_GLOW_DEFAULTS: dict[str, Any] = {
-    "mode": "screen",
-    "color": [255, 255, 190],
-    "opacity": 75,
-    "technique": "softer",
-    "spread": 0,
-    "size": 5,
-    "range": 50,
-    "noise": 0,
-}
-TECHNIQUES = ("softer", "precise")
-
-STROKE_DEFAULTS: dict[str, Any] = {
-    "mode": "normal",
-    "color": [255, 0, 0],
-    "opacity": 100,
-    "position": "outside",
-    "size": 3,
-}
-STROKE_POSITIONS = ("outside", "inside", "center")
 
 _SPEC_KEYS = {"name", "photoshop_version", "backdrop", "cell", "columns", "cases"}
 RESERVED_CASE_NAME = "Background"
@@ -94,10 +47,8 @@ _CASE_KEYS = {
     "feather",
     "opacity",
     "fill",
-    "drop_shadow",
-    "outer_glow",
-    "stroke",
     "twin",
+    *EFFECTS,
 }
 _GROUP_KEYS = {
     "name",
@@ -107,16 +58,13 @@ _GROUP_KEYS = {
     "drop_shadow",
     "children",
 }
+_NO_EFFECTS: dict[str, Any] = {key: None for key in EFFECTS}
 GROUP_BLEND_MODES = ("normal", "passThrough")
 SHAPES = ("rect", "ellipse")
 _CHANNEL_INDEX = {"red": 0, "green": 1, "blue": 2}
 # A feathered edge fades out within this many radii of the selection edge.
 FEATHER_REACH = 2
 MAX_FEATHER = 250
-
-
-class SpecError(ValueError):
-    """The spec is malformed or cannot be authored safely."""
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -225,9 +173,7 @@ def _twin(
         "name": case["twin"],
         "twin": None,
         "twin_of": case["name"],
-        "drop_shadow": None,
-        "outer_glow": None,
-        "stroke": None,
+        **_NO_EFFECTS,
         "rect": [left + dx, top + dy, right + dx, bottom + dy],
         "cell": [
             twin_cell[0],
@@ -243,12 +189,7 @@ def _names(case: dict[str, Any]) -> list[str]:
 
 
 def _layer_reach(case: dict[str, Any]) -> int:
-    glow, stroke = case["outer_glow"], case["stroke"]
-    effect = (
-        _reach(case["drop_shadow"])
-        + (0 if glow is None else math.ceil(glow["size"]))
-        + (0 if stroke is None else _stroke_reach(stroke))
-    )
+    effect = sum(e.reach(case[k]) for k, e in EFFECTS.items() if case[k] is not None)
     return effect + math.ceil(FEATHER_REACH * case["feather"])
 
 
@@ -291,9 +232,10 @@ def _group(
         "blend_mode": mode,
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": 100,
-        "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
-        "outer_glow": None,
-        "stroke": None,
+        **_NO_EFFECTS,
+        "drop_shadow": None
+        if shadow is None
+        else EFFECTS["drop_shadow"].validate(shadow, where, list(cell_size)),
         "feather": 0,
         "rect": rect,
         "children": children,
@@ -339,18 +281,18 @@ def _case(
     size = _pair(_require(raw, "size", list, where), f"{where} size")
     if min(size) < 1:
         raise SpecError(f"{where}: size must be positive")
-    shadow = raw.get("drop_shadow")
-    glow = raw.get("outer_glow")
-    stroke = raw.get("stroke")
-    if sum(e is not None for e in (shadow, glow, stroke)) > 1:
-        raise SpecError(
-            f"{where}: drop_shadow, outer_glow and stroke are mutually exclusive"
-        )
+    effects = {
+        key: None if raw.get(key) is None else effect.validate(raw[key], where, size)
+        for key, effect in EFFECTS.items()
+    }
     twin = _flag(raw.get("twin", False), f"{where} twin")
     if twin and parent is not None:
         raise SpecError(f"{where}: a group child cannot have a twin")
-    if twin and shadow is None and glow is None and stroke is None:
+    active = [key for key, value in effects.items() if value is not None]
+    if twin and not active:
         raise SpecError(f"{where}: a twin needs an effect to leave out")
+    if twin and len(active) > 1:
+        raise SpecError(f"{where}: a twin leaves out one effect, found {active}")
     return {
         "name": name,
         "kind": "layer",
@@ -363,9 +305,7 @@ def _case(
         "feather": _feather(raw.get("feather", 0), where),
         "opacity": _percent(raw.get("opacity", 100), f"{where} opacity"),
         "fill": _percent(raw.get("fill", 100), f"{where} fill"),
-        "drop_shadow": None if shadow is None else _drop_shadow(shadow, where),
-        "outer_glow": None if glow is None else _outer_glow(glow, where),
-        "stroke": None if stroke is None else _stroke(stroke, size, where),
+        **effects,
     }
 
 
@@ -453,131 +393,3 @@ def _stripes(
             )
         )
     return spans
-
-
-def _drop_shadow(raw: Any, where: str) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise SpecError(f"{where}: drop_shadow must be an object")
-    _no_unknown(raw, set(DROP_SHADOW_DEFAULTS), f"{where} drop_shadow")
-    shadow = {**DROP_SHADOW_DEFAULTS, **raw}
-    if not isinstance(shadow["mode"], str) or shadow["mode"] not in BLEND_MODES:
-        raise SpecError(f"{where}: unknown blend mode {shadow['mode']!r}")
-    shadow["color"] = _color(shadow["color"], f"{where} drop_shadow color")
-    for key in ("opacity", "spread", "noise"):
-        shadow[key] = _percent(shadow[key], f"{where} drop_shadow {key}")
-    for key in ("angle", "distance", "size"):
-        _number(shadow[key], f"{where} drop_shadow {key}")
-    if not -360 <= shadow["angle"] <= 360:
-        raise SpecError(f"{where}: drop_shadow angle must be within -360 to 360")
-    if not all(0 <= shadow[k] <= MAX_EFFECT_PIXELS for k in ("distance", "size")):
-        raise SpecError(
-            f"{where}: distance and size must be within 0-{MAX_EFFECT_PIXELS}"
-        )
-    if not isinstance(shadow["knockout"], bool):
-        raise SpecError(f"{where}: drop_shadow knockout must be true or false")
-    return shadow
-
-
-def _outer_glow(raw: Any, where: str) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise SpecError(f"{where}: outer_glow must be an object")
-    _no_unknown(raw, set(OUTER_GLOW_DEFAULTS), f"{where} outer_glow")
-    glow = {**OUTER_GLOW_DEFAULTS, **raw}
-    if not isinstance(glow["mode"], str) or glow["mode"] not in BLEND_MODES:
-        raise SpecError(f"{where}: unknown blend mode {glow['mode']!r}")
-    if glow["technique"] not in TECHNIQUES:
-        raise SpecError(
-            f"{where}: outer_glow technique must be one of {list(TECHNIQUES)}"
-        )
-    glow["color"] = _color(glow["color"], f"{where} outer_glow color")
-    for key in ("opacity", "spread", "range", "noise"):
-        glow[key] = _percent(glow[key], f"{where} outer_glow {key}")
-    _number(glow["size"], f"{where} outer_glow size")
-    if not 0 <= glow["size"] <= MAX_EFFECT_PIXELS:
-        raise SpecError(f"{where}: size must be within 0-{MAX_EFFECT_PIXELS}")
-    return glow
-
-
-def _stroke(raw: Any, layer_size: list[int], where: str) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise SpecError(f"{where}: stroke must be an object")
-    _no_unknown(raw, set(STROKE_DEFAULTS), f"{where} stroke")
-    stroke = {**STROKE_DEFAULTS, **raw}
-    if not isinstance(stroke["mode"], str) or stroke["mode"] not in BLEND_MODES:
-        raise SpecError(f"{where}: unknown blend mode {stroke['mode']!r}")
-    if stroke["position"] not in STROKE_POSITIONS:
-        raise SpecError(
-            f"{where}: stroke position must be one of {list(STROKE_POSITIONS)}"
-        )
-    stroke["color"] = _color(stroke["color"], f"{where} stroke color")
-    stroke["opacity"] = _percent(stroke["opacity"], f"{where} stroke opacity")
-    _number(stroke["size"], f"{where} stroke size")
-    if not 1 <= stroke["size"] <= MAX_STROKE_PIXELS:
-        raise SpecError(f"{where}: stroke size must be within 1-{MAX_STROKE_PIXELS}")
-    depth = {"inside": 1, "center": 0.5}.get(stroke["position"], 0) * stroke["size"]
-    if 2 * depth >= min(layer_size):
-        raise SpecError(f"{where}: the stroke would cover the whole layer")
-    return stroke
-
-
-def _stroke_reach(stroke: dict[str, Any]) -> int:
-    """Pixels a stroke can reach beyond the layer's edge."""
-    if stroke["position"] == "inside":
-        return 0
-    return math.ceil(stroke["size"] / (2 if stroke["position"] == "center" else 1))
-
-
-def _reach(shadow: dict[str, Any] | None) -> int:
-    """Pixels an effect can reach beyond the layer's edge."""
-    if shadow is None:
-        return 0
-    return math.ceil(shadow["distance"] + shadow["size"])
-
-
-def _no_unknown(obj: dict[str, Any], allowed: set[str], where: str) -> None:
-    unknown = sorted(set(obj) - allowed)
-    if unknown:
-        raise SpecError(f"{where}: unknown keys {unknown}")
-
-
-def _require(obj: dict[str, Any], key: str, kind: type, where: str) -> Any:
-    value = obj.get(key)
-    if isinstance(value, bool) or not isinstance(value, kind):
-        raise SpecError(f"{where}: {key!r} must be {kind.__name__}")
-    return value
-
-
-def _pair(value: Any, where: str) -> list[int]:
-    if (
-        not isinstance(value, list)
-        or len(value) != 2
-        or not all(isinstance(v, int) and not isinstance(v, bool) for v in value)
-    ):
-        raise SpecError(f"{where} must be a pair of integers")
-    return list(value)
-
-
-def _color(value: Any, where: str) -> list[int]:
-    if (
-        not isinstance(value, list)
-        or len(value) != 3
-        or not all(isinstance(v, int) and not isinstance(v, bool) for v in value)
-        or not all(0 <= v <= 255 for v in value)
-    ):
-        raise SpecError(f"{where} must be [r, g, b] of 0-255 integers")
-    return list(value)
-
-
-def _number(value: Any, where: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise SpecError(f"{where} must be a number")
-    # An int is finite however large; `isfinite` would convert it to float first.
-    if isinstance(value, float) and not math.isfinite(value):
-        raise SpecError(f"{where} must be finite")
-
-
-def _percent(value: Any, where: str) -> int | float:
-    _number(value, where)
-    if not 0 <= value <= 100:
-        raise SpecError(f"{where} must be within 0-100")
-    return value

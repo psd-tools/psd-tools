@@ -11,7 +11,9 @@ from numpy.typing import NDArray
 
 from psd_tools import PSDImage
 
-EFFECT_KEYS = ("drop_shadow", "outer_glow", "stroke")
+from .effects import EFFECTS
+
+EFFECT_KEYS = tuple(EFFECTS)
 
 
 @dataclass(frozen=True)
