@@ -30,7 +30,6 @@ from .fields import pair as _pair
 from .fields import percent as _percent
 from .fields import require as _require
 
-SCHEMA_VERSION = 1
 MAX_CANVAS_SIDE = 4096
 MAX_BACKDROP_FILLS = 1024
 
@@ -178,7 +177,6 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
         cases.extend(group)
 
     return {
-        "schema_version": SCHEMA_VERSION,
         "name": name,
         "photoshop_version": version,
         "canvas": [width, height],
