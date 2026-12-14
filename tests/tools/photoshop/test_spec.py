@@ -299,7 +299,6 @@ def test_outer_glow_defaults_merge_with_overrides() -> None:
         ({"outer_glow": {"mode": "bogus"}}, "blend mode"),
         ({"outer_glow": {"range": 101}}, "range"),
         ({"outer_glow": {"size": -1}}, "size"),
-        ({"outer_glow": {}, "drop_shadow": {}}, "mutually exclusive"),
     ],
 )
 def test_invalid_outer_glows_are_rejected(case: dict[str, Any], reason: str) -> None:
@@ -442,7 +441,6 @@ def test_stroke_defaults_merge_with_overrides() -> None:
         ({"stroke": {"size": 0}}, "size"),
         ({"stroke": {"size": spec.MAX_STROKE_PIXELS + 1}}, "size"),
         ({"stroke": {"opacity": 101}}, "opacity"),
-        ({"stroke": {}, "outer_glow": {}}, "mutually exclusive"),
     ],
 )
 def test_invalid_strokes_are_rejected(case: dict[str, Any], reason: str) -> None:
@@ -491,3 +489,20 @@ def test_a_stroke_that_covers_the_whole_layer_is_rejected(
             spec.resolve(make(cases=[case]))
     else:
         spec.resolve(make(cases=[case]))
+
+
+def test_a_layer_takes_several_effects_and_their_reach_adds() -> None:
+    case = {**CASE, "size": [20, 20], "drop_shadow": {"distance": 4, "size": 4}}
+    case |= {"stroke": {"size": 3}, "outer_glow": {"size": 5}}
+    resolved = spec.resolve(make(cell=[60, 60], cases=[case]))["cases"][0]
+    assert all(resolved[key] is not None for key in spec.EFFECTS)
+    tight = make(cell=[20 + 2 * 16, 60], cases=[case])
+    assert spec.resolve(tight)
+    with pytest.raises(spec.SpecError, match="does not fit"):
+        spec.resolve(make(cell=[20 + 2 * 16 - 1, 60], cases=[case]))
+
+
+def test_a_twin_leaves_out_one_effect_only() -> None:
+    case = {**CASE, "drop_shadow": {}, "stroke": {}, "twin": True}
+    with pytest.raises(spec.SpecError, match="one effect"):
+        spec.resolve(make(columns=2, cases=[case]))

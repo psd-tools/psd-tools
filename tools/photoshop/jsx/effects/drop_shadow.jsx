@@ -1,6 +1,6 @@
 // Drop shadow through an ActionManager `set` on layerEffects.
 
-function applyDropShadow(p) {
+APPLY.drop_shadow = function (effects, p) {
     var color = new ActionDescriptor();
     color.putDouble(s("red"), p.color[0]);
     color.putDouble(s("grain"), p.color[1]);
@@ -25,16 +25,5 @@ function applyDropShadow(p) {
     shadow.putBoolean(s("antiAlias"), false);
     shadow.putObject(s("transferSpec"), s("shapeCurveType"), contour);
     shadow.putBoolean(s("layerConceals"), p.knockout);
-
-    var effects = new ActionDescriptor();
-    effects.putUnitDouble(s("scale"), s("percentUnit"), 100);
     effects.putObject(s("dropShadow"), s("dropShadow"), shadow);
-
-    var target = new ActionReference();
-    target.putProperty(s("property"), s("layerEffects"));
-    target.putEnumerated(s("layer"), s("ordinal"), s("targetEnum"));
-    var command = new ActionDescriptor();
-    command.putReference(s("target"), target);
-    command.putObject(s("to"), s("layerEffects"), effects);
-    executeAction(s("set"), command, DialogModes.NO);
-}
+};

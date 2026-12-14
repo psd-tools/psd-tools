@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 
@@ -15,6 +16,8 @@ from psd_tools.constants import (
     StrokeFillType,
     StrokePosition,
 )
+
+from .effects import EFFECTS
 
 BLEND_MODE_BY_ID = {
     "normal": BlendMode.NORMAL,
@@ -125,23 +128,17 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
     effects = list(layer.effects)
     if effects and not layer.effects.enabled:
         problems.append(f"{where}: the master effects switch is off")
-    shadow, glow, stroke = case["drop_shadow"], case["outer_glow"], case["stroke"]
-    if shadow is None and glow is None and stroke is None:
-        _expect(problems, where, "effects", [e.name for e in effects], [])
+    wanted = {key: case[key] for key in CHECKERS if case[key] is not None}
+    found = sorted(type(e).__name__ for e in effects)
+    expected = sorted(CHECKERS[key][0].__name__ for key in wanted)
+    if found != expected:
+        problems.append(f"{where}: expected effects {expected}, found {found}")
         return problems
-    kind = (
-        Stroke if stroke is not None else OuterGlow if glow is not None else DropShadow
-    )
-    if len(effects) != 1 or not isinstance(effects[0], kind):
-        found = [e.name for e in effects]
-        problems.append(f"{where}: expected only a {kind.__name__}, found {found}")
-        return problems
-    effect = effects[0]
-    if isinstance(effect, Stroke):
-        return problems + _stroke(where, effect, stroke)
-    if isinstance(effect, OuterGlow):
-        return problems + _outer_glow(where, effect, glow)
-    return problems + _drop_shadow(where, cast(DropShadow, effect), shadow)
+    for key, settings in wanted.items():
+        kind, check = CHECKERS[key]
+        effect = next(e for e in effects if isinstance(e, kind))
+        problems += check(where, effect, settings)
+    return problems
 
 
 def _group(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
@@ -285,6 +282,14 @@ def _stroke(where: str, effect: Stroke, stroke: dict[str, Any]) -> list[str]:
     color = [float(effect.color.get(channel)) for channel in _CHANNELS]
     _expect(problems, prefix, "color", color, stroke["color"])
     return problems
+
+
+CHECKERS: dict[str, tuple[type, Callable[[str, Any, dict[str, Any]], list[str]]]] = {
+    "drop_shadow": (DropShadow, _drop_shadow),
+    "outer_glow": (OuterGlow, _outer_glow),
+    "stroke": (Stroke, _stroke),
+}
+assert set(CHECKERS) == set(EFFECTS), "every effect needs a readback"
 
 
 def _byte(percent: float) -> int:

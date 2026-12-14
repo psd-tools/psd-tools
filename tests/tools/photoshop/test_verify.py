@@ -198,7 +198,9 @@ def test_an_outer_glow_is_not_accepted_as_a_drop_shadow() -> None:
     resolved["cases"][0]["outer_glow"] = None
     resolved["cases"][0]["drop_shadow"] = dict(spec.DROP_SHADOW_DEFAULTS)
     problems = verify(GLOW_FIXTURE, resolved)
-    assert any("expected only a DropShadow, found ['OuterGlow']" in p for p in problems)
+    assert any(
+        "expected effects ['DropShadow'], found ['OuterGlow']" in p for p in problems
+    )
 
 
 @pytest.mark.parametrize(
@@ -229,3 +231,18 @@ def test_a_departure_in_a_stroke_is_reported(key: str, value: Any, field: str) -
     case["stroke"][key] = value
     problems = verify(ROOT / "tests/psd_files/effects/stroke-positions.psd", resolved)
     assert any(f"outside stroke: {field} is" in p for p in problems), problems
+
+
+COMBINED_SPEC = ROOT / "tools/photoshop/specs/effects-combined.json"
+COMBINED_FIXTURE = ROOT / "tests/psd_files/effects/effects-combined.psd"
+
+
+def test_a_layer_with_several_effects_reads_back_clean() -> None:
+    assert verify(COMBINED_FIXTURE, spec.load(COMBINED_SPEC)) == []
+
+
+def test_a_missing_effect_on_a_combined_layer_is_reported() -> None:
+    resolved = spec.load(COMBINED_SPEC)
+    resolved["cases"][0]["outer_glow"] = dict(spec.OUTER_GLOW_DEFAULTS)
+    problems = verify(COMBINED_FIXTURE, resolved)
+    assert any("expected effects" in p and "OuterGlow" in p for p in problems)

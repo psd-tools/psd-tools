@@ -1,6 +1,9 @@
 // Shared ExtendScript helpers. Concatenated inside one function by runner.py.
 // ES3 only: no JSON, let/const, Array.map/forEach/indexOf or trailing commas.
 
+// Each effects/*.jsx file registers its drawing function here under its spec key.
+var APPLY = {};
+
 function s(id) {
     return stringIDToTypeID(id);
 }
