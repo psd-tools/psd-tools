@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from tools.photoshop import spec
-from tools.photoshop.pair import Pair
+from tools.photoshop.pair import Pair, _matte
 from tools.photoshop.verify import verify
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -46,3 +46,26 @@ def test_a_case_without_a_twin_is_refused() -> None:
     resolved = spec.load(SPEC)
     with pytest.raises(KeyError, match="obj-off"):
         Pair.load(FIXTURE, resolved, "obj-off")
+
+
+class _Layer:
+    def __init__(self, bbox: tuple[int, int, int, int], alpha: float | None) -> None:
+        self.bbox = bbox
+        width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        self._pixels = (
+            None if alpha is None else np.full((height, width, 4), alpha, dtype=float)
+        )
+
+    def numpy(self) -> np.ndarray | None:
+        return self._pixels
+
+
+def test_a_matte_is_clipped_to_the_cell() -> None:
+    matte = _matte(_Layer((-5, 2, 4, 20), 0.5), [0, 0, 10, 10])
+    assert matte.shape == (10, 10)
+    assert set(np.unique(matte)) == {0.0, 0.5}
+    assert np.nonzero(matte)[1].max() == 3 and np.nonzero(matte)[0].min() == 2
+
+
+def test_an_empty_layer_has_an_empty_matte() -> None:
+    assert not _matte(_Layer((0, 0, 4, 4), None), [0, 0, 10, 10]).any()

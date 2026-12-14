@@ -419,3 +419,8 @@ def test_a_group_and_a_group_child_cannot_have_a_twin() -> None:
         spec.resolve(make(cases=[group]))
     with pytest.raises(spec.SpecError, match="unknown keys.*twin"):
         spec.resolve(make(cases=[{**group, "twin": True}]))
+
+
+def test_a_twin_in_a_single_column_is_rejected() -> None:
+    with pytest.raises(spec.SpecError, match="wrap onto the next row"):
+        spec.resolve(twinned(name="obj") | {"columns": 1})
