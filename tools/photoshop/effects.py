@@ -64,6 +64,18 @@ STROKE_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "align": True,
 }
+GRADIENT_OVERLAY_DEFAULTS: dict[str, Any] = {
+    "mode": "normal",
+    "opacity": 100,
+    "gradient_colors": [[0, 0, 0], [255, 255, 255]],
+    "gradient_style": "linear",
+    "gradient_method": None,
+    "gradient_smoothness": 100,
+    "angle": 90,
+    "scale": 100,
+    "reverse": False,
+    "align": True,
+}
 STROKE_POSITIONS = ("outside", "inside", "center")
 STROKE_FILLS = ("color", "gradient", "pattern")
 GRADIENT_STYLES = ("linear", "radial", "angle", "reflected", "diamond")
@@ -107,7 +119,8 @@ def _merge(raw: Any, effect: Effect, where: str) -> dict[str, Any]:
     no_unknown(raw, set(effect.defaults), f"{where} {effect.key}")
     settings = {**effect.defaults, **raw}
     _blend_mode(settings, where)
-    settings["color"] = color(settings["color"], f"{where} {effect.key} color")
+    if "color" in settings:
+        settings["color"] = color(settings["color"], f"{where} {effect.key} color")
     return settings
 
 
@@ -160,38 +173,61 @@ def _stroke(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
 
 
 def _stroke_fill(stroke: dict[str, Any], where: str) -> None:
-    for key, allowed in (
-        ("fill", STROKE_FILLS),
-        ("gradient_style", GRADIENT_STYLES),
-        ("pattern", tuple(PATTERNS)),
-    ):
+    for key, allowed in (("fill", STROKE_FILLS), ("pattern", tuple(PATTERNS))):
         if key == "pattern" and isinstance(stroke[key], dict):
             stroke[key] = stroke[key].get("name")
         if stroke[key] not in allowed:
             raise SpecError(f"{where}: stroke {key} must be one of {list(allowed)}")
     stroke["pattern"] = {"name": stroke["pattern"], "id": PATTERNS[stroke["pattern"]]}
-    if stroke["gradient_method"] not in (None, *GRADIENT_METHODS):
-        raise SpecError(
-            f"{where}: stroke gradient_method must be null or one of {list(GRADIENT_METHODS)}"
-        )
-    number(stroke["gradient_smoothness"], f"{where} stroke gradient_smoothness")
-    if not 0 <= stroke["gradient_smoothness"] <= 100:
-        raise SpecError(f"{where}: stroke gradient_smoothness must be within 0-100")
-    colors = stroke["gradient_colors"]
-    if not isinstance(colors, list) or len(colors) != 2:
-        raise SpecError(f"{where}: stroke gradient_colors must be two colours")
-    stroke["gradient_colors"] = [
-        color(c, f"{where} stroke gradient_colors") for c in colors
-    ]
-    number(stroke["angle"], f"{where} stroke angle")
-    if not -180 <= stroke["angle"] <= 180:
-        raise SpecError(f"{where}: stroke angle must be within -180 to 180")
+    _gradient_fields(stroke, where, "stroke")
     number(stroke["scale"], f"{where} stroke scale")
     if not 10 <= stroke["scale"] <= MAX_SCALE_PERCENT:
         raise SpecError(f"{where}: stroke scale must be within 10-{MAX_SCALE_PERCENT}")
     for key in ("reverse", "align"):
         if not isinstance(stroke[key], bool):
             raise SpecError(f"{where}: stroke {key} must be true or false")
+
+
+def _gradient_fields(settings: dict[str, Any], where: str, label: str) -> None:
+    """Validate the gradient keys an effect with a gradient shares."""
+    if settings["gradient_style"] not in GRADIENT_STYLES:
+        raise SpecError(
+            f"{where}: {label} gradient_style must be one of {list(GRADIENT_STYLES)}"
+        )
+    if settings["gradient_method"] not in (None, *GRADIENT_METHODS):
+        raise SpecError(
+            f"{where}: {label} gradient_method must be null or one of "
+            f"{list(GRADIENT_METHODS)}"
+        )
+    number(settings["gradient_smoothness"], f"{where} {label} gradient_smoothness")
+    if not 0 <= settings["gradient_smoothness"] <= 100:
+        raise SpecError(f"{where}: {label} gradient_smoothness must be within 0-100")
+    colors = settings["gradient_colors"]
+    if not isinstance(colors, list) or len(colors) != 2:
+        raise SpecError(f"{where}: {label} gradient_colors must be two colours")
+    settings["gradient_colors"] = [
+        color(c, f"{where} {label} gradient_colors") for c in colors
+    ]
+    number(settings["angle"], f"{where} {label} angle")
+    if not -180 <= settings["angle"] <= 180:
+        raise SpecError(f"{where}: {label} angle must be within -180 to 180")
+
+
+def _gradient_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
+    overlay = _merge(raw, GRADIENT_OVERLAY, where)
+    overlay["opacity"] = percent(
+        overlay["opacity"], f"{where} gradient_overlay opacity"
+    )
+    _gradient_fields(overlay, where, "gradient_overlay")
+    number(overlay["scale"], f"{where} gradient_overlay scale")
+    if not 10 <= overlay["scale"] <= MAX_SCALE_PERCENT:
+        raise SpecError(
+            f"{where}: gradient_overlay scale must be within 10-{MAX_SCALE_PERCENT}"
+        )
+    for key in ("reverse", "align"):
+        if not isinstance(overlay[key], bool):
+            raise SpecError(f"{where}: gradient_overlay {key} must be true or false")
+    return overlay
 
 
 def _stroke_reach(stroke: dict[str, Any]) -> int:
@@ -210,5 +246,10 @@ OUTER_GLOW = Effect(
     "outer_glow", OUTER_GLOW_DEFAULTS, _outer_glow, lambda g: math.ceil(g["size"])
 )
 STROKE = Effect("stroke", STROKE_DEFAULTS, _stroke, _stroke_reach)
+GRADIENT_OVERLAY = Effect(
+    "gradient_overlay", GRADIENT_OVERLAY_DEFAULTS, _gradient_overlay, lambda g: 0
+)
 
-EFFECTS: dict[str, Effect] = {e.key: e for e in (DROP_SHADOW, OUTER_GLOW, STROKE)}
+EFFECTS: dict[str, Effect] = {
+    e.key: e for e in (DROP_SHADOW, OUTER_GLOW, STROKE, GRADIENT_OVERLAY)
+}

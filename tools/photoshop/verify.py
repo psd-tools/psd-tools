@@ -62,6 +62,8 @@ EFFECT_NAMES = {
     b"OrGl": "outer_glow",
     b"FrFX": "stroke",
     b"frameFXMulti": "stroke",
+    b"GrFl": "gradient_overlay",
+    b"gradientFillMulti": "gradient_overlay",
 }
 EFFECT_TAGS = (
     Tag.OBJECT_BASED_EFFECTS_LAYER_INFO,
@@ -328,26 +330,49 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
         _expect(problems, prefix, "pattern name", _text(pattern, b"Nm  "), want["name"])
         _expect(problems, prefix, "pattern id", _text(pattern, b"Idnt"), want["id"])
         return problems
+    _gradient(problems, prefix, effect, stroke, b"gradientsInterpolationMethod")
+    return problems
+
+
+def _gradient_overlay(where: str, effect: Any, overlay: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    prefix = f"{where} gradient overlay"
+    _mode(problems, prefix, effect, overlay["mode"])
+    _expect(problems, prefix, "opacity", _float(effect, b"Opct"), overlay["opacity"])
+    _expect(problems, prefix, "scale", _float(effect, b"Scl "), overlay["scale"])
+    _expect(problems, prefix, "align", _bool(effect, b"Algn"), overlay["align"])
+    _gradient(problems, prefix, effect, overlay, b"gs99")
+    return problems
+
+
+def _gradient(
+    problems: list[str],
+    prefix: str,
+    effect: Any,
+    settings: dict[str, Any],
+    method_key: bytes,
+) -> None:
+    """Read back the gradient keys an effect with a gradient shares."""
     _enum(
         problems,
         prefix,
         "gradient style",
         effect,
         b"Type",
-        {GRADIENT_STYLE_ENUMS[stroke["gradient_style"]]},
+        {GRADIENT_STYLE_ENUMS[settings["gradient_style"]]},
     )
-    if stroke["gradient_method"] is not None:
-        method = GRADIENT_METHODS[stroke["gradient_method"]].encode("latin-1")
+    if settings["gradient_method"] is not None:
+        method = GRADIENT_METHODS[settings["gradient_method"]].encode("latin-1")
         _enum(
             problems,
             prefix,
             "gradient method",
             effect,
-            b"gradientsInterpolationMethod",
+            method_key,
             {method},
         )
-    _expect(problems, prefix, "angle", _float(effect, b"Angl"), stroke["angle"])
-    _expect(problems, prefix, "reverse", _bool(effect, b"Rvrs"), stroke["reverse"])
+    _expect(problems, prefix, "angle", _float(effect, b"Angl"), settings["angle"])
+    _expect(problems, prefix, "reverse", _bool(effect, b"Rvrs"), settings["reverse"])
     _expect(problems, prefix, "dither", _bool(effect, b"Dthr"), False)
     gradient = effect.get(b"Grad")
     _expect(
@@ -355,10 +380,10 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
         prefix,
         "gradient smoothness",
         None if gradient is None else _float(gradient, b"Intr"),
-        stroke["gradient_smoothness"] / 100 * GRADIENT_END,
+        settings["gradient_smoothness"] / 100 * GRADIENT_END,
     )
     colors = [_color(stop) for stop in _stops_of(gradient, b"Clrs")]
-    _expect(problems, prefix, "gradient colors", colors, stroke["gradient_colors"])
+    _expect(problems, prefix, "gradient colors", colors, settings["gradient_colors"])
     # The authoring script pins the ramp: end stops, even midpoints, opaque.
     for field, key, stop_key, want in (
         ("colour stop locations", b"Clrs", b"Lctn", [0, GRADIENT_END]),
@@ -368,7 +393,6 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
         ("opacity stops", b"Trns", b"Opct", [100, 100]),
     ):
         _expect(problems, prefix, field, _stops(gradient, key, stop_key), want)
-    return problems
 
 
 def _text(settings: Any, key: bytes) -> str | None:
@@ -423,6 +447,7 @@ CHECKERS: dict[str, Callable[[str, Any, dict[str, Any]], list[str]]] = {
     "drop_shadow": _drop_shadow,
     "outer_glow": _outer_glow,
     "stroke": _stroke,
+    "gradient_overlay": _gradient_overlay,
 }
 assert set(CHECKERS) == set(EFFECTS), "every effect needs a readback"
 

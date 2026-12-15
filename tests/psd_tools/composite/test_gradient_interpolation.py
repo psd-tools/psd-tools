@@ -128,3 +128,33 @@ def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert peak <= side * side * paint.GRADIENT_FILL_BYTES
+
+
+OVERLAY_CELLS = [
+    "classic",
+    "perceptual",
+    "linear",
+    "perceptual-smoothness-50",
+    "linear-smoothness-0",
+    "default",
+]
+# The overlay's ramp is 40 px, so the ramp's end placement is a larger share of
+# it than on a stroke, and the interior is held to a looser bound than the
+# strokes'. The ramp without its method is off by 14 or more.
+OVERLAY_MAX_ERROR = 12
+OVERLAY_ROW = 60
+OVERLAY_COLUMNS = slice(44, 76)
+
+
+@pytest.mark.parametrize("name", OVERLAY_CELLS)
+def test_an_overlay_ramp_matches_photoshop(name: str) -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/gradient-overlay-methods.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    row = OVERLAY_CELLS.index(name) * CELL_HEIGHT + OVERLAY_ROW
+    error = np.abs(drawn[row, OVERLAY_COLUMNS] - reference[row, OVERLAY_COLUMNS])
+    assert error.max() <= OVERLAY_MAX_ERROR

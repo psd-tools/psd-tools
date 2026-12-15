@@ -13,6 +13,7 @@ from .effects import (  # noqa: F401  (re-exported)
     DROP_SHADOW_DEFAULTS,
     EFFECTS,
     GRADIENT_METHODS,
+    GRADIENT_OVERLAY_DEFAULTS,
     MAX_EFFECT_PIXELS,
     MAX_STROKE_PIXELS,
     OUTER_GLOW_DEFAULTS,
