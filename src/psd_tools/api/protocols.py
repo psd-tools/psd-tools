@@ -544,6 +544,11 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
         """Return whether the document has real merged data."""
         ...
 
+    @property
+    def revision(self) -> int:
+        """Count of edits made to the document."""
+        ...
+
     def is_updated(self) -> bool:
         """Return whether the PSD document has been edited."""
         ...
