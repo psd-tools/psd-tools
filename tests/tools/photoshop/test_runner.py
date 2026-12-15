@@ -84,6 +84,49 @@ def test_jsx_stays_within_extendscript_es3(path: Path) -> None:
         assert not re.search(pattern, text), pattern
 
 
+def _jsx_scopes(text: str) -> tuple[list[str], list[str]]:
+    """Return the names declared at the top level, and those declared below it.
+
+    A name is a function, a ``var`` or a parameter, whichever scope holds it.
+    """
+    text = re.sub(r"//.*", "", text)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    top: list[str] = []
+    inner: list[str] = []
+    depth = 0
+    for token in re.finditer(
+        r"[{}]|\bfunction\s*(\w*)\s*\(([^)]*)\)|\bvar\s+(\w+)", text
+    ):
+        if token.group(0) == "{":
+            depth += 1
+        elif token.group(0) == "}":
+            depth -= 1
+        elif token.group(0).startswith("var"):
+            (top if depth == 0 else inner).append(token.group(3))
+        else:
+            if token.group(1):
+                (top if depth == 0 else inner).append(token.group(1))
+            inner += [a.strip() for a in token.group(2).split(",") if a.strip()]
+    return top, inner
+
+
+def test_no_jsx_helper_is_shadowed_or_redefined() -> None:
+    top: list[str] = []
+    inner: list[str] = []
+    for path in sorted(runner.JSX_DIR.rglob("*.jsx")):
+        file_top, file_inner = _jsx_scopes(path.read_text())
+        top += file_top
+        inner += file_inner
+    assert len(set(top)) == len(top), "a helper is defined twice"
+    assert not set(top) & set(inner), set(top) & set(inner)
+
+
+def test_the_shadowing_lint_sees_a_parameter_and_a_local_named_like_a_helper() -> None:
+    top, inner = _jsx_scopes("function px(v) { var s = 1; }\nfunction f(px, c) { }")
+    assert top == ["px", "f"]
+    assert inner == ["v", "s", "px", "c"]
+
+
 def test_run_osascript_passes_source_as_argv_to_a_literal_app_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
