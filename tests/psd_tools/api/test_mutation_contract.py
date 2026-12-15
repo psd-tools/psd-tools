@@ -5,6 +5,9 @@ changes rendered pixels, and must leave every cached bounding box equal to a
 fresh computation. Both are hand-called from each mutator, so these tests
 enumerate the mutators rather than trust the author of the next one.
 
+Wrappers that hold no reference to the document, such as ``VectorMask`` and
+``Effects``, cannot mark it and are out of scope.
+
 Two layers of guard:
 
 - Coverage: every public setter and method on the layer, document and mask
@@ -193,7 +196,7 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         [
             (
                 "leaf",
-                lambda p: setattr(_pick(p, "Rounded Rectangle 3"), "clipping", True),
+                lambda p: setattr(_pick(p, "Footer/Social/email"), "clipping", True),
                 _MASKS,
             )
         ],
@@ -297,7 +300,11 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     "Layer.duplicate": (
         True,
         [
-            ("leaf", lambda p: _pick(p, "Footer/Social/email").duplicate(), _MASKS),
+            (
+                "leaf",
+                lambda p: _pick(p, "Footer/Social/email").duplicate(offset=(100, 0)),
+                _MASKS,
+            ),
             ("group", lambda p: _pick(p, "Footer").duplicate(offset=(10, 10)), _MASKS),
         ],
     ),
@@ -319,7 +326,11 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
                 lambda p: _pick(p, "Footer/Social/email").move_to(_pick(p, "Header")),
                 _MASKS,
             ),
-            ("group", lambda p: _pick(p, "Footer/Social").move_to(p), _MASKS),
+            (
+                "group",
+                lambda p: _pick(p, "Footer/Social").move_to(_pick(p, "Header")),
+                _MASKS,
+            ),
         ],
     ),
     "Layer.move_up": (
@@ -357,7 +368,7 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
                 _MASKS,
                 _hide_footer,
             ),
-            ("document", lambda p: p.__delitem__(0), _MASKS),
+            ("document", lambda p: p.__delitem__(2), _MASKS),
         ],
     ),
     "GroupMixin.create_pixel_layer": (
@@ -633,7 +644,22 @@ def _prime(psd: PSDImage) -> list[Any]:
     nodes = _nodes(psd)
     for node in nodes:
         node.bbox
+        if node is not psd:
+            node.mask
     return nodes
+
+
+def _mask_state(mask: Any) -> Any:
+    return None if mask is None else (mask.bbox, mask.disabled)
+
+
+def _mask_views(psd: PSDImage) -> dict[int, tuple[Any, Any]]:
+    """Return each layer's memoised mask state beside a freshly built one."""
+    views = {}
+    for node in psd.descendants():
+        fresh = mask_module.Mask(node) if node.has_mask() else None
+        views[id(node)] = (_mask_state(node.mask), _mask_state(fresh))
+    return views
 
 
 def _cached_and_fresh(
@@ -690,6 +716,7 @@ def test_mutator_keeps_derived_state_coherent(
     act(psd)
 
     assert psd.is_updated() is visual
+    assert all(memo == fresh for memo, fresh in _mask_views(psd).values())
     cached, fresh = _cached_and_fresh(psd, before)
     assert cached == fresh
 
