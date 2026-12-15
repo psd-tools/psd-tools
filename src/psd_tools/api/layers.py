@@ -111,7 +111,7 @@ from PIL import Image, ImageChops
 import psd_tools.psd.engine_data as engine_data
 from psd_tools.api import numpy_io, pil_io
 from psd_tools.api._resources import ResourceTransfer
-from psd_tools.api.effects import Effects
+from psd_tools.api.effects import Effects, _kind_by_name
 from psd_tools.api.mask import Mask
 from psd_tools.api.protocols import GroupMixinProtocol, LayerProtocol, PSDProtocol
 from psd_tools.api.shape import Origination, Stroke, VectorMask
@@ -1270,8 +1270,8 @@ class Layer(LayerProtocol):
         """
         effects = self.effects
         if name is not None:
-            # ``find()`` applies the master switch itself.
-            return any(effects.find(name, enabled))
+            kind = _kind_by_name().get(name.lower())
+            return kind is not None and bool(effects.of_type(kind, active=enabled))
         if enabled:
             return effects.enabled and any(effect.enabled for effect in effects)
         return len(effects) > 0

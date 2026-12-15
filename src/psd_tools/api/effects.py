@@ -20,8 +20,9 @@ In place, because the view is rebuilt on every access: rebinding
 
 import functools
 import logging
+import warnings
 from collections.abc import Iterator
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 from psd_tools.api._descriptor import get_blend_mode, get_enum, get_scalar
 from psd_tools.api.protocols import LayerProtocol
@@ -46,6 +47,8 @@ from psd_tools.terminology import Key, Klass
 logger = logging.getLogger(__name__)
 
 _TYPES, register = new_registry()
+
+_E = TypeVar("_E", bound="_Effect")
 
 
 _EFFECTS_TAGS = (
@@ -127,7 +130,7 @@ class Effects:
     ) -> list["_Effect"]:
         """Return the effects ``data`` lists, in file order.
 
-        Takes the descriptor rather than reading it, so :py:meth:`find`, which
+        Takes the descriptor rather than reading it, so :py:meth:`of_type`, which
         needs the master switch as well, reads the tagged blocks once. With
         ``kind``, other effect classes are skipped before their flags are read.
         """
@@ -205,8 +208,83 @@ class Effects:
         """The listed effects, as a new list on every access."""
         return self._list(self._data)
 
+    @property
+    def active(self) -> list["_Effect"]:
+        """The effects Photoshop draws: master switch on and the effect enabled."""
+        return self.of_type(_Effect, active=True)
+
+    def of_type(self, cls: type[_E], active: bool = False) -> list[_E]:
+        """Return the listed effects that are instances of ``cls``, in file order.
+
+        :param cls: An effect class, e.g. :py:class:`Stroke`.
+        :param active: If true, only the effects that are drawn, as
+            :py:attr:`active`.
+        """
+        data = self._data
+        if active and not _master_switch(data):
+            return []
+        kind = cls if cls in _TYPES.values() else None
+        return [
+            item
+            for item in self._list(data, kind)
+            if isinstance(item, cls) and (item.enabled or not active)
+        ]
+
+    @property
+    def drop_shadows(self) -> list["DropShadow"]:
+        """The listed drop shadows, in file order."""
+        return self.of_type(DropShadow)
+
+    @property
+    def inner_shadows(self) -> list["InnerShadow"]:
+        """The listed inner shadows, in file order."""
+        return self.of_type(InnerShadow)
+
+    @property
+    def color_overlays(self) -> list["ColorOverlay"]:
+        """The listed color overlays, in file order."""
+        return self.of_type(ColorOverlay)
+
+    @property
+    def gradient_overlays(self) -> list["GradientOverlay"]:
+        """The listed gradient overlays, in file order."""
+        return self.of_type(GradientOverlay)
+
+    @property
+    def strokes(self) -> list["Stroke"]:
+        """The listed strokes, in file order."""
+        return self.of_type(Stroke)
+
+    @property
+    def outer_glow(self) -> "OuterGlow | None":
+        """The listed outer glow, or None."""
+        return next(iter(self.of_type(OuterGlow)), None)
+
+    @property
+    def inner_glow(self) -> "InnerGlow | None":
+        """The listed inner glow, or None."""
+        return next(iter(self.of_type(InnerGlow)), None)
+
+    @property
+    def pattern_overlay(self) -> "PatternOverlay | None":
+        """The listed pattern overlay, or None."""
+        return next(iter(self.of_type(PatternOverlay)), None)
+
+    @property
+    def bevel_emboss(self) -> "BevelEmboss | None":
+        """The listed bevel and emboss, or None."""
+        return next(iter(self.of_type(BevelEmboss)), None)
+
+    @property
+    def satin(self) -> "Satin | None":
+        """The listed satin, or None."""
+        return next(iter(self.of_type(Satin)), None)
+
     def find(self, name: str, enabled: bool = True) -> Iterator["_Effect"]:
         """Iterate effect items by name.
+
+        .. deprecated:: 1.29
+            Use the per-kind accessors, :py:meth:`of_type` or :py:attr:`active`.
 
         :param name: Effect name, e.g. `DropShadow`, `InnerShadow`, `OuterGlow`,
             `InnerGlow`, `ColorOverlay`, `GradientOverlay`, `PatternOverlay`,
@@ -214,19 +292,17 @@ class Effects:
         :param enabled: If true, only return enabled effects.
         :rtype: Iterator[Effect]
         """
-        data = self._data
-        if data is None or (enabled and not _master_switch(data)):
-            return
+        warnings.warn(
+            "Effects.find() is deprecated; use the per-kind accessors, "
+            "Effects.of_type() or Effects.active.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         target_kls = _kind_by_name().get(name.lower())
         if target_kls is None:
             logger.debug("Effect class not found for name=%r", name)
-            return
-        for item in self._list(data, target_kls):
-            if isinstance(item, target_kls):
-                if enabled and item.enabled:
-                    yield item
-                elif not enabled:
-                    yield item
+            return iter(())
+        return iter(self.of_type(target_kls, active=enabled))
 
     def __len__(self) -> int:
         return len(self.items)

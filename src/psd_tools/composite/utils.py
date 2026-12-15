@@ -7,6 +7,7 @@ from typing import Any, Protocol, cast, overload
 import numpy as np
 from numpy.typing import NDArray
 
+from psd_tools.api.effects import _kind_by_name
 from psd_tools.api.layers import Layer
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.descriptor import Descriptor
@@ -215,7 +216,10 @@ def readable(layer: Layer, name: str) -> list[StyledEffect]:
     effect they read; this covers the listing they stand on (#828).
     """
     try:
-        return list(styled(layer.effects.find(name)))
+        kind = _kind_by_name().get(name.lower())
+        if kind is None:
+            return []
+        return list(styled(iter(layer.effects.of_type(kind, active=True))))
     except UNREADABLE as error:
         # Lazy arguments, not ``%``: a path that degrades must not depend on
         # formatting the layer it is degrading. ``logging`` absorbs a failed
