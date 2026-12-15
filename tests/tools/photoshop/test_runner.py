@@ -109,8 +109,12 @@ def _jsx_scopes(text: str) -> tuple[list[str], list[str]]:
 
     A name is a function, a ``var`` or a parameter, whichever scope holds it.
     """
-    text = re.sub(r"//.*", "", text)
-    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    text = re.sub(
+        r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""",
+        " ",
+        text,
+        flags=re.DOTALL,
+    )
     top: list[str] = []
     inner: list[str] = []
     depth = 0
@@ -143,6 +147,16 @@ def test_the_shadowing_lint_sees_a_parameter_and_a_local_named_like_a_helper() -
     top, inner = _jsx_scopes("function px(v) { var s = 1; }\nfunction f(px, c) { }")
     assert top == ["px", "f"]
     assert inner == ["v", "s", "px", "c"]
+
+
+def test_the_shadowing_lint_ignores_comments_and_strings_of_either_quote() -> None:
+    top, inner = _jsx_scopes(
+        "/* function a(x) { */ function f() { var s = 'function g(y) {'; }\n"
+        's = "it\'s // not a comment"; // function h(z) {\n'
+        "function k() { }"
+    )
+    assert top == ["f", "k"]
+    assert inner == ["s"]
 
 
 def test_the_shadowing_lint_sees_every_declarator_in_a_var_list() -> None:
