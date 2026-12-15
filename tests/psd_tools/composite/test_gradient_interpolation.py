@@ -1,5 +1,7 @@
 """A gradient mixes its stops in its method's color space, bent by its smoothness."""
 
+import tracemalloc
+
 import numpy as np
 import pytest
 
@@ -7,6 +9,7 @@ from psd_tools import PSDImage
 from psd_tools.composite import paint
 from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated
+from psd_tools.terminology import Key
 
 from ..utils import full_name
 
@@ -52,12 +55,14 @@ def test_a_stroke_ramp_matches_photoshop(
     assert error.max() <= MAX_ERROR
 
 
-def _desc(method: bytes | None, smoothness: float = 4096.0) -> Descriptor:
+def _desc(
+    method: bytes | None, smoothness: float = 4096.0, key: bytes = b"gs99"
+) -> Descriptor:
     desc = Descriptor(classID=b"Strk")
     desc[b"Grad"] = Descriptor(classID=b"Grdn")
     desc[b"Grad"][b"Intr"] = Double(smoothness)
     if method is not None:
-        desc[b"gradientsInterpolationMethod"] = Enumerated(enum=method)
+        desc[key] = Enumerated(enum=method)
     return desc
 
 
@@ -89,3 +94,37 @@ def test_a_ramp_outside_rgb_is_left_alone() -> None:
 def test_a_smoothness_that_is_not_finite_is_left_linear(smoothness: float) -> None:
     ramp = paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", smoothness))
     assert ramp == paint._LEGACY_RAMP
+
+
+def test_a_stroke_names_its_method_under_the_long_key() -> None:
+    long_key = b"gradientsInterpolationMethod"
+    stroke = _desc(b"Perc", key=long_key)
+    stroke[Key.PaintType] = Enumerated(enum=b"GrFl")
+    assert paint._gradient_ramp(ColorMode.RGB, stroke) == ("oklab", 0.5)
+
+    ignored = _desc(b"Perc")
+    ignored[Key.PaintType] = Enumerated(enum=b"GrFl")
+    assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
+    # An overlay has no paint type, and its method is under `gs99`.
+    assert paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", key=long_key)) == (
+        paint._LEGACY_RAMP
+    )
+
+
+@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr "])
+def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
+    pytest.importorskip("scipy")
+    psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
+    desc = next(
+        e.descriptor
+        for layer in psd.descendants()
+        for e in layer.effects
+        if layer.name == "classic"
+    )
+    desc[b"gradientsInterpolationMethod"] = Enumerated(enum=method)
+    side = 400
+    tracemalloc.start()
+    paint.draw_gradient_fill((0, 0, side, side), ColorMode.RGB, desc)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak <= side * side * paint.GRADIENT_FILL_BYTES

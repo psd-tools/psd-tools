@@ -40,8 +40,9 @@ class _UnreadableDescriptor(ValueError):
 
 
 # Per pixel, what a gradient fill peaks at: its coordinate grids and ramp
-# planes outweigh the float32 colour it returns.
-GRADIENT_FILL_BYTES = 128
+# planes outweigh the float32 colour it returns, and a Perceptual ramp's
+# color-space temporaries outweigh those.
+GRADIENT_FILL_BYTES = 192
 
 
 # The modes whose color array is a single channel, so a descriptor color has to
@@ -735,9 +736,9 @@ def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     Photoshop did, and mixes sRGB values linearly, as does a method that is not
     modelled (Smooth). Only RGB is modelled.
     """
-    method = desc.get(b"gradientsInterpolationMethod")
-    if method is None:
-        method = desc.get(b"gs99")
+    # A stroke names its method under the long key; Photoshop ignores `gs99` there.
+    is_stroke = Key.PaintType in desc
+    method = desc.get(b"gradientsInterpolationMethod" if is_stroke else b"gs99")
     enum = getattr(method, "enum", None)
     space = _RAMP_SPACES.get(enum) if enum is not None else None
     gradient = desc.get(Key.Gradient)
