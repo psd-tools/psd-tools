@@ -745,3 +745,29 @@ def test_opening_a_document_leaves_no_stale_bbox(fixture: str) -> None:
     psd = PSDImage.open(full_name(fixture))
     cached, fresh = _cached_and_fresh(psd, _nodes(psd))
     assert cached == fresh
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        "visible",
+        "opacity",
+        "blend_mode",
+        "left",
+        "top",
+        "clipping",
+        "fill_opacity",
+        "reference_point",
+        "sheet_color",
+    ],
+)
+def test_assigning_the_current_value_leaves_the_preview_fresh(member: str) -> None:
+    psd = PSDImage.open(full_name(_MASKS))
+    layer = next(node for node in psd.descendants() if not node.is_group())
+    current = getattr(layer, member)
+    if member == "reference_point":
+        current = list(current)
+
+    setattr(layer, member, current)
+
+    assert not psd.is_updated()

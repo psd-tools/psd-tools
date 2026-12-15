@@ -83,6 +83,7 @@ and exposed through the ``kind`` property for easy type checking.
 """
 
 import copy
+import functools
 import logging
 import operator
 import uuid
@@ -99,6 +100,7 @@ from typing import (
     NamedTuple,
     Protocol,
     Self,
+    TypeVar,
     cast,
     runtime_checkable,
 )
@@ -309,6 +311,38 @@ def _reencoded(
     return record, channels
 
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _mutates(
+    *, bbox: Literal["up", "subtree", "both"] | None = None, on_change: bool = True
+) -> Callable[[_F], _F]:
+    """Mark the preview stale and drop the bbox caches a mutator invalidates.
+
+    With ``on_change``, the decorated property setter acts only when the
+    property reads differently afterwards. ``bbox`` names the direction:
+    ``"up"`` for ancestors, ``"subtree"`` for descendants, ``"both"`` for each.
+    """
+
+    def decorate(fn: _F) -> _F:
+        @functools.wraps(fn)
+        def wrapper(self: "Layer | GroupMixin", *args: Any, **kwargs: Any) -> Any:
+            before = getattr(self, fn.__name__) if on_change else None
+            result = fn(self, *args, **kwargs)
+            if on_change and getattr(self, fn.__name__) == before:
+                return result
+            self._psd.mark_updated()
+            if bbox in ("up", "both"):
+                self._invalidate_bbox()
+            if bbox in ("subtree", "both") and isinstance(self, Layer):
+                self._invalidate_moved_bbox()
+            return result
+
+        return cast(_F, wrapper)
+
+    return decorate
+
+
 class Layer(LayerProtocol):
     """Base class of the layers."""
 
@@ -409,19 +443,12 @@ class Layer(LayerProtocol):
         return self._record.flags.visible
 
     @visible.setter
+    @_mutates(bbox="both")
     def visible(self, value: bool) -> None:
-        value = bool(value)
-        if self.visible == value:
-            return
-        self._psd.mark_updated()
-        self._record.flags.visible = value
-        # Up: every ancestor's union gains or loses this layer.
-        self._invalidate_bbox()
-        # Down: ``Group.extract_bbox()`` filters children through
-        # ``is_visible()``, which walks *up* the parent chain, so this flag is
-        # an input to the box of every container *beneath* this layer as well
-        # (#819).
-        self._invalidate_moved_bbox()
+        # Up: every ancestor's union gains or loses this layer. Down:
+        # ``Group.extract_bbox()`` filters children through ``is_visible()``,
+        # which walks up the parent chain (#819).
+        self._record.flags.visible = bool(value)
 
     def is_visible(self) -> bool:
         """
@@ -445,11 +472,10 @@ class Layer(LayerProtocol):
         return self._record.opacity
 
     @opacity.setter
+    @_mutates()
     def opacity(self, value: int) -> None:
         if not (0 <= value <= 255):
             raise ValueError(f"Opacity must be in range [0, 255], got {value}")
-        if self.opacity != value:
-            self._psd.mark_updated()
         self._record.opacity = int(value)
 
     @property
@@ -501,13 +527,11 @@ class Layer(LayerProtocol):
         return self._record.blend_mode
 
     @blend_mode.setter
+    @_mutates()
     def blend_mode(self, value: bytes | str | BlendMode) -> None:
         if isinstance(value, str):
             value = value.encode("ascii")
-        blend_mode = BlendMode(value)
-        if self.blend_mode != blend_mode:
-            self._psd.mark_updated()
-        self._record.blend_mode = blend_mode
+        self._record.blend_mode = BlendMode(value)
 
     @property
     def left(self) -> int:
@@ -519,10 +543,8 @@ class Layer(LayerProtocol):
         return self._record.left
 
     @left.setter
+    @_mutates(bbox="up")
     def left(self, value: int) -> None:
-        if self.left != value:
-            self._psd.mark_updated()
-        self._invalidate_bbox()
         w = self.width
         self._record.left = int(value)
         self._record.right = int(value) + w
@@ -537,10 +559,8 @@ class Layer(LayerProtocol):
         return self._record.top
 
     @top.setter
+    @_mutates(bbox="up")
     def top(self, value: int) -> None:
-        if self.top != value:
-            self._psd.mark_updated()
-        self._invalidate_bbox()
         h = self.height
         self._record.top = int(value)
         self._record.bottom = int(value) + h
@@ -793,6 +813,7 @@ class Layer(LayerProtocol):
         if self.has_mask():
             raise ValueError("Layer already has a mask. Remove it first.")
 
+    @_mutates(on_change=False)
     def _add_mask(
         self,
         channel_data: ChannelData,
@@ -826,9 +847,9 @@ class Layer(LayerProtocol):
 
         if hasattr(self, "_mask"):
             del self._mask
-        self._psd.mark_updated()
         return self.mask  # type: ignore[return-value]
 
+    @_mutates(on_change=False)
     def remove_mask(self) -> None:
         """
         Remove the pixel mask from this layer.
@@ -848,7 +869,6 @@ class Layer(LayerProtocol):
 
         if hasattr(self, "_mask"):
             del self._mask
-        self._psd.mark_updated()
 
     def update_mask(
         self,
@@ -909,6 +929,7 @@ class Layer(LayerProtocol):
         if not self.has_mask():
             raise ValueError("Layer does not have a mask. Use create_mask() first.")
 
+    @_mutates(on_change=False)
     def _replace_mask(
         self,
         channel_data: ChannelData,
@@ -935,7 +956,6 @@ class Layer(LayerProtocol):
 
         if hasattr(self, "_mask"):
             del self._mask
-        self._psd.mark_updated()
         return self.mask  # type: ignore[return-value]
 
     def _drop_real_mask(self, mask_data: MaskData) -> None:
@@ -1258,12 +1278,9 @@ class Layer(LayerProtocol):
         return self._record.clipping == Clipping.NON_BASE
 
     @clipping.setter
+    @_mutates(bbox="up")
     def clipping(self, value: bool) -> None:
-        clipping = Clipping.NON_BASE if value else Clipping.BASE
-        if self._record.clipping != clipping:
-            self._psd.mark_updated()
-        self._record.clipping = clipping
-        self._invalidate_bbox()
+        self._record.clipping = Clipping.NON_BASE if value else Clipping.BASE
 
     def has_effects(self, enabled: bool = True, name: str | None = None) -> bool:
         """
@@ -1331,11 +1348,10 @@ class Layer(LayerProtocol):
         return self.tagged_blocks.get_data(Tag.BLEND_FILL_OPACITY, 255)
 
     @fill_opacity.setter
+    @_mutates()
     def fill_opacity(self, value: int) -> None:
         if value < 0 or value > 255:
             raise ValueError("Fill opacity must be between 0 and 255.")
-        if self.fill_opacity != value:
-            self._psd.mark_updated()
         self.tagged_blocks.set_data(Tag.BLEND_FILL_OPACITY, int(value))
 
     @property
@@ -1350,11 +1366,10 @@ class Layer(LayerProtocol):
         return tuple(self.tagged_blocks.get_data(Tag.REFERENCE_POINT, (0.0, 0.0)))
 
     @reference_point.setter
+    @_mutates()
     def reference_point(self, value: Sequence[float]) -> None:
         if len(value) != 2:
             raise ValueError("Reference point must be a sequence of two floats.")
-        if self.reference_point != value:
-            self._psd.mark_updated()
         self.tagged_blocks.set_data(
             Tag.REFERENCE_POINT, [float(value[0]), float(value[1])]
         )
@@ -1371,11 +1386,9 @@ class Layer(LayerProtocol):
         )
 
     @sheet_color.setter
+    @_mutates()
     def sheet_color(self, value: SheetColorType) -> None:
-        value = SheetColorType(value)
-        if self.sheet_color != value:
-            self._psd.mark_updated()
-        self.tagged_blocks.set_data(Tag.SHEET_COLOR_SETTING, value)
+        self.tagged_blocks.set_data(Tag.SHEET_COLOR_SETTING, SheetColorType(value))
 
     def _annotate(self, describe: Callable[[], str]) -> str:
         """One optional part of :py:meth:`__repr__`, dropped if it will not read.
@@ -1951,6 +1964,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             raise TypeError("Slice deletion is not supported")
         self.remove(self._layers[key])
 
+    @_mutates(on_change=False)
     def create_pixel_layer(
         self,
         image: Image.Image,
@@ -1985,9 +1999,9 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         )
         layer.opacity = opacity
         layer.blend_mode = blend_mode
-        self._psd.mark_updated()
         return layer
 
+    @_mutates(on_change=False)
     def create_pixel_layer_from_array(
         self,
         array: np.ndarray,
@@ -2025,9 +2039,9 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         )
         layer.opacity = opacity
         layer.blend_mode = blend_mode
-        self._psd.mark_updated()
         return layer
 
+    @_mutates(on_change=False)
     def create_group(
         self,
         layer_list: Iterable[Layer] | None = None,
@@ -2063,7 +2077,6 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             group._extend(pending)
         group.opacity = opacity
         group.blend_mode = blend_mode
-        self._psd.mark_updated()
         return group
 
     def append(self, layer: Layer) -> None:
@@ -2394,10 +2407,9 @@ class Group(GroupMixin, Layer):
         return super().blend_mode
 
     @blend_mode.setter
+    @_mutates()
     def blend_mode(self, value: str | bytes | BlendMode) -> None:
         _value = BlendMode(value.encode("ascii") if isinstance(value, str) else value)
-        if self.blend_mode != _value:
-            self._psd.mark_updated()
         if _value == BlendMode.PASS_THROUGH:
             self._record.blend_mode = BlendMode.NORMAL
         else:
@@ -2452,17 +2464,14 @@ class Group(GroupMixin, Layer):
         return self._record.clipping == Clipping.NON_BASE
 
     @clipping.setter
+    @_mutates(bbox="up")
     def clipping(self, value: bool) -> None:
         if self._psd.compatibility_mode == CompatibilityMode.PHOTOSHOP:
             logger.warning(
                 "Cannot set clipping flag on groups in Photoshop compatibility mode."
             )
             return
-        clipping = Clipping.NON_BASE if value else Clipping.BASE
-        if self._record.clipping != clipping:
-            self._psd.mark_updated()
-        self._record.clipping = clipping
-        self._invalidate_bbox()
+        self._record.clipping = Clipping.NON_BASE if value else Clipping.BASE
 
     @property
     def open_folder(self) -> bool:

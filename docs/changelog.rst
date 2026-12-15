@@ -11,6 +11,9 @@ Changelog
 - [fix] On Python 3.10 and 3.11, ``PSDImage.bbox`` of a document with artboards could be
   cached from a half-built layer tree and stay wrong until the next edit. (#1230, #1259)
 
+- [fix] Assigning ``Layer.reference_point`` a list equal to its current value no longer marks
+  the stored preview stale. (#1230)
+
 - [fix] A gradient saved by a recent Photoshop is drawn with the interpolation method it names:
   Classic, Perceptual or Linear, each with its smoothness. A gradient without a method key
   (older files), the Smooth method and non-RGB documents are unchanged. (#1241, #1253)
