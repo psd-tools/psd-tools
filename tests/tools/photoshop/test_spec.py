@@ -575,3 +575,9 @@ def test_an_empty_layer_cannot_be_a_group_child() -> None:
 def test_empty_must_be_a_boolean() -> None:
     with pytest.raises(spec.SpecError, match="true or false"):
         spec.resolve(make(cases=[{**CASE, "empty": 1}]))
+
+
+def test_a_resolved_pattern_stroke_validates_again() -> None:
+    stroke = spec.EFFECTS["stroke"]
+    once = stroke.validate({"fill": "pattern", "pattern": "Grass"}, "case", [40, 40])
+    assert stroke.validate(once, "case", [40, 40]) == once

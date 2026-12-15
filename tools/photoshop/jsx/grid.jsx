@@ -74,6 +74,8 @@ function loadedPatternNames() {
 }
 
 // Photoshop keeps a solid fill for a pattern id that is not loaded, so refuse up front.
+// Only names are listed, so a same-named custom preset passes; verify.py then catches
+// the solid fill. The error lists what was read, which shows a wrong preset kind.
 function checkPatterns(cases) {
     var loaded = null;
     for (var i = 0; i < cases.length; i++) {
@@ -91,7 +93,10 @@ function checkPatterns(cases) {
             present = present || loaded[j] === wanted;
         }
         if (!present) {
-            throw new Error("pattern '" + wanted + "' is not loaded in Photoshop's Patterns panel");
+            throw new Error(
+                "pattern '" + wanted + "' is not loaded in Photoshop's Patterns panel; found "
+                + loaded.slice(0, 5).join(", ")
+            );
         }
     }
 }

@@ -389,3 +389,13 @@ def test_an_unparsed_effects_block_falls_through_to_the_next_tag() -> None:
     assert _effects_descriptor(layer) == {"a": 1}
     layer._record.tagged_blocks = _Blocks({first: None})
     assert _enabled_effects(_effects_descriptor(layer)) == []
+
+
+def test_a_gradient_ramp_the_script_did_not_write_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(verify_module, "GRADIENT_END", 100)
+    resolved = spec.load(ROOT / "tools/photoshop/specs/stroke-fills.json")
+    problems = verify(FILLS_FIXTURE, resolved)
+    assert any("gradient-linear stroke: colour stop locations" in p for p in problems)
+    assert any("gradient-linear stroke: opacity stop locations" in p for p in problems)

@@ -47,6 +47,7 @@ BLEND_MODE_ENUMS: dict[str, frozenset[bytes]] = {
 GLOW_TECHNIQUE_ENUMS = {"softer": b"SfBL", "precise": b"PrBL"}
 STROKE_POSITION_ENUMS = {"outside": b"OutF", "inside": b"InsF", "center": b"CtrF"}
 STROKE_FILL_ENUMS = {"color": b"SClr", "gradient": b"GrFl", "pattern": b"Ptrn"}
+GRADIENT_END = 4096  # Photoshop's stop location scale
 GRADIENT_STYLE_ENUMS = {
     "linear": b"Lnr ",
     "radial": b"Rdl ",
@@ -338,9 +339,18 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
     _expect(problems, prefix, "angle", _float(effect, b"Angl"), stroke["angle"])
     _expect(problems, prefix, "reverse", _bool(effect, b"Rvrs"), stroke["reverse"])
     _expect(problems, prefix, "dither", _bool(effect, b"Dthr"), False)
-    _expect(
-        problems, prefix, "gradient colors", _stops(effect), stroke["gradient_colors"]
-    )
+    gradient = effect.get(b"Grad")
+    colors = [_color(stop) for stop in _stops_of(gradient, b"Clrs")]
+    _expect(problems, prefix, "gradient colors", colors, stroke["gradient_colors"])
+    # The authoring script pins the ramp: end stops, even midpoints, opaque.
+    for field, key, stop_key, want in (
+        ("colour stop locations", b"Clrs", b"Lctn", [0, GRADIENT_END]),
+        ("colour stop midpoints", b"Clrs", b"Mdpn", [50, 50]),
+        ("opacity stop locations", b"Trns", b"Lctn", [0, GRADIENT_END]),
+        ("opacity stop midpoints", b"Trns", b"Mdpn", [50, 50]),
+        ("opacity stops", b"Trns", b"Opct", [100, 100]),
+    ):
+        _expect(problems, prefix, field, _stops(gradient, key, stop_key), want)
     return problems
 
 
@@ -349,11 +359,13 @@ def _text(settings: Any, key: bytes) -> str | None:
     return None if value is None else str(getattr(value, "value", value)).rstrip("\x00")
 
 
-def _stops(effect: Any) -> list[Any]:
-    """Return the colour of each stop of the stroke's gradient, as ``[r, g, b]``."""
-    gradient = effect.get(b"Grad")
-    stops = [] if gradient is None else gradient.get(b"Clrs") or []
-    return [_color(stop) for stop in stops]
+def _stops_of(gradient: Any, key: bytes) -> list[Any]:
+    return [] if gradient is None else gradient.get(key) or []
+
+
+def _stops(gradient: Any, key: bytes, field: bytes) -> list[Any]:
+    """Return ``field`` of each stop in the gradient's ``key`` list."""
+    return [stop.get(field) for stop in _stops_of(gradient, key)]
 
 
 def _bool(settings: Any, key: bytes) -> bool | None:

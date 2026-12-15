@@ -156,8 +156,8 @@ def _stroke_fill(stroke: dict[str, Any], where: str) -> None:
         ("gradient_style", GRADIENT_STYLES),
         ("pattern", tuple(PATTERNS)),
     ):
-        if key == "pattern" and not isinstance(stroke[key], str):
-            raise SpecError(f"{where}: stroke pattern must be a preset name")
+        if key == "pattern" and isinstance(stroke[key], dict):
+            stroke[key] = stroke[key].get("name")
         if stroke[key] not in allowed:
             raise SpecError(f"{where}: stroke {key} must be one of {list(allowed)}")
     stroke["pattern"] = {"name": stroke["pattern"], "id": PATTERNS[stroke["pattern"]]}
