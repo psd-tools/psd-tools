@@ -12,6 +12,7 @@ fails with a specific, hand-checkable number. See #715.
 import numpy as np
 import pytest
 
+from psd_tools.api.effects import ColorOverlay, GradientOverlay, PatternOverlay
 from psd_tools.composite import utils
 from psd_tools.composite.composite import (
     _OVERLAY_DRAWS,
@@ -52,11 +53,7 @@ def test_overlays_are_composited_in_a_fixed_order() -> None:
     The three overlays share one code path (#713), which puts their ordering
     in a dict, where it is easy to disturb by accident.
     """
-    assert list(_OVERLAY_DRAWS) == [
-        "coloroverlay",
-        "patternoverlay",
-        "gradientoverlay",
-    ]
+    assert list(_OVERLAY_DRAWS) == [ColorOverlay, PatternOverlay, GradientOverlay]
 
 
 # ---------------------------------------------------------------------------

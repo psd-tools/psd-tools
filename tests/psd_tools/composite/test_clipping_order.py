@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psd_tools.api.effects import ColorOverlay, Satin
+
 pytest.importorskip("aggdraw")
 pytest.importorskip("scipy")
 
@@ -218,7 +220,7 @@ def test_registered_overlay_changes_clipping_eligibility(
     effect[b"present"] = effect[Key.Enabled] = Bool(True)
     data[b"extra"] = effect
     assert _clips_after_overlay(psd[0], psd[0].clip_layers)
-    monkeypatch.setitem(_OVERLAY_DRAWS, "satin", _OVERLAY_DRAWS["coloroverlay"])
+    monkeypatch.setitem(_OVERLAY_DRAWS, Satin, _OVERLAY_DRAWS[ColorOverlay])  # type: ignore[index, misc]
     assert not _clips_after_overlay(psd[0], psd[0].clip_layers)
 
 

@@ -528,15 +528,13 @@ class _GlowEffect(_Effect, _ChokeNoiseMixin, _GradientMixin):
 
 
 class _OverlayEffect(_Effect):
-    pass
-
-
-class _AlignScaleMixin(_EffectProtocol):
     @property
     def blend_mode(self) -> BlendMode:
         """Effect blending mode, `NORMAL` where the descriptor does not say."""
         return get_blend_mode(self.descriptor, Key.Mode, BlendMode.NORMAL)
 
+
+class _AlignScaleMixin(_EffectProtocol):
     @property
     def scale(self) -> float:
         """Scale value."""

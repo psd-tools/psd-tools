@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psd_tools.api.effects import PatternOverlay, Stroke
 from psd_tools.api.layers import (
     AdjustmentLayer,
     Artboard,
@@ -1247,7 +1248,7 @@ def _pattern_overlay_layer(psd: PSDImage) -> Any:
         sub
         for top in psd
         for sub in [top, *list(getattr(top, "_layers", None) or [])]
-        if list(sub.effects.find("patternoverlay"))
+        if list(sub.effects.of_type(PatternOverlay, active=True))
     )
 
 
@@ -1272,7 +1273,7 @@ def test_composite_pattern_overlay_targets_the_canvas_width() -> None:
     )
     assert compositor.channels == 3
     canvas = opaque_effect_canvas(compositor)
-    compositor._add_overlay(layer, "patternoverlay", canvas)
+    compositor._add_overlay(layer, PatternOverlay, canvas)
     compositor._composite_source(canvas.source(), BlendMode.NORMAL)
     assert compositor.finish()[0].shape == (psd.height, psd.width, 3)
 
@@ -1330,7 +1331,7 @@ def test_composite_pattern_overlay_rejects_a_width_it_cannot_reach(
     )
     canvas = opaque_effect_canvas(compositor)
     with pytest.raises(AssertionError, match="Inconsistent pattern channels"):
-        compositor._add_overlay(layer, "patternoverlay", canvas)
+        compositor._add_overlay(layer, PatternOverlay, canvas)
 
 
 def _descendants(group: Any) -> Any:
@@ -1840,7 +1841,7 @@ def test_an_outer_effect_keeps_its_own_blend_mode_over_the_backdrop() -> None:
 
     # Four pixels clear of the square, where only the stroke paints.
     y, x = (layer.bbox[1] + layer.bbox[3]) // 2, layer.bbox[0] - 4
-    stroke = next(iter(layer.effects.find("stroke")))
+    stroke = next(iter(layer.effects.of_type(Stroke, active=True)))
     color, _ = paint.draw_solid_color_fill(
         (0, 0, 1, 1), psd.color_mode, stroke.descriptor
     )
@@ -1923,7 +1924,7 @@ def test_a_knockout_punches_with_the_layer_and_not_with_its_stroke() -> None:
     psd, layer = _feathered_stroke_layer()
     layer.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, ByteElement(1))
     layer.tagged_blocks.set_data(Tag.BLEND_FILL_OPACITY, ByteElement(0))
-    stroke = next(iter(layer.effects.find("stroke")))
+    stroke = next(iter(layer.effects.of_type(Stroke, active=True)))
     opacity = stroke.descriptor[Key.Opacity]
     stroke.descriptor[Key.Opacity] = UnitFloat(unit=opacity.unit, value=50.0)
 
@@ -1995,10 +1996,10 @@ def test_composite_stroke_effect_over_a_layer_without_a_mask() -> None:
         sub
         for top in psd
         for sub in (getattr(top, "_layers", None) or [])
-        if list(sub.effects.find("stroke"))
+        if list(sub.effects.of_type(Stroke, active=True))
     )
     viewport = (-4, -4, psd.width, psd.height)
-    for effect in layer.effects.find("stroke"):
+    for effect in layer.effects.of_type(Stroke, active=True):
         bbox = stroke_bbox(layer.bbox, effect.descriptor)
         assert viewport[0] <= bbox[0] and viewport[1] <= bbox[1]
         assert bbox[2] <= viewport[2] and bbox[3] <= viewport[3]

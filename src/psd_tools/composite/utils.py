@@ -1,18 +1,18 @@
 """Utility functions for composite operations."""
 
 import logging
-from collections.abc import Iterator
-from typing import Any, Protocol, cast, overload
+from typing import Any, TypeVar, overload
 
 import numpy as np
 from numpy.typing import NDArray
 
-from psd_tools.api.effects import _kind_by_name
+from psd_tools.api.effects import _Effect
 from psd_tools.api.layers import Layer
-from psd_tools.constants import BlendMode, Tag
-from psd_tools.psd.descriptor import Descriptor
+from psd_tools.constants import Tag
 
 logger = logging.getLogger(__name__)
+
+_E = TypeVar("_E", bound=_Effect)
 
 # A divisor or a fill is usually a canvas, but ``draw_stroke_effect()``
 # normalizes by a NumPy scalar and every caller may pass a plain float.
@@ -155,34 +155,6 @@ def clip(x: NDArray[np.floating]) -> NDArray[np.floating]:
     return np.clip(x, 0.0, 1.0)
 
 
-class StyledEffect(Protocol):
-    """What the compositor needs from an overlay or stroke effect.
-
-    ``Effects.find()`` looks effects up by name at runtime and is typed as
-    returning the base ``_Effect``, which does not declare ``blend_mode`` --
-    that lives on the mixins the concrete classes bring in. Every name the
-    compositor looks up resolves to a class that has one, so the iterators are
-    narrowed to this rather than each use being cast separately.
-    """
-
-    @property
-    def descriptor(self) -> Descriptor:
-        """The effect's descriptor."""
-
-    @property
-    def opacity(self) -> float:
-        """The effect's opacity, in percent."""
-
-    @property
-    def blend_mode(self) -> BlendMode:
-        """The effect's blend mode."""
-
-
-def styled(effects: Iterator[Any]) -> Iterator[StyledEffect]:
-    """Narrow ``Effects.find()`` results to :py:class:`StyledEffect`."""
-    return cast(Iterator[StyledEffect], effects)
-
-
 # What an effect descriptor psd-tools did not write can raise on the way to
 # being read, and then used: a key that is absent, so the read lands on the
 # ``None`` ``Descriptor.get()`` returns (AttributeError); a key holding
@@ -208,21 +180,19 @@ UNREADABLE = (
 )
 
 
-def readable(layer: Layer, name: str) -> list[StyledEffect]:
+def readable(layer: Layer, kind: type[_E]) -> list[_E]:
     """The layer's enabled effects of one kind, empty if they cannot be listed.
 
-    ``Effects`` re-reads the layer's block on every access, so the walk
-    ``find()`` makes can fail before it yields anything. The callers guard each
-    effect they read; this covers the listing they stand on (#828).
+    The callers guard each effect they read; this covers the listing they
+    stand on (#828).
     """
     try:
-        kind = _kind_by_name().get(name.lower())
-        if kind is None:
-            return []
-        return list(styled(iter(layer.effects.of_type(kind, active=True))))
+        return layer.effects.of_type(kind, active=True)
     except UNREADABLE as error:
         # Lazy arguments, not ``%``: a path that degrades must not depend on
         # formatting the layer it is degrading. ``logging`` absorbs a failed
         # format; ``%`` would re-raise it out of the handler.
-        logger.debug("Cannot list the %s effects of %s: %s", name, layer, error)
+        logger.debug(
+            "Cannot list the %s effects of %s: %s", kind.__name__, layer, error
+        )
         return []

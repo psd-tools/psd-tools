@@ -5,9 +5,9 @@ Used to cull layers outside a viewport and to size a group's canvas.
 
 import logging
 import math
-from typing import Any, cast
+from typing import cast
 
-from psd_tools.api.effects import DropShadow, OuterGlow
+from psd_tools.api.effects import DropShadow, OuterGlow, Stroke
 from psd_tools.api.layers import Artboard, FillLayer, GroupMixin, Layer
 from psd_tools.api.utils import dimension_limit
 from psd_tools.composite import feather, masks, utils, vector
@@ -98,7 +98,7 @@ def stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
     if utils.is_empty(bbox):
         return bbox
     bbox = vector_stroke_reach(layer)
-    for effect in utils.readable(layer, "stroke"):
+    for effect in utils.readable(layer, Stroke):
         try:
             bbox = utils.union_bbox(
                 bbox,
@@ -162,7 +162,7 @@ def shadow_source(
     return utils.grow(cast_from, math.ceil(abs(distance) + max(size, 0.0)) + 2)
 
 
-def is_solid_glow(effect: Any) -> bool:
+def is_solid_glow(effect: OuterGlow) -> bool:
     """Whether a glow is painted a solid colour, the only fill drawn for one."""
     return effect.descriptor.get(Key.Color) is not None
 
@@ -187,8 +187,8 @@ def shadow_reach(
     bbox = layer.bbox
     if utils.is_empty(bbox):
         return bbox
-    shadows = utils.readable(layer, "dropshadow") + [
-        glow for glow in utils.readable(layer, "outerglow") if is_solid_glow(glow)
+    shadows = utils.readable(layer, DropShadow) + [
+        glow for glow in utils.readable(layer, OuterGlow) if is_solid_glow(glow)
     ]
     if not shadows:
         return bbox

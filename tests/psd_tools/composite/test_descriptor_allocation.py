@@ -10,6 +10,7 @@ import pytest
 
 from psd_tools.api import numpy_io, utils
 from psd_tools.api.adjustments import GradientFill
+from psd_tools.api.effects import Stroke
 from psd_tools.api.layers import Layer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.utils import dimension_limit
@@ -134,7 +135,7 @@ def test_an_empty_pattern_viewport_is_not_rejected() -> None:
 def _stroke_desc(size: float) -> tuple[PSDImage, Layer, Descriptor]:
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
     layer = psd[0]
-    (effect,) = layer.effects.find("stroke")
+    (effect,) = layer.effects.of_type(Stroke, active=True)
     effect.descriptor[Key.SizeKey] = Double(size)
     return psd, layer, effect.descriptor
 
@@ -203,7 +204,7 @@ def test_a_stroke_over_budget_is_dropped_from_the_reach_and_the_render(
     assert any("Cannot measure a stroke effect" in r.message for r in caplog.records)
 
     off = PSDImage.open(full_name("effects/outside-stroke.psd"))
-    for effect in off[0].effects.find("stroke"):
+    for effect in off[0].effects.of_type(Stroke, active=True):
         effect.descriptor[Key.Enabled] = False
     plain = np.asarray(off.composite(ignore_preview=True).convert("RGBA"))
     assert np.array_equal(forged, plain)

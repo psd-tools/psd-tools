@@ -11,6 +11,7 @@ import scipy.ndimage  # type: ignore[import-untyped]
 import scipy.spatial  # type: ignore[import-untyped]
 from PIL import Image
 
+from psd_tools.api.effects import ColorOverlay, GradientOverlay, Stroke, _Effect
 from psd_tools.api.mask import Mask
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import composite, effects, paint, vector
@@ -103,7 +104,7 @@ def test_a_forced_outside_stroke_is_as_wide_as_the_stroke(force: bool) -> None:
     """The outside stroke ends ``size`` px past the path's right edge (#953)."""
     psd = PSDImage.open(full_name("effects/shape-stroke-raster-mask.psd"))
     layer = next(sub for sub in psd.descendants() if sub.has_mask())
-    effect = next(iter(readable(layer, "stroke")))
+    effect = next(iter(readable(layer, Stroke)))
     size = int(effect.descriptor[b"Sz  "].value)
     assert layer.vector_mask is not None
     right = round(layer.vector_mask.bbox[2] * psd.width)
@@ -120,7 +121,7 @@ def test_a_shape_layer_without_a_stroke_does_not_rasterize_its_path(
     """The path is only read for a layer that has a stroke to trace (#886)."""
     psd = PSDImage.open(full_name("blend-modes/color-burn.psd"))
     layers = [sub for sub in psd.descendants() if _is_shape_layer(sub)]
-    assert layers and not any(readable(sub, "stroke") for sub in layers)
+    assert layers and not any(readable(sub, Stroke) for sub in layers)
 
     def refuse(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("path rasterized for a layer with no stroke")
@@ -359,12 +360,10 @@ def test_centered_stroke_reach_matches_photoshop() -> None:
 
     measured = {}
     for layer in psd:
-        strokes = list(layer.effects.find("stroke"))
+        strokes = list(layer.effects.of_type(Stroke, active=True))
         if not strokes:  # The empty layer the document was created with.
             continue
-        # Effects.find() is typed as the base _Effect; ``size`` lives on the
-        # concrete Stroke class it actually returns.
-        size = int(getattr(strokes[0], "size"))
+        size = int(strokes[0].size)
         expected = _outward_reach(reference, layer.bbox)
         assert expected == (_CENTERED_REACH[size],) * 4, (
             f"Photoshop's own render of the {size} px stroke moved"
@@ -440,12 +439,10 @@ def test_inset_stroke_depth_matches_photoshop() -> None:
 
     measured = {}
     for layer in psd:
-        strokes = list(layer.effects.find("stroke"))
+        strokes = list(layer.effects.of_type(Stroke, active=True))
         if not strokes:  # The empty layer the document was created with.
             continue
-        # Effects.find() is typed as the base _Effect; ``size`` lives on the
-        # concrete Stroke class it actually returns.
-        size = int(getattr(strokes[0], "size"))
+        size = int(strokes[0].size)
         # The square fills its bounding box, so the layer has no uncovered
         # pixel of its own to measure an edge against, and an inset stroke
         # vanishes entirely unless stroke_bbox() grants it one.
@@ -574,7 +571,7 @@ def _channel(layer: Any, name: str) -> np.ndarray:
 
 def _stroke_paint(psd: PSDImage, layer: Any) -> np.ndarray:
     """The colour the layer's one stroke effect paints, from its descriptor."""
-    effect = next(iter(layer.effects.find("stroke")))
+    effect = next(iter(layer.effects.of_type(Stroke, active=True)))
     color, _ = paint.draw_solid_color_fill(
         (0, 0, 1, 1), psd.color_mode, effect.descriptor
     )
@@ -1391,7 +1388,7 @@ def test_a_stroke_asks_for_scipy_by_name_when_it_is_missing(
 
 def _rendered(
     filename: str,
-    kind: str = "stroke",
+    kind: type[_Effect] = Stroke,
     mutate: Callable[[Descriptor], None] | None = None,
     *,
     nth: int | None = None,
@@ -1405,7 +1402,7 @@ def _rendered(
     """
     psd = PSDImage.open(full_name(filename))
     for layer in psd.descendants():
-        for index, effect in enumerate(list(layer.effects.find(kind))):
+        for index, effect in enumerate(list(layer.effects.of_type(kind, active=True))):
             if mutate is not None and (nth is None or index == nth):
                 mutate(effect.descriptor)
     return np.asarray(psd.composite(ignore_preview=True).convert("RGBA"))
@@ -1583,10 +1580,10 @@ def test_a_gradient_that_cannot_be_scaled_is_dropped_not_raised() -> None:
     assert np.array_equal(
         _rendered(
             "clipping-mask2.psd",
-            kind="gradientoverlay",
+            kind=GradientOverlay,
             mutate=lambda desc: desc.__setitem__(Key.Scale, Double(0.0)),
         ),
-        _rendered("clipping-mask2.psd", kind="gradientoverlay", mutate=_disable),
+        _rendered("clipping-mask2.psd", kind=GradientOverlay, mutate=_disable),
     )
 
 
@@ -1603,10 +1600,10 @@ def test_an_unreadable_overlay_is_dropped_and_the_document_still_renders() -> No
     assert np.array_equal(
         _rendered(
             "effects/stroke-composite.psd",
-            kind="coloroverlay",
+            kind=ColorOverlay,
             mutate=_UNDRAWABLE["no-color"],
         ),
-        _rendered("effects/stroke-composite.psd", kind="coloroverlay", mutate=_disable),
+        _rendered("effects/stroke-composite.psd", kind=ColorOverlay, mutate=_disable),
     )
 
 
@@ -1732,7 +1729,7 @@ def _with_unknown_class(filename: str, key: bytes, index: int = 0) -> np.ndarray
     """``filename`` composited with one effect's class forged unknown.
 
     Not ``_rendered()``: that reaches its effect through
-    ``layer.effects.find()``, which is exactly what cannot see an effect whose
+    ``layer.effects.of_type()``, which is exactly what cannot see an effect whose
     class has no handler. This goes at the descriptor the effects block holds.
     """
     psd = PSDImage.open(full_name(filename))
