@@ -372,18 +372,32 @@ class Layer(LayerProtocol):
         return self.tagged_blocks.get_data(Tag.LAYER_ID, -1)
 
     def _invalidate_bbox(self) -> None:
-        """Invalidate this layer's _bbox and any parents recursively to the root."""
-        if isinstance(self, (GroupMixin, ShapeLayer)):
-            self._bbox: tuple[int, int, int, int] | None = None
+        """Invalidate this layer's cached box, if any, and every one above it."""
         # Every parent is a container that caches a box of its own, and the
-        # document is one of them: naming ``Group`` and ``Artboard`` here
-        # stopped the walk one level short of
-        # :py:class:`~psd_tools.PSDImage`, which is a
-        # ``GroupMixin`` but not a ``Layer``, and left the document's box stale
-        # after a top-level child changed (#814).
+        # document is one of them: the walk must not stop at a ``Layer``
+        # ancestor, or it leaves :py:class:`~psd_tools.PSDImage` stale after a
+        # top-level child changed (#814).
         parent = self.parent
         if parent is not None:
             parent._invalidate_bbox()
+
+    def _invalidate_moved_bbox(self) -> None:
+        """Drop the cached boxes this layer carries after an ancestor changed."""
+
+    def _check_parent(self, parent: "GroupMixin") -> None:
+        """Raise ``ValueError`` if this layer cannot be placed in ``parent``."""
+
+    def _default_duplicate_offset(self) -> tuple[int, int]:
+        """Offset ``duplicate()`` applies when the caller gives none."""
+        return (0, 0)
+
+    def _descendant_layers(self) -> list["Layer"]:
+        """Layers beneath this one, in :py:meth:`GroupMixin.descendants` order."""
+        return []
+
+    def _records(self) -> Iterator[LayerRecord]:
+        """Yield the low-level records this layer occupies in a layer list."""
+        yield self._record
 
     @property
     def visible(self) -> bool:
@@ -406,13 +420,8 @@ class Layer(LayerProtocol):
         # Down: ``Group.extract_bbox()`` filters children through
         # ``is_visible()``, which walks *up* the parent chain, so this flag is
         # an input to the box of every container *beneath* this layer as well
-        # (#819). ``Group`` rather than ``GroupMixin``: the latter is a
-        # ``runtime_checkable`` protocol
-        # whose ``isinstance`` runs ``hasattr(x, "bbox")`` on Python <= 3.11,
-        # recomputing this subtree's boxes a line before the walk drops them.
-        # The answer is the same either way; the concrete check skips the work.
-        if isinstance(self, Group):
-            self._invalidate_subtree_bbox()
+        # (#819).
+        self._invalidate_moved_bbox()
 
     def is_visible(self) -> bool:
         """
@@ -614,10 +623,11 @@ class Layer(LayerProtocol):
         envelope: it may hold transparent margin, and may widen as more effects
         are rendered. Equal to :py:attr:`bbox` when no effect reaches outside it.
         """
+        return self._effects_bbox()
+
+    def _effects_bbox(self) -> tuple[int, int, int, int]:
         from psd_tools.composite.reach import paint_bbox  # noqa: PLC0415
 
-        if isinstance(self, Artboard):
-            return self.bbox
         return paint_bbox(self, {})
 
     def _composite_viewport(
@@ -1227,7 +1237,7 @@ class Layer(LayerProtocol):
         for layer in parent[index + 1 :]:  # type: ignore
             if layer.clipping:
                 if (
-                    isinstance(layer, GroupMixin)
+                    layer.is_group()
                     and layer._psd.compatibility_mode == CompatibilityMode.PHOTOSHOP
                 ):
                     # In Photoshop, clipping groups are not supported.
@@ -1480,8 +1490,7 @@ class Layer(LayerProtocol):
             raise ValueError("Cannot duplicate a layer into another document")
         if parent is not self._psd and not cast(Layer, parent)._is_attached():
             raise ValueError("Cannot duplicate a layer into a removed group")
-        if isinstance(self, Artboard) and parent is not self._psd:
-            raise ValueError("An artboard can only be placed at the document root")
+        self._check_parent(parent)
         if index is None:
             index = (
                 parent.index(self) + 1
@@ -1496,11 +1505,7 @@ class Layer(LayerProtocol):
             if len(name) >= 256:
                 raise ValueError("Layer name too long (max 255 characters)")
         if offset is None:
-            offset = (
-                (self.width + ARTBOARD_COPY_GAP, 0)
-                if isinstance(self, Artboard)
-                else (0, 0)
-            )
+            offset = self._default_duplicate_offset()
         else:
             if (
                 not isinstance(offset, (tuple, list))
@@ -1519,11 +1524,8 @@ class Layer(LayerProtocol):
         duplicate = self._duplicate(parent)
         duplicate._translate(offset[0], offset[1])
         sources: list[LayerProtocol] = [*self._psd.descendants(), self]
-        if isinstance(self, Group):
-            sources.extend(self.descendants())
-        copies: list[Layer] = [duplicate]
-        if isinstance(duplicate, Group):
-            copies.extend(duplicate.descendants())
+        sources.extend(self._descendant_layers())
+        copies: list[Layer] = [duplicate, *duplicate._descendant_layers()]
         seed_resource = _issue_layer_ids(self._psd, sources, copies)
         if name is not None:
             duplicate.name = name
@@ -1576,18 +1578,14 @@ class Layer(LayerProtocol):
             )
         if group is not group._psd and not cast(Layer, group)._is_attached():
             raise ValueError("Cannot copy a layer into a removed group")
-        if isinstance(self, Artboard) and group is not group._psd:
-            raise ValueError("An artboard can only be placed at the document root")
+        self._check_parent(group)
         position = len(group) if index is None else _insertion_index(group, index)
 
         # Converted from the source, which still names its own document, before
         # the destination changes.
         copy_ = self._duplicate(group)
-        sources: list[Layer] = [self]
-        copies: list[Layer] = [copy_]
-        if isinstance(self, Group) and isinstance(copy_, Group):
-            sources.extend(self.descendants())
-            copies.extend(copy_.descendants())
+        sources: list[Layer] = [self, *self._descendant_layers()]
+        copies: list[Layer] = [copy_, *copy_._descendant_layers()]
         for source, target in zip(sources, copies, strict=False):
             if (converted := source._reencode(group)) is not None:
                 target._apply_reencoded(converted)
@@ -1607,10 +1605,6 @@ class Layer(LayerProtocol):
             config = duplicate.tagged_blocks.get_data(key)
             if isinstance(config, SmartObjectLayerData):
                 config.data[b"placed"] = String(instance_id)
-        if isinstance(self, Group) and isinstance(duplicate, Group):
-            duplicate._bounding_record = deepcopy(self._bounding_record)
-            duplicate._bounding_channels = deepcopy(self._bounding_channels)
-            duplicate._layers = [child._duplicate(duplicate) for child in self]
         return duplicate
 
     def _translate(self, dx: int, dy: int) -> None:
@@ -1688,9 +1682,6 @@ class Layer(LayerProtocol):
                 "which duplicate() cannot move; it stays at the source position",
                 stacklevel=2,
             )
-        if isinstance(self, Group):
-            for child in self:
-                child._translate(dx, dy)
 
     def _resolve_placement(self, parent: "GroupMixin", index: int | None) -> int:
         """Validate placing this layer in ``parent`` and return its final index.
@@ -1714,8 +1705,7 @@ class Layer(LayerProtocol):
         if parent._psd is not self._psd:
             raise ValueError("The layer and the parent are in different documents")
         parent._check_insertion([self])
-        if isinstance(self, Artboard) and parent is not self._psd:
-            raise ValueError("An artboard can only be placed at the document root")
+        self._check_parent(parent)
         final_length = len(parent) + (0 if self in parent else 1)
         if index is None:
             return final_length - 1
@@ -1836,21 +1826,7 @@ def _issue_layer_ids(
 
 def _layer_records(layer: LayerProtocol) -> Iterator[LayerRecord]:
     """Yield a layer's record and, for groups, its closing divider record."""
-    yield layer._record
-    if isinstance(layer, Group) and layer._bounding_record is not None:
-        yield layer._bounding_record
-
-
-def _invalidate_moved_bbox(layer: Layer) -> None:
-    """Drop the cached boxes ``layer`` carries after an ancestor changed.
-
-    ``Group`` and ``ShapeLayer`` are named concretely because a ``GroupMixin``
-    ``runtime_checkable`` check would recompute the boxes on Python <= 3.11.
-    """
-    if isinstance(layer, Group):
-        layer._invalidate_subtree_bbox()
-    elif isinstance(layer, ShapeLayer):
-        layer._bbox = None
+    return cast(Layer, layer)._records()
 
 
 @runtime_checkable
@@ -1916,7 +1892,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         """
         self._bbox = None
         for child in self._layers:
-            _invalidate_moved_bbox(child)
+            child._invalidate_moved_bbox()
 
     def __len__(self) -> int:
         return self._layers.__len__()
@@ -2150,14 +2126,11 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         seen: set[int] = set()
         for layer in pending:
             # NOTE: New or removed layers may not be in the parent container.
-            if isinstance(layer.parent, GroupMixin) and layer in layer.parent:
-                donor = layer.parent
+            if layer.parent is not None and layer in layer.parent:
+                donor = cast(GroupMixin, layer.parent)
                 donor._layers.remove(layer)  # Skip checks for performance
-                # Collected rather than invalidated here: on Python <= 3.11 the
-                # ``isinstance`` above is a ``runtime_checkable`` protocol check
-                # that executes ``bbox``, so clearing a donor inside the loop
-                # only makes the next iteration recompute it -- quadratic on
-                # ``create_group(list(psd))`` (#814).
+                # Collected so each donor is invalidated once, not once per
+                # layer it gave up (#814).
                 if id(donor) not in seen:
                     seen.add(id(donor))
                     donors.append(donor)
@@ -2170,7 +2143,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         for donor in donors:
             donor._invalidate_bbox()
         for layer in pending:
-            _invalidate_moved_bbox(layer)
+            layer._invalidate_moved_bbox()
         self._invalidate_bbox()
 
     def insert(self, index: int, layer: Layer) -> None:
@@ -2195,15 +2168,15 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         self._reject_cross_document([layer])
         # Remove parent's reference to the layer.
         donor: GroupMixin | None = None
-        if isinstance(layer.parent, GroupMixin) and layer in layer.parent:
-            donor = layer.parent
+        if layer.parent is not None and layer in layer.parent:
+            donor = cast(GroupMixin, layer.parent)
             donor._layers.remove(layer)  # Skip checks for performance
         self._layers.insert(index, layer)
         layer._parent = self
         self._psd._update_record()
         if donor is not None:
             donor._invalidate_bbox()
-        _invalidate_moved_bbox(layer)
+        layer._invalidate_moved_bbox()
         self._invalidate_bbox()
 
     def _reject_cross_document(self, layers: Iterable[Layer]) -> None:
@@ -2230,7 +2203,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         self._layers.remove(layer)
         layer._parent = None
         self._psd._update_record()
-        _invalidate_moved_bbox(layer)
+        layer._invalidate_moved_bbox()
         self._invalidate_bbox()
         return self
 
@@ -2262,7 +2235,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         self._layers.clear()
         self._psd._update_record()
         for layer in detached:
-            _invalidate_moved_bbox(layer)
+            layer._invalidate_moved_bbox()
         self._invalidate_bbox()
 
     def index(self, layer: Layer) -> int:
@@ -2299,7 +2272,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
                 raise TypeError(f"Expected Layer instance, got {type(layer).__name__}")
             if layer is self:
                 raise ValueError(f"Cannot add the group {self} to itself")
-            if isinstance(layer, GroupMixin) and self in list(layer.descendants()):
+            if layer.is_group() and self in list(cast(Group, layer).descendants()):
                 raise ValueError(
                     "This operation would create a reference loop "
                     f"within the group between {self} and {layer}"
@@ -2333,8 +2306,8 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             if not include_clip and hasattr(layer, "clipping") and layer.clipping:
                 continue
             yield layer
-            if isinstance(layer, GroupMixin):
-                yield from layer.descendants(include_clip=include_clip)
+            if layer.is_group():
+                yield from cast(Group, layer).descendants(include_clip=include_clip)
 
     def find(self, name: str) -> Layer | None:
         """
@@ -2381,6 +2354,29 @@ class Group(GroupMixin, Layer):
         self._bounding_record: LayerRecord | None = None
         self._bounding_channels: ChannelDataList | None = None
         Layer.__init__(self, parent, record, channels)
+
+    def _invalidate_moved_bbox(self) -> None:
+        self._invalidate_subtree_bbox()
+
+    def _descendant_layers(self) -> list[Layer]:
+        return list(self.descendants())
+
+    def _records(self) -> Iterator[LayerRecord]:
+        yield from super()._records()
+        if self._bounding_record is not None:
+            yield self._bounding_record
+
+    def _duplicate(self, parent: GroupMixin) -> Self:
+        duplicate = super()._duplicate(parent)
+        duplicate._bounding_record = deepcopy(self._bounding_record)
+        duplicate._bounding_channels = deepcopy(self._bounding_channels)
+        duplicate._layers = [child._duplicate(duplicate) for child in self]
+        return duplicate
+
+    def _translate(self, dx: int, dy: int) -> None:
+        super()._translate(dx, dy)
+        for child in self:
+            child._translate(dx, dy)
 
     @property
     def _setting(self) -> SectionDividerSetting | None:
@@ -2565,8 +2561,8 @@ class Group(GroupMixin, Layer):
         """
 
         def _get_bbox(layer: Layer, **kwargs: Any) -> tuple[int, int, int, int]:
-            if layer.is_group() and isinstance(layer, GroupMixin):
-                return Group.extract_bbox(layer, **kwargs)
+            if layer.is_group():
+                return Group.extract_bbox(cast(Group, layer), **kwargs)
             else:
                 return layer.bbox
 
@@ -2790,6 +2786,16 @@ class Artboard(Group):
                 # ``bbox`` and caches a box built from the half-made tree (#1230).
                 cast(GroupMixin, self.parent)._layers[index] = self
         return self
+
+    def _check_parent(self, parent: GroupMixin) -> None:
+        if parent is not parent._psd:
+            raise ValueError("An artboard can only be placed at the document root")
+
+    def _default_duplicate_offset(self) -> tuple[int, int]:
+        return (self.width + ARTBOARD_COPY_GAP, 0)
+
+    def _effects_bbox(self) -> tuple[int, int, int, int]:
+        return self.bbox
 
     def _translate(self, dx: int, dy: int) -> None:
         super()._translate(dx, dy)
@@ -3463,6 +3469,13 @@ class ShapeLayer(Layer):
     def __init__(self, *args: Any):
         super().__init__(*args)
         self._bbox: tuple[int, int, int, int] | None = None
+
+    def _invalidate_bbox(self) -> None:
+        self._bbox = None
+        super()._invalidate_bbox()
+
+    def _invalidate_moved_bbox(self) -> None:
+        self._bbox = None
 
     @property
     def left(self) -> int:
