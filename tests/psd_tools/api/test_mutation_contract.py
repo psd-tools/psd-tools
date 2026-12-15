@@ -5,13 +5,12 @@ changes rendered pixels, and must leave every cached bounding box equal to a
 fresh computation. Both are hand-called from each mutator, so these tests
 enumerate the mutators rather than trust the author of the next one.
 
-Wrappers that hold no reference to the document, such as ``VectorMask`` and
-``Effects``, cannot mark it and are out of scope.
+``Effects`` holds no reference to the document, cannot mark it and is out of scope.
 
 Two layers of guard:
 
-- Coverage: every public setter and method on the layer, document and mask
-  classes must be classified below. A new one fails until it is.
+- Coverage: every public setter and method on the layer, document, mask and
+  vector-mask classes must be classified below. A new one fails until it is.
 - Behaviour: each mutator runs against a fixture; the preview flag and the bbox
   caches are checked afterwards.
 """
@@ -29,6 +28,7 @@ from PIL import Image
 from psd_tools.api import layers as layers_module
 from psd_tools.api import mask as mask_module
 from psd_tools.api import psd_image as psd_image_module
+from psd_tools.api import shape as shape_module
 from psd_tools.api.layers import (
     Group,
     GroupMixin,
@@ -42,6 +42,7 @@ from psd_tools.constants import (
     ProtectedFlags,
     SheetColorType,
 )
+from psd_tools.psd.vector import InitialFillRule
 
 from ..utils import full_name
 
@@ -64,6 +65,7 @@ _CLASSES = [
     layers_module.FillLayer,
     psd_image_module.PSDImage,
     mask_module.Mask,
+    shape_module.VectorMask,
 ]
 
 
@@ -617,6 +619,10 @@ _NOT_MUTATORS = {
 }
 
 
+# Setters off the layer tree, exercised by their own tests below.
+_OWN_TESTS = {"VectorMask.initial_fill_rule"}
+
+
 def _is_audited_method(name: str, value: object) -> bool:
     if not (
         isinstance(value, (classmethod, staticmethod)) or inspect.isfunction(value)
@@ -682,7 +688,7 @@ def _cached_and_fresh(
 
 
 def test_every_public_mutator_is_classified() -> None:
-    classified = set(_SCENARIOS) | set(_UNSUPPORTED) | _NOT_MUTATORS
+    classified = set(_SCENARIOS) | set(_UNSUPPORTED) | _NOT_MUTATORS | _OWN_TESTS
     members = _members()
     unclassified = sorted(members - classified)
     assert not unclassified, (
@@ -691,7 +697,9 @@ def test_every_public_mutator_is_classified() -> None:
     )
     stale = sorted(classified - members)
     assert not stale, f"No such public setter or method any more: {stale}"
-    assert len(classified) == len(_SCENARIOS) + len(_UNSUPPORTED) + len(_NOT_MUTATORS)
+    assert len(classified) == (
+        len(_SCENARIOS) + len(_UNSUPPORTED) + len(_NOT_MUTATORS) + len(_OWN_TESTS)
+    )
 
 
 _CASES = [
@@ -805,3 +813,43 @@ def test_assigning_a_new_value_marks_the_preview_and_keeps_boxes_coherent(
     assert psd.is_updated()
     cached, fresh = _cached_and_fresh(psd, before)
     assert cached == fresh
+
+
+def _vector_layer(psd: PSDImage) -> Any:
+    return next(node for node in psd.descendants() if node.has_vector_mask())
+
+
+def test_vector_mask_fill_rule_marks_the_preview_only_on_a_change() -> None:
+    psd = PSDImage.open(full_name("stroke.psd"))
+    mask = _vector_layer(psd).vector_mask
+
+    mask.initial_fill_rule = mask.initial_fill_rule
+    assert not psd.is_updated()
+
+    mask.initial_fill_rule = 1 - mask.initial_fill_rule
+    assert psd.is_updated()
+
+
+def test_vector_mask_fill_rule_raises_before_marking() -> None:
+    psd = PSDImage.open(full_name("stroke.psd"))
+    mask = _vector_layer(psd).vector_mask
+
+    with pytest.raises(ValueError):
+        mask.initial_fill_rule = 2  # type: ignore[assignment]
+    assert not psd.is_updated()
+
+
+def test_vector_mask_fill_rule_is_created_when_the_path_has_none() -> None:
+    psd = PSDImage.open(full_name("stroke.psd"))
+    layer = _vector_layer(psd)
+    path = layer.vector_mask._data.path
+    path[:] = [x for x in path if not isinstance(x, InitialFillRule)]
+    del layer._vector_mask
+    mask = layer.vector_mask
+
+    mask.initial_fill_rule = 1
+
+    assert mask.initial_fill_rule == 1
+    assert psd.is_updated()
+    assert sum(isinstance(x, InitialFillRule) for x in mask._data.path) == 1
+    assert layer.vector_mask.initial_fill_rule == 1

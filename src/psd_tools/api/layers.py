@@ -1001,7 +1001,7 @@ class Layer(LayerProtocol):
             for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
                 data = blocks.get_data(key)
                 if data is not None:
-                    self._vector_mask = VectorMask(data)
+                    self._vector_mask = VectorMask(data, self._psd)
                     break
         return self._vector_mask
 

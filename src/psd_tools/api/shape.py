@@ -10,7 +10,7 @@ stylized.
 import logging
 import math
 from itertools import pairwise
-from typing import ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from psd_tools.api._descriptor import get_blend_mode, get_descriptor, get_scalar
 from psd_tools.constants import BlendMode, StrokeAlignment
@@ -19,11 +19,16 @@ from psd_tools.psd.vector import (
     ClipboardRecord,
     InitialFillRule,
     Knot,
+    Path,
+    PathFillRule,
     Subpath,
     VectorMaskSetting,
     VectorStrokeContentSetting,
 )
 from psd_tools.terminology import Event
+
+if TYPE_CHECKING:
+    from psd_tools.api.protocols import PSDProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +43,9 @@ class VectorMask:
     property for how to deal with path objects.
     """
 
-    def __init__(self, data: VectorMaskSetting):
+    def __init__(self, data: VectorMaskSetting, psd: "PSDProtocol | None" = None):
         self._data = data
+        self._psd = psd
         self._build()
 
     def _build(self) -> None:
@@ -111,8 +117,23 @@ class VectorMask:
     def initial_fill_rule(self, value: Literal[0, 1]) -> None:
         if value not in (0, 1):
             raise ValueError(f"Initial fill rule must be 0 or 1, got {value}")
-        if self._initial_fill_rule is not None:
+        if value == self.initial_fill_rule:
+            return
+        if self._initial_fill_rule is None:
+            record = InitialFillRule(value)
+            if self._data.path is None:
+                self._data.path = Path()
+            at = (
+                1
+                if self._data.path and isinstance(self._data.path[0], PathFillRule)
+                else 0
+            )
+            self._data.path.insert(at, record)
+            self._initial_fill_rule = record
+        else:
             self._initial_fill_rule.value = value
+        if self._psd is not None:
+            self._psd.mark_updated()
 
     @property
     def clipboard_record(self) -> ClipboardRecord | None:
