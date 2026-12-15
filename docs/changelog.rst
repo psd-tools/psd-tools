@@ -8,6 +8,10 @@ Changelog
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
 
+- [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
+  "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``
+  regenerates the preview, and renaming, locking or opening a group count as edits. (#1231)
+
 - [fix] Assigning ``VectorMask.initial_fill_rule`` now marks the preview stale, and creates the
   record when the path has none instead of silently ignoring the assignment. (#1265)
 

@@ -403,6 +403,46 @@ def test_is_updated() -> None:
     assert psd.is_updated()
 
 
+def test_revision_counts_every_edit_but_only_visual_ones_stale_the_preview() -> None:
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    assert psd.revision == 0
+
+    psd[0].name = "renamed"
+    assert psd.revision == 1
+    assert not psd.is_updated()
+
+    psd[0].visible = not psd[0].visible
+    assert psd.revision == 2
+    assert psd.is_updated()
+
+    psd[0].name = "renamed"  # no change, no count
+    assert psd.revision == 2
+
+
+def test_save_clears_preview_staleness_but_not_the_revision(tmp_path: Path) -> None:
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    psd[0].visible = False
+    revision = psd.revision
+    assert psd.is_updated()
+
+    psd.save(tmp_path / "out.psd")
+
+    assert not psd.is_updated()
+    assert psd.revision == revision
+    psd[0].visible = True
+    assert psd.is_updated()
+
+
+def test_layer_composite_still_redraws_after_save(tmp_path: Path) -> None:
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    psd[0].visible = False
+    psd.save(tmp_path / "out.psd")
+
+    assert psd._layer_pixels_stale()
+
+
 def test_mark_updated_after_an_out_of_contract_edit() -> None:
     """``mark_updated()`` is how an edit the API cannot see gets counted.
 

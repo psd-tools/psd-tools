@@ -2064,9 +2064,9 @@ def test_move_to_other_parent_range() -> None:
 
 def test_move_to_top_is_noop() -> None:
     psd, group = _group_doc()
-    psd._updated = False
+    psd._preview_revision = psd._visual_revision
     psd[-1].move_to(psd)
-    assert not psd._updated and list(psd) == [psd[0], group]
+    assert not psd.is_updated() and list(psd) == [psd[0], group]
 
 
 def test_move_to_rejects_before_mutating() -> None:
@@ -2111,11 +2111,11 @@ def test_move_to_bad_arguments_do_not_mutate() -> None:
 
 def test_move_to_marks_only_when_moving() -> None:
     psd, _ = _group_doc()
-    psd._updated = False
+    psd._preview_revision = psd._visual_revision
     psd[-1].move_to(psd, index=-1)
-    assert not psd._updated
+    assert not psd.is_updated()
     psd[0].move_to(psd)
-    assert psd._updated
+    assert psd.is_updated()
 
 
 def test_move_to_validates_artboard_before_index() -> None:

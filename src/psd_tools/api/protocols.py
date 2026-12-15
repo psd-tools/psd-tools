@@ -552,6 +552,14 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
         """Mark the PSD document as edited, so its stored preview stops being trusted."""
         ...
 
+    def _mark_edited(self) -> None:
+        """Count an edit that leaves the rendered pixels unchanged."""
+        ...
+
+    def _layer_pixels_stale(self) -> bool:
+        """Return whether a layer's stored pixels may be outdated."""
+        ...
+
     def _update_record(self) -> None:
         """
         Compile the low-level tree layer structure back into flat lists.
