@@ -79,6 +79,10 @@ class Pattern(BaseElement):
 
         Color table if the mode is INDEXED.
 
+    .. py:attribute:: color_table_tail
+
+        The 4 bytes after the color table, kept as read.
+
     .. py:attribute:: data
 
         See :py:class:`VirtualMemoryArrayList`
@@ -93,6 +97,7 @@ class Pattern(BaseElement):
     pattern_id: str = ""
     color_table: list[tuple[int, int, int]] = field(factory=list)
     data: "VirtualMemoryArrayList" = field(default=None)
+    color_table_tail: bytes = b"\x00" * 4
 
     @classmethod
     def read(cls, fp: IO[bytes], **kwargs: Any) -> Self:
@@ -105,12 +110,22 @@ class Pattern(BaseElement):
         name = read_unicode_string(fp)
         pattern_id = read_pascal_string(fp, encoding="ascii", padding=1)
         color_table = None
+        tail = cls.color_table_tail
         if image_mode == ColorMode.INDEXED:
             color_table = [read_fmt("3B", fp) for i in range(256)]
-            read_fmt("4x", fp)
+            tail = read_exact(fp, 4)
 
         data = VirtualMemoryArrayList.read(fp)
-        return cls(version, image_mode, point, name, pattern_id, color_table, data)  # type: ignore[arg-type]
+        return cls(
+            version,
+            image_mode,
+            point,
+            name,
+            pattern_id,
+            color_table,  # type: ignore[arg-type]
+            data,
+            tail,
+        )
 
     def write(self, fp: IO[bytes], **kwargs: Any) -> int:
         """Write the structure to a file-like object and return the bytes written."""
@@ -121,7 +136,7 @@ class Pattern(BaseElement):
         if self.color_table:
             for row in self.color_table:
                 written += write_fmt(fp, "3B", *row)
-            written += write_fmt(fp, "4x")
+            written += write_bytes(fp, self.color_table_tail)
         written += self.data.write(fp)
         return written
 

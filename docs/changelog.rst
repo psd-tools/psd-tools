@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Writing an indexed-colour pattern keeps the 4 bytes after its color table instead of
+  zeroing them, so a Photoshop-written pattern round-trips byte for byte. (#1241, #1251)
 - [docs] Restructure the documentation: the index groups pages into User guide, High-level API,
   Low-level PSD API, Utilities and Project, and the Migration Guide is now ``upgrading``
   (the old ``migration`` URL still points to it). Usage is split into pages under ``usage/``,
