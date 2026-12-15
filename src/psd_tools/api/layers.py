@@ -322,6 +322,7 @@ def _mutates(
     With ``on_change``, the decorated property setter acts only when the
     property reads differently afterwards. ``bbox`` names the direction:
     ``"up"`` for ancestors, ``"subtree"`` for descendants, ``"both"`` for each.
+    A setter must validate before it mutates: nothing is marked if it raises.
     """
 
     def decorate(fn: _F) -> _F:

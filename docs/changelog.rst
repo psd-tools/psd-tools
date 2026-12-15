@@ -12,7 +12,7 @@ Changelog
   cached from a half-built layer tree and stay wrong until the next edit. (#1230, #1259)
 
 - [fix] Assigning ``Layer.reference_point`` a list equal to its current value no longer marks
-  the stored preview stale. (#1230)
+  the stored preview stale. (#1230, #1264)
 
 - [fix] A gradient saved by a recent Photoshop is drawn with the interpolation method it names:
   Classic, Perceptual or Linear, each with its smoothness. A gradient without a method key

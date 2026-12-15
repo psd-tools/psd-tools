@@ -771,3 +771,37 @@ def test_assigning_the_current_value_leaves_the_preview_fresh(member: str) -> No
     setattr(layer, member, current)
 
     assert not psd.is_updated()
+
+
+_CHANGED_VALUES: dict[str, Callable[[Any], Any]] = {
+    "visible": lambda layer: not layer.visible,
+    "opacity": lambda layer: 255 - layer.opacity if layer.opacity != 127 else 0,
+    "blend_mode": lambda layer: (
+        BlendMode.NORMAL if layer.blend_mode != BlendMode.NORMAL else BlendMode.MULTIPLY
+    ),
+    "left": lambda layer: layer.left + 3,
+    "top": lambda layer: layer.top + 3,
+    "clipping": lambda layer: not layer.clipping,
+    "fill_opacity": lambda layer: 0 if layer.fill_opacity else 128,
+    "reference_point": lambda layer: [layer.reference_point[0] + 1.0, 0.0],
+    "sheet_color": lambda layer: (
+        SheetColorType.RED
+        if layer.sheet_color != SheetColorType.RED
+        else SheetColorType.BLUE
+    ),
+}
+
+
+@pytest.mark.parametrize("member", sorted(_CHANGED_VALUES))
+def test_assigning_a_new_value_marks_the_preview_and_keeps_boxes_coherent(
+    member: str,
+) -> None:
+    psd = PSDImage.open(full_name(_MASKS))
+    layer = next(node for node in psd.descendants() if not node.is_group())
+    before = _prime(psd)
+
+    setattr(layer, member, _CHANGED_VALUES[member](layer))
+
+    assert psd.is_updated()
+    cached, fresh = _cached_and_fresh(psd, before)
+    assert cached == fresh
