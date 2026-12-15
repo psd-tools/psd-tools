@@ -354,8 +354,9 @@ class Layer(LayerProtocol):
         """
         Kind of this layer.
 
-        One of group, pixel, shape, type, smartobject, or psdimage -- the
-        class name without its `layer` suffix.
+        One of group, artboard, pixel, shape, type, smartobject, fill or
+        adjustment, or the lowercase name of a specific fill or adjustment
+        class such as solidcolorfill or curves.
 
         :return: `str`
         """
