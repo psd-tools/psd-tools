@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] A pattern layer-effect stroke is drawn in the colours of an indexed-colour pattern
+  instead of grey, and its tiling starts at the document origin where Photoshop puts it
+  rather than at the stroke's corner. (#1241, #1253)
 - [fix] Writing an indexed-colour pattern keeps the 4 bytes after its color table instead of
   zeroing them, so a Photoshop-written pattern round-trips byte for byte. (#1241, #1251)
 - [docs] Restructure the documentation: the index groups pages into User guide, High-level API,

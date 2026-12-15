@@ -98,6 +98,18 @@ def test_get_pattern_color_channels(
     assert numpy_io.get_pattern(pattern).shape[2] - count in (0, 1)
 
 
+def test_an_indexed_pattern_is_read_through_its_color_table() -> None:
+    pattern = _slotted_pattern(ColorMode.INDEXED, (0, 25))
+    # Index 255 is the stored plane; it maps to a colour no grey ramp gives.
+    pattern.color_table = [(i, 0, 0) for i in range(255)] + [(10, 200, 30)]
+
+    pixels = numpy_io.get_pattern(pattern)
+
+    assert pixels.shape == (1, 1, 4)
+    np.testing.assert_allclose(pixels[0, 0], [10 / 255, 200 / 255, 30 / 255, 1.0])
+    assert numpy_io.get_pattern_color_channels(pattern) == 3
+
+
 @pytest.mark.parametrize("written", [(25,), (24, 25)])
 def test_get_pattern_color_channels_degrades_without_a_color_slot(
     written: tuple,
