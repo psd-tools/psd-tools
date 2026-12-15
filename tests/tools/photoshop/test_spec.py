@@ -428,7 +428,8 @@ def test_a_twin_in_a_single_column_is_rejected() -> None:
 def test_stroke_defaults_merge_with_overrides() -> None:
     raw = make(cases=[{**CASE, "stroke": {"position": "inside"}}])
     stroke = spec.resolve(raw)["cases"][0]["stroke"]
-    assert stroke == {**spec.STROKE_DEFAULTS, "position": "inside"}
+    pattern = {"name": "Tree Tile 4", "id": spec.PATTERNS["Tree Tile 4"]}
+    assert stroke == {**spec.STROKE_DEFAULTS, "position": "inside", "pattern": pattern}
 
 
 @pytest.mark.parametrize(
@@ -441,6 +442,16 @@ def test_stroke_defaults_merge_with_overrides() -> None:
         ({"stroke": {"size": 0}}, "size"),
         ({"stroke": {"size": spec.MAX_STROKE_PIXELS + 1}}, "size"),
         ({"stroke": {"opacity": 101}}, "opacity"),
+        ({"stroke": {"fill": "noise"}}, "fill"),
+        ({"stroke": {"gradient_style": "conical"}}, "gradient_style"),
+        ({"stroke": {"gradient_colors": [[0, 0, 0]]}}, "two colours"),
+        ({"stroke": {"gradient_colors": [[0, 0, 0], [256, 0, 0]]}}, "gradient_colors"),
+        ({"stroke": {"angle": 181}}, "angle"),
+        ({"stroke": {"scale": 9}}, "scale"),
+        ({"stroke": {"reverse": 1}}, "reverse"),
+        ({"stroke": {"align": "yes"}}, "align"),
+        ({"stroke": {"pattern": "Blue Daisies"}}, "pattern"),
+        ({"stroke": {"pattern": 3}}, "pattern"),
     ],
 )
 def test_invalid_strokes_are_rejected(case: dict[str, Any], reason: str) -> None:

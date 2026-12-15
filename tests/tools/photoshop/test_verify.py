@@ -55,6 +55,7 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "outer-glow-precise-spread",
         "outer-glow-precise-feathered",
         "stroke-positions",
+        "stroke-fills",
         "effects-combined",
         "layout-escape-hatches",
     ],
@@ -292,6 +293,38 @@ def test_a_departure_in_a_stroke_is_reported(key: str, value: Any, field: str) -
     case["stroke"][key] = value
     problems = verify(ROOT / "tests/psd_files/effects/stroke-positions.psd", resolved)
     assert any(f"outside stroke: {field} is" in p for p in problems), problems
+
+
+FILLS_FIXTURE = ROOT / "tests/psd_files/effects/stroke-fills.psd"
+
+
+@pytest.mark.parametrize(
+    ("case", "key", "value", "field"),
+    [
+        ("gradient-linear", "fill", "color", "fill type"),
+        ("gradient-linear", "gradient_style", "radial", "gradient style"),
+        ("gradient-linear", "angle", 45, "angle"),
+        ("gradient-linear", "scale", 50, "scale"),
+        ("gradient-linear", "reverse", True, "reverse"),
+        (
+            "gradient-linear",
+            "gradient_colors",
+            [[0, 0, 0], [1, 1, 1]],
+            "gradient colors",
+        ),
+        ("pattern", "fill", "gradient", "fill type"),
+        ("pattern", "scale", 50, "scale"),
+        ("pattern", "align", False, "align"),
+        ("pattern", "pattern", {"name": "Grass", "id": "x"}, "pattern name"),
+    ],
+)
+def test_a_departure_in_a_stroke_fill_is_reported(
+    case: str, key: str, value: Any, field: str
+) -> None:
+    resolved = spec.load(ROOT / "tools/photoshop/specs/stroke-fills.json")
+    next(c for c in resolved["cases"] if c["name"] == case)["stroke"][key] = value
+    problems = verify(FILLS_FIXTURE, resolved)
+    assert any(f"{case} stroke: {field}" in p for p in problems), problems
 
 
 COMBINED_SPEC = ROOT / "tools/photoshop/specs/effects-combined.json"

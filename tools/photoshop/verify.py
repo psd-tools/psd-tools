@@ -46,7 +46,14 @@ BLEND_MODE_ENUMS: dict[str, frozenset[bytes]] = {
 }
 GLOW_TECHNIQUE_ENUMS = {"softer": b"SfBL", "precise": b"PrBL"}
 STROKE_POSITION_ENUMS = {"outside": b"OutF", "inside": b"InsF", "center": b"CtrF"}
-SOLID_COLOR_FILL = b"SClr"
+STROKE_FILL_ENUMS = {"color": b"SClr", "gradient": b"GrFl", "pattern": b"Ptrn"}
+GRADIENT_STYLE_ENUMS = {
+    "linear": b"Lnr ",
+    "radial": b"Rdl ",
+    "angle": b"Angl",
+    "reflected": b"Rflc",
+    "diamond": b"Dmnd",
+}
 # Each key is the name Photoshop writes in the effects descriptor, not a library constant.
 EFFECT_NAMES = {
     b"DrSh": "drop_shadow",
@@ -304,11 +311,49 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
         b"Styl",
         {STROKE_POSITION_ENUMS[stroke["position"]]},
     )
-    _enum(problems, prefix, "fill type", effect, b"PntT", {SOLID_COLOR_FILL})
+    fill = stroke["fill"]
+    _enum(problems, prefix, "fill type", effect, b"PntT", {STROKE_FILL_ENUMS[fill]})
     _expect(problems, prefix, "opacity", _float(effect, b"Opct"), stroke["opacity"])
     _expect(problems, prefix, "size", _float(effect, b"Sz  "), stroke["size"])
-    _expect(problems, prefix, "color", _color(effect), stroke["color"])
+    if fill == "color":
+        _expect(problems, prefix, "color", _color(effect), stroke["color"])
+        return problems
+    _expect(problems, prefix, "scale", _float(effect, b"Scl "), stroke["scale"])
+    align = b"Lnkd" if fill == "pattern" else b"Algn"
+    _expect(problems, prefix, "align", _bool(effect, align), stroke["align"])
+    if fill == "pattern":
+        pattern = effect.get(b"Ptrn")
+        want = stroke["pattern"]
+        _expect(problems, prefix, "pattern name", _text(pattern, b"Nm  "), want["name"])
+        _expect(problems, prefix, "pattern id", _text(pattern, b"Idnt"), want["id"])
+        return problems
+    _enum(
+        problems,
+        prefix,
+        "gradient style",
+        effect,
+        b"Type",
+        {GRADIENT_STYLE_ENUMS[stroke["gradient_style"]]},
+    )
+    _expect(problems, prefix, "angle", _float(effect, b"Angl"), stroke["angle"])
+    _expect(problems, prefix, "reverse", _bool(effect, b"Rvrs"), stroke["reverse"])
+    _expect(problems, prefix, "dither", _bool(effect, b"Dthr"), False)
+    _expect(
+        problems, prefix, "gradient colors", _stops(effect), stroke["gradient_colors"]
+    )
     return problems
+
+
+def _text(settings: Any, key: bytes) -> str | None:
+    value = None if settings is None else settings.get(key)
+    return None if value is None else str(getattr(value, "value", value)).rstrip("\x00")
+
+
+def _stops(effect: Any) -> list[Any]:
+    """Return the colour of each stop of the stroke's gradient, as ``[r, g, b]``."""
+    gradient = effect.get(b"Grad")
+    stops = [] if gradient is None else gradient.get(b"Clrs") or []
+    return [_color(stop) for stop in stops]
 
 
 def _bool(settings: Any, key: bytes) -> bool | None:
