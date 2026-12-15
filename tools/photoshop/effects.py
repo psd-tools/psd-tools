@@ -56,6 +56,8 @@ STROKE_DEFAULTS: dict[str, Any] = {
     "fill": "color",
     "gradient_colors": [[0, 0, 0], [255, 255, 255]],
     "gradient_style": "linear",
+    "gradient_method": None,
+    "gradient_smoothness": 100,
     "angle": 90,
     "pattern": "Tree Tile 4",
     "scale": 100,
@@ -65,6 +67,13 @@ STROKE_DEFAULTS: dict[str, Any] = {
 STROKE_POSITIONS = ("outside", "inside", "center")
 STROKE_FILLS = ("color", "gradient", "pattern")
 GRADIENT_STYLES = ("linear", "radial", "angle", "reflected", "diamond")
+# The interpolation method's char ID; None leaves the key out and Photoshop picks its own.
+GRADIENT_METHODS = {
+    "classic": "Gcls",
+    "perceptual": "Perc",
+    "linear": "Lnr ",
+    "smooth": "Smoo",
+}
 MAX_SCALE_PERCENT = 400
 # Presets of Photoshop's default pattern set, loaded in every install. Photoshop applies
 # a pattern only by its preset id, and ignores an id that is not loaded.
@@ -161,6 +170,13 @@ def _stroke_fill(stroke: dict[str, Any], where: str) -> None:
         if stroke[key] not in allowed:
             raise SpecError(f"{where}: stroke {key} must be one of {list(allowed)}")
     stroke["pattern"] = {"name": stroke["pattern"], "id": PATTERNS[stroke["pattern"]]}
+    if stroke["gradient_method"] not in (None, *GRADIENT_METHODS):
+        raise SpecError(
+            f"{where}: stroke gradient_method must be null or one of {list(GRADIENT_METHODS)}"
+        )
+    number(stroke["gradient_smoothness"], f"{where} stroke gradient_smoothness")
+    if not 0 <= stroke["gradient_smoothness"] <= 100:
+        raise SpecError(f"{where}: stroke gradient_smoothness must be within 0-100")
     colors = stroke["gradient_colors"]
     if not isinstance(colors, list) or len(colors) != 2:
         raise SpecError(f"{where}: stroke gradient_colors must be two colours")

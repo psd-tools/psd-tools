@@ -1,0 +1,234 @@
+{
+ "name": "stroke-gradient-methods",
+ "photoshop_version": "28.0.1",
+ "backdrop": [
+  0,
+  0,
+  255
+ ],
+ "cell": [
+  120,
+  120
+ ],
+ "columns": 2,
+ "cases": [
+  {
+   "name": "default",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0
+   }
+  },
+  {
+   "name": "classic",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "classic"
+   }
+  },
+  {
+   "name": "perceptual",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "perceptual"
+   }
+  },
+  {
+   "name": "linear",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "linear"
+   }
+  },
+  {
+   "name": "smooth",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth"
+   }
+  },
+  {
+   "name": "classic-smoothness-0",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "classic",
+    "gradient_smoothness": 0
+   }
+  },
+  {
+   "name": "perceptual-smoothness-50",
+   "twin": true,
+   "size": [
+    40,
+    40
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "fill": "gradient",
+    "size": 12,
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "perceptual",
+    "gradient_smoothness": 50
+   }
+  }
+ ]
+}

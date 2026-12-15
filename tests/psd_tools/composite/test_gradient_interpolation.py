@@ -1,0 +1,91 @@
+"""A gradient mixes its stops in its method's color space, bent by its smoothness."""
+
+import numpy as np
+import pytest
+
+from psd_tools import PSDImage
+from psd_tools.composite import paint
+from psd_tools.constants import ColorMode
+from psd_tools.psd.descriptor import Descriptor, Double, Enumerated
+
+from ..utils import full_name
+
+CELLS = [
+    "default",
+    "classic",
+    "perceptual",
+    "linear",
+    "smooth",
+    "classic-smoothness-0",
+    "perceptual-smoothness-50",
+]
+CELL_HEIGHT = 120
+# Mid-band of the top edge, over the straight part of it.
+BAND_ROW = 34
+BAND_COLUMNS = slice(42, 78)
+# Levels. The ramp is laid first to last pixel centre, which is not where Photoshop
+# puts its ends; the wrong interpolation is off by 15 or more.
+MAX_ERROR = 4
+
+
+@pytest.fixture(scope="module")
+def fixture() -> tuple[np.ndarray, np.ndarray]:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    drawn = psd.composite(force=True, apply_icc=False)
+    return (
+        np.asarray(preview.convert("RGB"), float),
+        np.asarray(drawn.convert("RGB"), float),
+    )
+
+
+@pytest.mark.parametrize("name", [n for n in CELLS if n != "smooth"])
+def test_a_stroke_ramp_matches_photoshop(
+    fixture: tuple[np.ndarray, np.ndarray], name: str
+) -> None:
+    reference, drawn = fixture
+    row = CELLS.index(name) * CELL_HEIGHT + BAND_ROW
+    error = np.abs(drawn[row, BAND_COLUMNS] - reference[row, BAND_COLUMNS])
+    assert error.max() <= MAX_ERROR
+
+
+def _desc(method: bytes | None, smoothness: float = 4096.0) -> Descriptor:
+    desc = Descriptor(classID=b"Strk")
+    desc[b"Grad"] = Descriptor(classID=b"Grdn")
+    desc[b"Grad"][b"Intr"] = Double(smoothness)
+    if method is not None:
+        desc[b"gradientsInterpolationMethod"] = Enumerated(enum=method)
+    return desc
+
+
+@pytest.mark.parametrize(
+    ("method", "smoothness", "expected"),
+    [
+        (b"Gcls", 4096, ("srgb", 0.5)),
+        (b"Gcls", 0, ("srgb", 0.0)),
+        (b"Gcls", 2048, ("srgb", 0.25)),
+        (b"Perc", 4096, ("oklab", 0.5)),
+        (b"Lnr ", 4096, ("linear", 0.5)),
+        # No method is a file older than the key; Smooth is not modelled.
+        (None, 4096, paint._LEGACY_RAMP),
+        (b"Smoo", 4096, paint._LEGACY_RAMP),
+    ],
+)
+def test_a_ramp_follows_the_method_and_smoothness(
+    method: bytes | None, smoothness: float, expected: tuple[str, float]
+) -> None:
+    assert paint._gradient_ramp(ColorMode.RGB, _desc(method, smoothness)) == expected
+
+
+def test_a_ramp_outside_rgb_is_left_alone() -> None:
+    ramp = paint._gradient_ramp(ColorMode.CMYK, _desc(b"Perc"))
+    assert ramp == paint._LEGACY_RAMP
+
+
+@pytest.mark.parametrize("smoothness", [float("nan"), float("inf")])
+def test_a_smoothness_that_is_not_finite_is_left_linear(smoothness: float) -> None:
+    ramp = paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", smoothness))
+    assert ramp == paint._LEGACY_RAMP

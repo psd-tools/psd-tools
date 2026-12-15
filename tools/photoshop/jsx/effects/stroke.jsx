@@ -9,6 +9,8 @@ function strokeRgb(rgb) {
     return color;
 }
 
+var GRADIENT_END = 4096;
+
 function gradientStop(rgb, location) {
     var stop = new ActionDescriptor();
     stop.putObject(charId("Clr "), charId("RGBC"), strokeRgb(rgb));
@@ -29,20 +31,22 @@ function gradientOpacityStop(location) {
 function strokeGradient(p) {
     var colors = new ActionList();
     colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[0], 0));
-    colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[1], 4096));
+    colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[1], GRADIENT_END));
     var alpha = new ActionList();
     alpha.putObject(charId("TrnS"), gradientOpacityStop(0));
-    alpha.putObject(charId("TrnS"), gradientOpacityStop(4096));
+    alpha.putObject(charId("TrnS"), gradientOpacityStop(GRADIENT_END));
     var gradient = new ActionDescriptor();
     gradient.putString(charId("Nm  "), "Custom");
     gradient.putEnumerated(charId("GrdF"), charId("GrdF"), charId("CstS"));
-    gradient.putDouble(charId("Intr"), 4096);
+    gradient.putDouble(charId("Intr"), p.gradient_smoothness / 100 * GRADIENT_END);
     gradient.putList(charId("Clrs"), colors);
     gradient.putList(charId("Trns"), alpha);
     return gradient;
 }
 
 var GRADIENT_TYPES = {linear: "Lnr ", radial: "Rdl ", angle: "Angl", reflected: "Rflc", diamond: "Dmnd"};
+
+var GRADIENT_METHODS = {classic: "Gcls", perceptual: "Perc", linear: "Lnr ", smooth: "Smoo"};
 
 APPLY.stroke = function (effects, p) {
     var positions = {outside: "OutF", inside: "InsF", center: "CtrF"};
@@ -57,6 +61,13 @@ APPLY.stroke = function (effects, p) {
         stroke.putObject(charId("Grad"), charId("Grdn"), strokeGradient(p));
         stroke.putUnitDouble(charId("Angl"), charId("#Ang"), p.angle);
         stroke.putEnumerated(charId("Type"), charId("GrdT"), charId(GRADIENT_TYPES[p.gradient_style]));
+        if (p.gradient_method !== null) {
+            stroke.putEnumerated(
+                stringIDToTypeID("gradientsInterpolationMethod"),
+                stringIDToTypeID("gradientInterpolationMethodType"),
+                charId(GRADIENT_METHODS[p.gradient_method])
+            );
+        }
         stroke.putBoolean(charId("Rvrs"), p.reverse);
         stroke.putBoolean(charId("Dthr"), false);
         stroke.putUnitDouble(charId("Scl "), charId("#Prc"), p.scale);

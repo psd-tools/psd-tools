@@ -49,7 +49,8 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
   `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are fixed) or
   `stroke` (`position` `outside`, `inside` or `center`, `size`, `mode`, `opacity`;
   `fill` `color`, `gradient` or `pattern`). A gradient stroke takes two `gradient_colors`,
-  `gradient_style`, `angle`, `scale`, `reverse` and `align`; a pattern stroke takes a `pattern`
+  `gradient_style`, `gradient_method` (`classic`, `perceptual`, `linear` or `smooth`; left out, Photoshop
+  writes `classic`), `gradient_smoothness` (0-100), `angle`, `scale`, `reverse` and `align`; a pattern stroke takes a `pattern`
   preset name (see `PATTERNS`), `scale` and `align`. A group takes only a drop shadow; a twin leaves out one effect, so it takes one.
 - `twin: true` on a layer case adds `<name>-off`: the same geometry with the effect left
   out, in the next cell. It needs an effect, a plain-colour backdrop and a free cell to

@@ -12,7 +12,7 @@ from psd_tools import PSDImage
 from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.descriptor import List
 
-from .effects import EFFECTS
+from .effects import EFFECTS, GRADIENT_METHODS
 
 # Photoshop spells some modes two ways, so each mode accepts every spelling.
 BLEND_MODE_ENUMS: dict[str, frozenset[bytes]] = {
@@ -336,10 +336,27 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
         b"Type",
         {GRADIENT_STYLE_ENUMS[stroke["gradient_style"]]},
     )
+    if stroke["gradient_method"] is not None:
+        method = GRADIENT_METHODS[stroke["gradient_method"]].encode("latin-1")
+        _enum(
+            problems,
+            prefix,
+            "gradient method",
+            effect,
+            b"gradientsInterpolationMethod",
+            {method},
+        )
     _expect(problems, prefix, "angle", _float(effect, b"Angl"), stroke["angle"])
     _expect(problems, prefix, "reverse", _bool(effect, b"Rvrs"), stroke["reverse"])
     _expect(problems, prefix, "dither", _bool(effect, b"Dthr"), False)
     gradient = effect.get(b"Grad")
+    _expect(
+        problems,
+        prefix,
+        "gradient smoothness",
+        None if gradient is None else _float(gradient, b"Intr"),
+        stroke["gradient_smoothness"] / 100 * GRADIENT_END,
+    )
     colors = [_color(stop) for stop in _stops_of(gradient, b"Clrs")]
     _expect(problems, prefix, "gradient colors", colors, stroke["gradient_colors"])
     # The authoring script pins the ramp: end stops, even midpoints, opaque.
