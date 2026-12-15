@@ -726,10 +726,15 @@ def test_unsupported_setter_leaves_the_document_untouched(key: str) -> None:
     act, fixture = _UNSUPPORTED[key]
     psd = PSDImage.open(full_name(fixture))
     before = _prime(psd)
+    records = psd._record.tobytes()
+    boxes = [node.bbox for node in before]
 
     with pytest.raises(NotImplementedError):
         act(psd)
 
+    assert _nodes(psd) == before
+    assert psd._record.tobytes() == records
+    assert [node.bbox for node in before] == boxes
     assert not psd.is_updated()
     cached, fresh = _cached_and_fresh(psd, before)
     assert cached == fresh
