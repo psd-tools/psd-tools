@@ -110,6 +110,56 @@ def test_an_indexed_pattern_is_read_through_its_color_table() -> None:
     assert numpy_io.get_pattern_color_channels(pattern) == 3
 
 
+def test_a_pattern_without_a_color_table_is_read_as_stored() -> None:
+    pattern = _slotted_pattern(ColorMode.RGB, (0, 1, 2, 25))
+    pattern.color_table = None  # type: ignore[assignment]
+
+    assert numpy_io.get_pattern(pattern).shape == (1, 1, 4)
+
+
+def _sized_pattern(color_mode: ColorMode, size: int = 100) -> Pattern:
+    plane = VirtualMemoryArray(
+        is_written=1,
+        depth=8,
+        rectangle=(0, 0, size, size),
+        pixel_depth=8,
+        compression=Compression.RAW,
+        data=bytes(size * size),
+    )
+    channels = [VirtualMemoryArray(is_written=0) for _ in range(26)]
+    channels[0] = channels[25] = plane
+    pattern = Pattern(
+        image_mode=color_mode,
+        point=(size, size),
+        data=VirtualMemoryArrayList(rectangle=(0, 0, size, size), channels=channels),
+    )
+    if color_mode == ColorMode.INDEXED:
+        pattern.color_table = [(i, i, i) for i in range(256)]
+    return pattern
+
+
+def _fits(pattern: Pattern, budget: int) -> bool:
+    try:
+        numpy_io.get_pattern(pattern, budget)
+    except ValueError:
+        return False
+    return True
+
+
+def test_the_palette_expansion_is_held_to_the_allocation_budget() -> None:
+    # The least budget the stored planes decode in is too little to expand them.
+    low, high = 1, 1 << 30
+    while low < high:
+        middle = (low + high) // 2
+        if _fits(_sized_pattern(ColorMode.RGB), middle):
+            high = middle
+        else:
+            low = middle + 1
+
+    assert _fits(_sized_pattern(ColorMode.RGB), low)
+    assert not _fits(_sized_pattern(ColorMode.INDEXED), low)
+
+
 @pytest.mark.parametrize("written", [(25,), (24, 25)])
 def test_get_pattern_color_channels_degrades_without_a_color_slot(
     written: tuple,

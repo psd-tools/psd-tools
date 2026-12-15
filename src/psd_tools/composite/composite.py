@@ -3249,7 +3249,7 @@ class Compositor:
                     shape_in_bbox,
                     effect.descriptor,
                     layer._psd,
-                    paint._pattern_anchor(layer, effect.descriptor),
+                    paint._pattern_anchor(layer, effect.descriptor, b"Lnkd"),
                 )
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode

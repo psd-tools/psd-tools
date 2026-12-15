@@ -480,6 +480,18 @@ def _check_pattern_read(
             ),
             warn=False,
         )
+    if _has_palette(pattern):
+        # The expansion holds the stacked planes, an index plane, a gather and
+        # the result, all at once.
+        planes = len(written)
+        check_pixel_size(
+            width,
+            height,
+            planes + 2,
+            max_alloc_bytes=max_alloc_bytes,
+            estimated_bytes=width * height * 4 * (planes + 3 + 3 + planes + 2),
+            warn=False,
+        )
 
 
 def get_pattern(
