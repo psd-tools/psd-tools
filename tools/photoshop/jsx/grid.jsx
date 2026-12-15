@@ -1,6 +1,9 @@
 // Build one document from a resolved spec and save it. Returns a log; a line
 // starting with ERR is a failure.
 
+// Index of the patterns among the preset manager's kinds.
+var PATTERN_KIND = 4;
+
 // A child's shadow is applied before it moves into the group, then the group's.
 // One `set` carries every effect: a later `set` would replace the earlier ones.
 function applyEffects(c) {
@@ -56,6 +59,48 @@ function drawCase(doc, c) {
     return layer;
 }
 
+// Names of the loaded patterns: the preset manager lists them by name only.
+function loadedPatternNames() {
+    var target = new ActionReference();
+    target.putProperty(s("property"), s("presetManager"));
+    target.putEnumerated(s("application"), s("ordinal"), s("targetEnum"));
+    var kinds = executeActionGet(target).getList(s("presetManager"));
+    var names = kinds.getObjectValue(PATTERN_KIND).getList(s("name"));
+    var found = [];
+    for (var i = 0; i < names.count; i++) {
+        found.push(names.getString(i));
+    }
+    return found;
+}
+
+// Photoshop keeps a solid fill for a pattern id that is not loaded, so refuse up front.
+// Only names are listed, so a same-named custom preset passes; verify.py then catches
+// the solid fill. The error lists what was read, which shows a wrong preset kind.
+function checkPatterns(cases) {
+    var loaded = null;
+    for (var i = 0; i < cases.length; i++) {
+        var c = cases[i];
+        if (c.children) {
+            checkPatterns(c.children);
+        }
+        if (!c.stroke || c.stroke.fill !== "pattern") {
+            continue;
+        }
+        loaded = loaded || loadedPatternNames();
+        var wanted = c.stroke.pattern.name;
+        var present = false;
+        for (var j = 0; j < loaded.length; j++) {
+            present = present || loaded[j] === wanted;
+        }
+        if (!present) {
+            throw new Error(
+                "pattern '" + wanted + "' is not loaded in Photoshop's Patterns panel; found "
+                + loaded.slice(0, 5).join(", ")
+            );
+        }
+    }
+}
+
 function main(SPEC, OUT) {
     var log = [];
     var dialogs = app.displayDialogs;
@@ -68,6 +113,7 @@ function main(SPEC, OUT) {
         if (app.documents.length > 0) {
             throw new Error("close the open documents first; they are not saved");
         }
+        checkPatterns(SPEC.cases);
         doc = app.documents.add(
             px(SPEC.canvas[0]), px(SPEC.canvas[1]), 72, SPEC.name,
             NewDocumentMode.RGB,

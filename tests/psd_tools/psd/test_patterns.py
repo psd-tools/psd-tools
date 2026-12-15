@@ -1,10 +1,12 @@
+import io
 import logging
 import struct
 from typing import Any
 
 import pytest
 
-from psd_tools.psd.patterns import VirtualMemoryArray
+from psd_tools.constants import ColorMode
+from psd_tools.psd.patterns import Pattern, VirtualMemoryArray, VirtualMemoryArrayList
 
 from ..utils import check_read_write, check_write_read
 
@@ -69,3 +71,30 @@ def test_virtual_memory_array_get_data_non_zero_origin() -> None:
 def test_virtual_memory_array_without_a_body_reads_as_no_data() -> None:
     value = VirtualMemoryArray.frombytes(struct.pack(">II", 1, 0))
     assert value.get_data() is None
+
+
+def test_an_indexed_pattern_keeps_the_bytes_after_its_color_table() -> None:
+    pattern = Pattern(
+        image_mode=ColorMode.INDEXED,
+        color_table=[(i, i, i) for i in range(256)],
+        data=VirtualMemoryArrayList(
+            channels=[VirtualMemoryArray(), VirtualMemoryArray()]
+        ),
+        color_table_tail=b"\x01\x00\x00\xff",
+    )
+    with io.BytesIO() as f:
+        pattern.write(f)
+        raw = f.getvalue()
+    assert Pattern.read(io.BytesIO(raw)).color_table_tail == b"\x01\x00\x00\xff"
+
+
+def test_a_non_indexed_pattern_reads_back_a_zero_tail() -> None:
+    pattern = Pattern(
+        data=VirtualMemoryArrayList(
+            channels=[VirtualMemoryArray(), VirtualMemoryArray()]
+        )
+    )
+    with io.BytesIO() as f:
+        pattern.write(f)
+        raw = f.getvalue()
+    assert Pattern.read(io.BytesIO(raw)).color_table_tail == b"\x00" * 4

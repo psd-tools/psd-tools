@@ -53,8 +53,25 @@ STROKE_DEFAULTS: dict[str, Any] = {
     "opacity": 100,
     "position": "outside",
     "size": 3,
+    "fill": "color",
+    "gradient_colors": [[0, 0, 0], [255, 255, 255]],
+    "gradient_style": "linear",
+    "angle": 90,
+    "pattern": "Tree Tile 4",
+    "scale": 100,
+    "reverse": False,
+    "align": True,
 }
 STROKE_POSITIONS = ("outside", "inside", "center")
+STROKE_FILLS = ("color", "gradient", "pattern")
+GRADIENT_STYLES = ("linear", "radial", "angle", "reflected", "diamond")
+MAX_SCALE_PERCENT = 400
+# Presets of Photoshop's default pattern set, loaded in every install. Photoshop applies
+# a pattern only by its preset id, and ignores an id that is not loaded.
+PATTERNS: dict[str, str] = {
+    "Tree Tile 4": "92150a0d-bc3e-9349-adc8-869fb042a4b0",
+    "Grass": "f3197738-af2e-5748-9633-71e608de3a81",
+}
 
 
 @dataclass(frozen=True)
@@ -123,6 +140,7 @@ def _stroke(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
             f"{where}: stroke position must be one of {list(STROKE_POSITIONS)}"
         )
     stroke["opacity"] = percent(stroke["opacity"], f"{where} stroke opacity")
+    _stroke_fill(stroke, where)
     number(stroke["size"], f"{where} stroke size")
     if not 1 <= stroke["size"] <= MAX_STROKE_PIXELS:
         raise SpecError(f"{where}: stroke size must be within 1-{MAX_STROKE_PIXELS}")
@@ -130,6 +148,34 @@ def _stroke(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
     if 2 * depth >= min(layer_size):
         raise SpecError(f"{where}: the stroke would cover the whole layer")
     return stroke
+
+
+def _stroke_fill(stroke: dict[str, Any], where: str) -> None:
+    for key, allowed in (
+        ("fill", STROKE_FILLS),
+        ("gradient_style", GRADIENT_STYLES),
+        ("pattern", tuple(PATTERNS)),
+    ):
+        if key == "pattern" and isinstance(stroke[key], dict):
+            stroke[key] = stroke[key].get("name")
+        if stroke[key] not in allowed:
+            raise SpecError(f"{where}: stroke {key} must be one of {list(allowed)}")
+    stroke["pattern"] = {"name": stroke["pattern"], "id": PATTERNS[stroke["pattern"]]}
+    colors = stroke["gradient_colors"]
+    if not isinstance(colors, list) or len(colors) != 2:
+        raise SpecError(f"{where}: stroke gradient_colors must be two colours")
+    stroke["gradient_colors"] = [
+        color(c, f"{where} stroke gradient_colors") for c in colors
+    ]
+    number(stroke["angle"], f"{where} stroke angle")
+    if not -180 <= stroke["angle"] <= 180:
+        raise SpecError(f"{where}: stroke angle must be within -180 to 180")
+    number(stroke["scale"], f"{where} stroke scale")
+    if not 10 <= stroke["scale"] <= MAX_SCALE_PERCENT:
+        raise SpecError(f"{where}: stroke scale must be within 10-{MAX_SCALE_PERCENT}")
+    for key in ("reverse", "align"):
+        if not isinstance(stroke[key], bool):
+            raise SpecError(f"{where}: stroke {key} must be true or false")
 
 
 def _stroke_reach(stroke: dict[str, Any]) -> int:

@@ -1,0 +1,12 @@
+{
+  "name": "stroke-fills",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 0, 255],
+  "cell": [120, 120],
+  "columns": 2,
+  "cases": [
+    {"name": "gradient-linear", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"fill": "gradient", "size": 12, "gradient_colors": [[255, 0, 0], [0, 255, 0]], "angle": 0}},
+    {"name": "gradient-radial", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"fill": "gradient", "size": 12, "gradient_style": "radial", "gradient_colors": [[255, 0, 0], [0, 255, 0]]}},
+    {"name": "pattern", "twin": true, "size": [40, 40], "color": [255, 255, 0], "stroke": {"fill": "pattern", "size": 12, "pattern": "Tree Tile 4", "scale": 20}}
+  ]
+}

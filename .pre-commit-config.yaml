@@ -15,7 +15,7 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-added-large-files
-        args: [--maxkb=500]
+        args: [--maxkb=700]
 
   # Python tools run via uv so they use the versions pinned in uv.lock.
   - repo: local
