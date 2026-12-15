@@ -612,8 +612,6 @@ def _forged_pathless_stroke(disable_stroke: bool = False) -> tuple[PSDImage, Lay
     assert vm is not None
     del vm.paths[:]
     vm.initial_fill_rule = 1
-    # The setter is a no-op on a mask that carries no initial-fill-rule
-    # record, which would leave the seed nothing to key on.
     assert vm.initial_fill_rule == 1 and len(vm.paths) == 0
 
     if disable_stroke:

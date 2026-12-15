@@ -8,6 +8,9 @@ Changelog
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
 
+- [fix] Assigning ``VectorMask.initial_fill_rule`` now marks the preview stale, and creates the
+  record when the path has none instead of silently ignoring the assignment. (#1265)
+
 - [fix] On Python 3.10 and 3.11, ``PSDImage.bbox`` of a document with artboards could be
   cached from a half-built layer tree and stay wrong until the next edit. (#1230, #1259)
 
