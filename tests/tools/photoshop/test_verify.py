@@ -1,14 +1,21 @@
 import copy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from psd_tools import PSDImage
-from psd_tools.api.effects import OuterGlow
+from psd_tools.constants import Tag
 from tools.photoshop import spec
+from tools.photoshop import verify as verify_module
 from tools.photoshop.fields import BLEND_MODES
-from tools.photoshop.verify import BLEND_MODE_BY_ID, verify
+from tools.photoshop.verify import (
+    BLEND_MODE_ENUMS,
+    _effects_descriptor,
+    _enabled_effects,
+    verify,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC_PATH = ROOT / "tools/photoshop/specs/drop-shadow-opacity.json"
@@ -16,8 +23,9 @@ FIXTURE = ROOT / "tests/psd_files/effects/drop-shadow-opacity.psd"
 
 
 def test_blend_mode_tables_name_the_same_modes() -> None:
-    assert set(BLEND_MODE_BY_ID) == BLEND_MODES
-    assert len(set(BLEND_MODE_BY_ID.values())) == len(BLEND_MODE_BY_ID)
+    assert set(BLEND_MODE_ENUMS) == BLEND_MODES
+    spellings = [spelling for names in BLEND_MODE_ENUMS.values() for spelling in names]
+    assert len(set(spellings)) == len(spellings)
 
 
 @pytest.fixture
@@ -207,20 +215,65 @@ def test_an_outer_glow_is_not_accepted_as_a_drop_shadow() -> None:
     resolved["cases"][0]["drop_shadow"] = dict(spec.DROP_SHADOW_DEFAULTS)
     problems = verify(GLOW_FIXTURE, resolved)
     assert any(
-        "expected effects ['DropShadow'], found ['OuterGlow']" in p for p in problems
+        "expected effects ['drop_shadow'], found ['outer_glow']" in p for p in problems
     )
 
 
+def forge(tmp_path: Path, source: Path, edit: Any) -> Path:
+    """Save a copy of ``source`` with its first effects descriptor edited by ``edit``."""
+    psd = PSDImage.open(source)
+    for layer in psd.descendants():
+        blocks = layer._record.tagged_blocks
+        if Tag.OBJECT_BASED_EFFECTS_LAYER_INFO in blocks:
+            edit(blocks.get_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO))
+            break
+    path = tmp_path / "forged.psd"
+    psd.save(path)
+    return path
+
+
 @pytest.mark.parametrize(
-    ("attribute", "value", "message"),
-    [("quality_jitter", 5.0, "jitter is 5.0"), ("anti_aliased", True, "anti-aliased")],
+    ("key", "value", "message"),
+    [
+        (b"ShdN", 5.0, "jitter is 5.0"),
+        (b"AntA", True, "anti-aliased"),
+        (b"Ckmt", 10.0, "spread is 10.0"),
+        (b"blur", 3.0, "size is 3.0"),
+        (b"Inpr", 5.0, "range is 5.0"),
+    ],
 )
-def test_a_pinned_outer_glow_setting_is_read_back(
-    monkeypatch: pytest.MonkeyPatch, attribute: str, value: Any, message: str
+def test_an_outer_glow_key_is_read_from_the_descriptor(
+    tmp_path: Path, key: bytes, value: Any, message: str
 ) -> None:
-    monkeypatch.setattr(OuterGlow, attribute, property(lambda self: value))
-    problems = verify(GLOW_FIXTURE, spec.load(GLOW_SPEC))
+    path = forge(
+        tmp_path, GLOW_FIXTURE, lambda d: setattr(d[b"OrGl"][key], "value", value)
+    )
+    problems = verify(path, spec.load(GLOW_SPEC))
     assert any(message in p for p in problems), problems
+
+
+def test_a_stray_enabled_effect_is_reported_by_its_descriptor_key(
+    tmp_path: Path,
+) -> None:
+    path = forge(
+        tmp_path, GLOW_FIXTURE, lambda d: setattr(d[b"IrGl"][b"enab"], "value", True)
+    )
+    problems = verify(path, spec.load(GLOW_SPEC))
+    assert any("found ['IrGl', 'outer_glow']" in p for p in problems), problems
+
+
+def test_a_switched_off_master_effects_switch_is_reported(tmp_path: Path) -> None:
+    path = forge(
+        tmp_path, GLOW_FIXTURE, lambda d: setattr(d[b"masterFXSwitch"], "value", False)
+    )
+    problems = verify(path, spec.load(GLOW_SPEC))
+    assert any("master effects switch is off" in p for p in problems), problems
+
+
+def test_effects_are_not_read_through_the_library_effect_classes() -> None:
+    source = Path(verify_module.__file__).read_text(encoding="utf-8")
+    assert "api.effects" not in source
+    assert "terminology" not in source
 
 
 @pytest.mark.parametrize(
@@ -253,7 +306,7 @@ def test_a_missing_effect_on_a_combined_layer_is_reported() -> None:
     resolved = spec.load(COMBINED_SPEC)
     resolved["cases"][0]["outer_glow"] = dict(spec.OUTER_GLOW_DEFAULTS)
     problems = verify(COMBINED_FIXTURE, resolved)
-    assert any("expected effects" in p and "OuterGlow" in p for p in problems)
+    assert any("expected effects" in p and "outer_glow" in p for p in problems)
 
 
 def test_a_stray_background_on_a_transparent_spec_is_reported() -> None:
@@ -279,3 +332,27 @@ def test_a_layer_the_spec_calls_filled_is_not_accepted_empty() -> None:
         ROOT / "tests/psd_files/effects/layout-escape-hatches.psd", resolved
     )
     assert any(p.startswith("nothing:") for p in problems), problems
+
+
+def test_every_enabled_effect_in_a_multi_slot_is_found() -> None:
+    psd = PSDImage.open(ROOT / "tests/psd_files/effects/double-stroke-effects.psd")
+    layer = next(x for x in psd.descendants() if x.name == "Rectangle 1")
+    assert [n for n, _ in _enabled_effects(_effects_descriptor(layer))] == [
+        "stroke",
+        "stroke",
+    ]
+
+
+class _Blocks(dict):  # type: ignore[type-arg]
+    def get_data(self, tag: Tag) -> Any:
+        return self[tag]
+
+
+def test_an_unparsed_effects_block_falls_through_to_the_next_tag() -> None:
+    first, _, last = verify_module.EFFECT_TAGS
+    layer = SimpleNamespace(
+        _record=SimpleNamespace(tagged_blocks=_Blocks({first: None, last: {"a": 1}}))
+    )
+    assert _effects_descriptor(layer) == {"a": 1}
+    layer._record.tagged_blocks = _Blocks({first: None})
+    assert _enabled_effects(_effects_descriptor(layer)) == []

@@ -9,54 +9,57 @@ from typing import Any
 import numpy as np
 
 from psd_tools import PSDImage
-from psd_tools.api.effects import DropShadow, OuterGlow, Stroke
-from psd_tools.constants import (
-    BlendMode,
-    GlowTechnique,
-    StrokeFillType,
-    StrokePosition,
-)
+from psd_tools.constants import BlendMode, Tag
+from psd_tools.psd.descriptor import List
 
 from .effects import EFFECTS
 
-BLEND_MODE_BY_ID = {
-    "normal": BlendMode.NORMAL,
-    "dissolve": BlendMode.DISSOLVE,
-    "darken": BlendMode.DARKEN,
-    "multiply": BlendMode.MULTIPLY,
-    "colorBurn": BlendMode.COLOR_BURN,
-    "linearBurn": BlendMode.LINEAR_BURN,
-    "darkerColor": BlendMode.DARKER_COLOR,
-    "lighten": BlendMode.LIGHTEN,
-    "screen": BlendMode.SCREEN,
-    "colorDodge": BlendMode.COLOR_DODGE,
-    "linearDodge": BlendMode.LINEAR_DODGE,
-    "lighterColor": BlendMode.LIGHTER_COLOR,
-    "overlay": BlendMode.OVERLAY,
-    "softLight": BlendMode.SOFT_LIGHT,
-    "hardLight": BlendMode.HARD_LIGHT,
-    "vividLight": BlendMode.VIVID_LIGHT,
-    "linearLight": BlendMode.LINEAR_LIGHT,
-    "pinLight": BlendMode.PIN_LIGHT,
-    "hardMix": BlendMode.HARD_MIX,
-    "difference": BlendMode.DIFFERENCE,
-    "exclusion": BlendMode.EXCLUSION,
-    "blendSubtraction": BlendMode.SUBTRACT,
-    "blendDivide": BlendMode.DIVIDE,
-    "hue": BlendMode.HUE,
-    "saturation": BlendMode.SATURATION,
-    "color": BlendMode.COLOR,
-    "luminosity": BlendMode.LUMINOSITY,
+# Photoshop spells some modes two ways, so each mode accepts every spelling.
+BLEND_MODE_ENUMS: dict[str, frozenset[bytes]] = {
+    "normal": frozenset({b"normal", b"Nrml"}),
+    "dissolve": frozenset({b"dissolve", b"Dslv"}),
+    "darken": frozenset({b"darken", b"Drkn"}),
+    "multiply": frozenset({b"multiply", b"Mltp"}),
+    "colorBurn": frozenset({b"colorBurn", b"CBrn"}),
+    "linearBurn": frozenset({b"linearBurn"}),
+    "darkerColor": frozenset({b"darkerColor"}),
+    "lighten": frozenset({b"lighten", b"Lghn"}),
+    "screen": frozenset({b"screen", b"Scrn"}),
+    "colorDodge": frozenset({b"colorDodge", b"CDdg"}),
+    "linearDodge": frozenset({b"linearDodge"}),
+    "lighterColor": frozenset({b"lighterColor"}),
+    "overlay": frozenset({b"overlay", b"Ovrl"}),
+    "softLight": frozenset({b"softLight", b"SftL"}),
+    "hardLight": frozenset({b"hardLight", b"HrdL"}),
+    "vividLight": frozenset({b"vividLight"}),
+    "linearLight": frozenset({b"linearLight"}),
+    "pinLight": frozenset({b"pinLight"}),
+    "hardMix": frozenset({b"hardMix"}),
+    "difference": frozenset({b"difference", b"Dfrn"}),
+    "exclusion": frozenset({b"exclusion", b"Xclu"}),
+    "blendSubtraction": frozenset({b"blendSubtraction"}),
+    "blendDivide": frozenset({b"blendDivide"}),
+    "hue": frozenset({b"hue", b"H   "}),
+    "saturation": frozenset({b"saturation", b"Strt"}),
+    "color": frozenset({b"color", b"Clr "}),
+    "luminosity": frozenset({b"luminosity", b"Lmns"}),
 }
-GLOW_TECHNIQUE_BY_ID = {
-    "softer": GlowTechnique.SOFT_MATTE,
-    "precise": GlowTechnique.PRECISE_MATTE,
+GLOW_TECHNIQUE_ENUMS = {"softer": b"SfBL", "precise": b"PrBL"}
+STROKE_POSITION_ENUMS = {"outside": b"OutF", "inside": b"InsF", "center": b"CtrF"}
+SOLID_COLOR_FILL = b"SClr"
+# Each key is the name Photoshop writes in the effects descriptor, not a library constant.
+EFFECT_NAMES = {
+    b"DrSh": "drop_shadow",
+    b"dropShadowMulti": "drop_shadow",
+    b"OrGl": "outer_glow",
+    b"FrFX": "stroke",
+    b"frameFXMulti": "stroke",
 }
-STROKE_POSITION_BY_ID = {
-    "outside": StrokePosition.OUTSIDE,
-    "inside": StrokePosition.INSIDE,
-    "center": StrokePosition.CENTER,
-}
+EFFECT_TAGS = (
+    Tag.OBJECT_BASED_EFFECTS_LAYER_INFO,
+    Tag.OBJECT_BASED_EFFECTS_LAYER_INFO_V0,
+    Tag.OBJECT_BASED_EFFECTS_LAYER_INFO_V1,
+)
 _CHANNELS = (b"Rd  ", b"Grn ", b"Bl  ")
 _TOLERANCE = 1e-3
 _BYTE = 1  # a percent that lands between two bytes rounds either way
@@ -127,20 +130,41 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
         problems, where, "fill opacity", layer.fill_opacity, _byte(case["fill"]), _BYTE
     )
 
-    effects = list(layer.effects)
-    if effects and not layer.effects.enabled:
+    descriptor = _effects_descriptor(layer)
+    enabled = _enabled_effects(descriptor)
+    if enabled and _bool(descriptor, b"masterFXSwitch") is False:
         problems.append(f"{where}: the master effects switch is off")
-    wanted = {key: case[key] for key in CHECKERS if case[key] is not None}
-    found = sorted(type(e).__name__ for e in effects)
-    expected = sorted(CHECKERS[key][0].__name__ for key in wanted)
-    if found != expected:
-        problems.append(f"{where}: expected effects {expected}, found {found}")
+    wanted = [key for key in CHECKERS if case[key] is not None]
+    found = sorted(name for name, _ in enabled)
+    if found != sorted(wanted):
+        problems.append(f"{where}: expected effects {sorted(wanted)}, found {found}")
         return problems
-    for key, settings in wanted.items():
-        kind, check = CHECKERS[key]
-        effect = next(e for e in effects if isinstance(e, kind))
-        problems += check(where, effect, settings)
+    by_name = dict(enabled)
+    for key in wanted:
+        problems += CHECKERS[key](where, by_name[key], case[key])
     return problems
+
+
+def _effects_descriptor(layer: Any) -> Any:
+    """Return the layer's effects descriptor, read as stored; empty when it has none."""
+    blocks = layer._record.tagged_blocks
+    for tag in EFFECT_TAGS:
+        data = blocks.get_data(tag) if tag in blocks else None
+        if data is not None:
+            return data
+    return {}
+
+
+def _enabled_effects(descriptor: Any) -> list[tuple[str, Any]]:
+    """Return ``(name, settings)`` for every effect switched on, in any slot."""
+    found = []
+    for key, value in descriptor.items():
+        for item in value if isinstance(value, (list, List)) else [value]:
+            if hasattr(item, "get") and _bool(item, b"enab"):
+                found.append(
+                    (EFFECT_NAMES.get(key, key.decode("latin-1").strip()), item)
+                )
+    return found
 
 
 def _group(where: str, layer: Any, case: dict[str, Any]) -> list[str]:
@@ -216,83 +240,115 @@ def _corners_are_filled(layer: Any) -> bool:
     return bool(max(corners) > 0.5 * alpha.max())
 
 
-def _drop_shadow(where: str, effect: DropShadow, shadow: dict[str, Any]) -> list[str]:
+def _drop_shadow(where: str, effect: Any, shadow: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     prefix = f"{where} drop shadow"
-    _expect(problems, prefix, "enabled", effect.enabled, True)
+    _mode(problems, prefix, effect, shadow["mode"])
+    _expect(problems, prefix, "global light", _bool(effect, b"uglg"), False)
     _expect(
-        problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[shadow["mode"]]
+        problems,
+        prefix,
+        "knockout",
+        _bool(effect, b"layerConceals"),
+        shadow["knockout"],
     )
-    _expect(problems, prefix, "global light", effect.use_global_light, False)
-    _expect(problems, prefix, "knockout", effect.layer_knocks_out, shadow["knockout"])
-    for field, actual in (
-        ("opacity", effect.opacity),
-        ("angle", effect.angle),
-        ("distance", effect.distance),
-        ("size", effect.size),
-        ("spread", effect.choke),
-        ("noise", effect.noise),
+    for field, key in (
+        ("opacity", b"Opct"),
+        ("angle", b"lagl"),
+        ("distance", b"Dstn"),
+        ("size", b"blur"),
+        ("spread", b"Ckmt"),
+        ("noise", b"Nose"),
     ):
-        _expect(problems, prefix, field, actual, shadow[field])
-    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
-    _expect(problems, prefix, "color", color, shadow["color"])
+        _expect(problems, prefix, field, _float(effect, key), shadow[field])
+    _expect(problems, prefix, "color", _color(effect), shadow["color"])
     return problems
 
 
-def _outer_glow(where: str, effect: OuterGlow, glow: dict[str, Any]) -> list[str]:
+def _outer_glow(where: str, effect: Any, glow: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     prefix = f"{where} outer glow"
-    _expect(problems, prefix, "enabled", effect.enabled, True)
-    _expect(problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[glow["mode"]])
-    _expect(
+    _mode(problems, prefix, effect, glow["mode"])
+    _enum(
         problems,
         prefix,
         "technique",
-        effect.glow_type,
-        GLOW_TECHNIQUE_BY_ID[glow["technique"]],
+        effect,
+        b"GlwT",
+        {GLOW_TECHNIQUE_ENUMS[glow["technique"]]},
     )
-    for field, actual, key in (
-        ("opacity", effect.opacity, "opacity"),
-        ("size", effect.size, "size"),
-        ("spread", effect.choke, "spread"),
-        ("range", effect.quality_range, "range"),
-        ("noise", effect.noise, "noise"),
+    for field, key in (
+        ("opacity", b"Opct"),
+        ("size", b"blur"),
+        ("spread", b"Ckmt"),
+        ("range", b"Inpr"),
+        ("noise", b"Nose"),
     ):
-        _expect(problems, prefix, field, actual, glow[key])
+        _expect(problems, prefix, field, _float(effect, key), glow[field])
     # Neither is a spec key: the authoring script pins both.
-    _expect(problems, prefix, "jitter", effect.quality_jitter, 0)
-    _expect(problems, prefix, "anti-aliased", effect.anti_aliased, False)
-    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
-    _expect(problems, prefix, "color", color, glow["color"])
+    _expect(problems, prefix, "jitter", _float(effect, b"ShdN"), 0)
+    _expect(problems, prefix, "anti-aliased", _bool(effect, b"AntA"), False)
+    _expect(problems, prefix, "color", _color(effect), glow["color"])
     return problems
 
 
-def _stroke(where: str, effect: Stroke, stroke: dict[str, Any]) -> list[str]:
+def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     prefix = f"{where} stroke"
-    _expect(problems, prefix, "enabled", effect.enabled, True)
-    _expect(
-        problems, prefix, "mode", effect.blend_mode, BLEND_MODE_BY_ID[stroke["mode"]]
-    )
-    _expect(
+    _mode(problems, prefix, effect, stroke["mode"])
+    _enum(
         problems,
         prefix,
         "position",
-        effect.position,
-        STROKE_POSITION_BY_ID[stroke["position"]],
+        effect,
+        b"Styl",
+        {STROKE_POSITION_ENUMS[stroke["position"]]},
     )
-    _expect(problems, prefix, "fill type", effect.fill_type, StrokeFillType.SOLID_COLOR)
-    _expect(problems, prefix, "opacity", effect.opacity, stroke["opacity"])
-    _expect(problems, prefix, "size", effect.size, stroke["size"])
-    color = [float(effect.color.get(channel)) for channel in _CHANNELS]
-    _expect(problems, prefix, "color", color, stroke["color"])
+    _enum(problems, prefix, "fill type", effect, b"PntT", {SOLID_COLOR_FILL})
+    _expect(problems, prefix, "opacity", _float(effect, b"Opct"), stroke["opacity"])
+    _expect(problems, prefix, "size", _float(effect, b"Sz  "), stroke["size"])
+    _expect(problems, prefix, "color", _color(effect), stroke["color"])
     return problems
 
 
-CHECKERS: dict[str, tuple[type, Callable[[str, Any, dict[str, Any]], list[str]]]] = {
-    "drop_shadow": (DropShadow, _drop_shadow),
-    "outer_glow": (OuterGlow, _outer_glow),
-    "stroke": (Stroke, _stroke),
+def _bool(settings: Any, key: bytes) -> bool | None:
+    value = settings.get(key)
+    return None if value is None else bool(value)
+
+
+def _float(settings: Any, key: bytes) -> float | None:
+    value = settings.get(key)
+    return None if value is None else float(value)
+
+
+def _color(settings: Any) -> list[float | None]:
+    color = settings.get(b"Clr ")
+    return [None if color is None else _float(color, c) for c in _CHANNELS]
+
+
+def _enum(
+    problems: list[str],
+    prefix: str,
+    field: str,
+    settings: Any,
+    key: bytes,
+    accepted: set[bytes] | frozenset[bytes],
+) -> None:
+    value = getattr(settings.get(key), "enum", None)
+    if value not in accepted:
+        problems.append(
+            f"{prefix}: {field} is {value!r}, expected one of {sorted(accepted)}"
+        )
+
+
+def _mode(problems: list[str], prefix: str, settings: Any, mode: str) -> None:
+    _enum(problems, prefix, "mode", settings, b"Md  ", BLEND_MODE_ENUMS[mode])
+
+
+CHECKERS: dict[str, Callable[[str, Any, dict[str, Any]], list[str]]] = {
+    "drop_shadow": _drop_shadow,
+    "outer_glow": _outer_glow,
+    "stroke": _stroke,
 }
 assert set(CHECKERS) == set(EFFECTS), "every effect needs a readback"
 
