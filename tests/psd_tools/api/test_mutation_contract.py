@@ -733,3 +733,10 @@ def test_unsupported_setter_leaves_the_document_untouched(key: str) -> None:
     assert not psd.is_updated()
     cached, fresh = _cached_and_fresh(psd, before)
     assert cached == fresh
+
+
+@pytest.mark.parametrize("fixture", [_MASKS, _ARTBOARDS])
+def test_opening_a_document_leaves_no_stale_bbox(fixture: str) -> None:
+    psd = PSDImage.open(full_name(fixture))
+    cached, fresh = _cached_and_fresh(psd, _nodes(psd))
+    assert cached == fresh

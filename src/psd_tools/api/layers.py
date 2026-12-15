@@ -2778,11 +2778,9 @@ class Artboard(Group):
             raise ValueError("Artboard parent is None after conversion")
         for index in range(len(self.parent)):
             if group == self.parent[index]:
-                if not isinstance(self.parent, GroupMixin):
-                    raise TypeError(
-                        f"Parent must be GroupMixin, got {type(self.parent).__name__}"
-                    )
-                self.parent._layers[index] = self
+                # Not isinstance(): on Python <= 3.11 a Protocol check reads
+                # ``bbox`` and caches a box built from the half-made tree (#1230).
+                cast(GroupMixin, self.parent)._layers[index] = self
         return self
 
     def _translate(self, dx: int, dy: int) -> None:
