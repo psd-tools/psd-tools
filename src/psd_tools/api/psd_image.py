@@ -1193,7 +1193,7 @@ def _build_record_tree(
     channel_image_data = ChannelImageData()
 
     for layer in layer_group:
-        if isinstance(layer, (layers.Group, layers.Artboard)):
+        if isinstance(layer, layers.Group):
             layer_records.append(layer._bounding_record)
             channel_image_data.append(layer._bounding_channels)
 
