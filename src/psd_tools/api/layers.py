@@ -412,12 +412,17 @@ class Layer(LayerProtocol):
         # document is one of them: the walk must not stop at a ``Layer``
         # ancestor, or it leaves :py:class:`~psd_tools.PSDImage` stale after a
         # top-level child changed (#814).
+        self._drop_bbox()
         parent = self.parent
         if parent is not None:
             parent._invalidate_bbox()
 
+    def _drop_bbox(self) -> None:
+        """Clear the box this object caches, if it caches one; nothing above or below."""
+
     def _invalidate_moved_bbox(self) -> None:
         """Drop the cached boxes this layer carries after an ancestor changed."""
+        self._drop_bbox()
 
     def _check_parent(self, parent: "GroupMixin") -> None:
         """Raise ``ValueError`` if this layer cannot be placed in ``parent``."""
@@ -1885,10 +1890,13 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         too but is not a ``Layer``; the walk stops there, since the document
         has no parent.
         """
-        self._bbox = None
+        self._drop_bbox()
         parent = self.parent
         if parent is not None:
             parent._invalidate_bbox()
+
+    def _drop_bbox(self) -> None:
+        self._bbox = None
 
     def _invalidate_subtree_bbox(self) -> None:
         """Drop this container's cached bbox and every cached box *beneath* it.
@@ -1904,7 +1912,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         Reparenting can do both; toggling a group's visibility (#819) only the
         first. An ordinary layer's box is its record's offsets and is kept.
         """
-        self._bbox = None
+        self._drop_bbox()
         for child in self._layers:
             child._invalidate_moved_bbox()
 
@@ -3476,15 +3484,9 @@ class ShapeLayer(Layer):
 
     _kind = "shape"
 
-    def __init__(self, *args: Any):
-        super().__init__(*args)
-        self._bbox: tuple[int, int, int, int] | None = None
+    _bbox: tuple[int, int, int, int] | None = None
 
-    def _invalidate_bbox(self) -> None:
-        self._bbox = None
-        super()._invalidate_bbox()
-
-    def _invalidate_moved_bbox(self) -> None:
+    def _drop_bbox(self) -> None:
         self._bbox = None
 
     @property
