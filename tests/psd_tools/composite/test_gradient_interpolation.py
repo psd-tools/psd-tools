@@ -1,0 +1,160 @@
+"""A gradient mixes its stops in its method's color space, bent by its smoothness."""
+
+import tracemalloc
+
+import numpy as np
+import pytest
+
+from psd_tools import PSDImage
+from psd_tools.composite import paint
+from psd_tools.constants import ColorMode
+from psd_tools.psd.descriptor import Descriptor, Double, Enumerated
+from psd_tools.terminology import Key
+
+from ..utils import full_name
+
+CELLS = [
+    "default",
+    "classic",
+    "perceptual",
+    "linear",
+    "smooth",
+    "classic-smoothness-0",
+    "perceptual-smoothness-50",
+]
+CELL_HEIGHT = 120
+# Mid-band of the top edge, over the straight part of it.
+BAND_ROW = 34
+BAND_COLUMNS = slice(42, 78)
+# Levels. The ramp is laid first to last pixel centre, which is not where Photoshop
+# puts its ends; the wrong interpolation is off by 15 or more.
+MAX_ERROR = 4
+
+
+@pytest.fixture(scope="module")
+def fixture() -> tuple[np.ndarray, np.ndarray]:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    drawn = psd.composite(force=True, apply_icc=False)
+    return (
+        np.asarray(preview.convert("RGB"), float),
+        np.asarray(drawn.convert("RGB"), float),
+    )
+
+
+@pytest.mark.parametrize("name", [n for n in CELLS if n != "smooth"])
+def test_a_stroke_ramp_matches_photoshop(
+    fixture: tuple[np.ndarray, np.ndarray], name: str
+) -> None:
+    reference, drawn = fixture
+    row = CELLS.index(name) * CELL_HEIGHT + BAND_ROW
+    error = np.abs(drawn[row, BAND_COLUMNS] - reference[row, BAND_COLUMNS])
+    assert error.max() <= MAX_ERROR
+
+
+def _desc(
+    method: bytes | None, smoothness: float = 4096.0, key: bytes = b"gs99"
+) -> Descriptor:
+    desc = Descriptor(classID=b"Strk")
+    desc[b"Grad"] = Descriptor(classID=b"Grdn")
+    desc[b"Grad"][b"Intr"] = Double(smoothness)
+    if method is not None:
+        desc[key] = Enumerated(enum=method)
+    return desc
+
+
+@pytest.mark.parametrize(
+    ("method", "smoothness", "expected"),
+    [
+        (b"Gcls", 4096, ("srgb", 0.5)),
+        (b"Gcls", 0, ("srgb", 0.0)),
+        (b"Gcls", 2048, ("srgb", 0.25)),
+        (b"Perc", 4096, ("oklab", 0.5)),
+        (b"Lnr ", 4096, ("linear", 0.5)),
+        # No method is a file older than the key; Smooth is not modelled.
+        (None, 4096, paint._LEGACY_RAMP),
+        (b"Smoo", 4096, paint._LEGACY_RAMP),
+    ],
+)
+def test_a_ramp_follows_the_method_and_smoothness(
+    method: bytes | None, smoothness: float, expected: tuple[str, float]
+) -> None:
+    assert paint._gradient_ramp(ColorMode.RGB, _desc(method, smoothness)) == expected
+
+
+def test_a_ramp_outside_rgb_is_left_alone() -> None:
+    ramp = paint._gradient_ramp(ColorMode.CMYK, _desc(b"Perc"))
+    assert ramp == paint._LEGACY_RAMP
+
+
+@pytest.mark.parametrize("smoothness", [float("nan"), float("inf")])
+def test_a_smoothness_that_is_not_finite_is_left_linear(smoothness: float) -> None:
+    ramp = paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", smoothness))
+    assert ramp == paint._LEGACY_RAMP
+
+
+def test_a_stroke_names_its_method_under_the_long_key() -> None:
+    long_key = b"gradientsInterpolationMethod"
+    stroke = _desc(b"Perc", key=long_key)
+    stroke[Key.PaintType] = Enumerated(enum=b"GrFl")
+    assert paint._gradient_ramp(ColorMode.RGB, stroke) == ("oklab", 0.5)
+
+    ignored = _desc(b"Perc")
+    ignored[Key.PaintType] = Enumerated(enum=b"GrFl")
+    assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
+    # An overlay has no paint type, and its method is under `gs99`.
+    assert paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", key=long_key)) == (
+        paint._LEGACY_RAMP
+    )
+
+
+@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr "])
+def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
+    pytest.importorskip("scipy")
+    psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
+    desc = next(
+        e.descriptor
+        for layer in psd.descendants()
+        for e in layer.effects
+        if layer.name == "classic"
+    )
+    desc[b"gradientsInterpolationMethod"] = Enumerated(enum=method)
+    side = 400
+    tracemalloc.start()
+    paint.draw_gradient_fill((0, 0, side, side), ColorMode.RGB, desc)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak <= side * side * paint.GRADIENT_FILL_BYTES
+
+
+OVERLAY_CELLS = [
+    "classic",
+    "perceptual",
+    "linear",
+    "perceptual-smoothness-50",
+    "linear-smoothness-0",
+    "default",
+]
+# The overlay's ramp is 40 px, so the ramp's end placement is a larger share of
+# it than on a stroke, and the interior is held to a looser bound than the
+# strokes'. The ramp without its method is off by 14 or more.
+OVERLAY_MAX_ERROR = 12
+OVERLAY_ROW = 60
+OVERLAY_COLUMNS = slice(44, 76)
+
+
+@pytest.mark.parametrize("name", OVERLAY_CELLS)
+def test_an_overlay_ramp_matches_photoshop(name: str) -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/gradient-overlay-methods.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    row = OVERLAY_CELLS.index(name) * CELL_HEIGHT + OVERLAY_ROW
+    error = np.abs(drawn[row, OVERLAY_COLUMNS] - reference[row, OVERLAY_COLUMNS])
+    assert error.max() <= OVERLAY_MAX_ERROR

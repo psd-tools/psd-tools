@@ -40,8 +40,9 @@ class _UnreadableDescriptor(ValueError):
 
 
 # Per pixel, what a gradient fill peaks at: its coordinate grids and ramp
-# planes outweigh the float32 colour it returns.
-GRADIENT_FILL_BYTES = 128
+# planes outweigh the float32 colour it returns, and a Perceptual ramp's
+# color-space temporaries outweigh those.
+GRADIENT_FILL_BYTES = 192
 
 
 # The modes whose color array is a single channel, so a descriptor color has to
@@ -608,7 +609,11 @@ def draw_gradient_overlay(
     if descending != bool(desc.get(Key.Reverse, False)):
         ramp = 1 - ramp
     ramp = np.broadcast_to(ramp[:, None], (layer.height, layer.width))
-    color, alpha = _make_gradient_color(layer._psd.color_mode, desc[Key.Gradient])
+    color, alpha = _make_gradient_color(
+        layer._psd.color_mode,
+        desc[Key.Gradient],
+        _gradient_ramp(layer._psd.color_mode, desc),
+    )
     return (
         color(ramp) if color is not None else None,
         alpha(ramp)[..., None] if alpha is not None else None,
@@ -664,7 +669,9 @@ def draw_gradient_fill(
     if bool(desc.get(Key.Reverse, False)):
         Z = 1.0 - Z
 
-    G, Ga = _make_gradient_color(color_mode, desc.get(Key.Gradient))
+    G, Ga = _make_gradient_color(
+        color_mode, desc.get(Key.Gradient), _gradient_ramp(color_mode, desc)
+    )
     color = G(Z) if G is not None else None
     shape = np.expand_dims(Ga(Z), 2) if Ga is not None else None
     return color, shape
@@ -719,14 +726,86 @@ def _enum_of(desc: Descriptor, key: bytes) -> bytes:
     return value.enum
 
 
+# How each interpolation method mixes the stops: the color space it works in.
+_RAMP_SPACES = {b"Gcls": "srgb", b"Perc": "oklab", b"Lnr ": "linear"}
+_Ramp = tuple[str, float]
+_LEGACY_RAMP: _Ramp = ("srgb", 0.0)
+
+
+def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
+    """The color space a gradient mixes its stops in, and how far its ramp bends.
+
+    The bend leans each segment's position from linear toward smoothstep by
+    half the smoothness. A descriptor that names no method was written before
+    Photoshop did, and mixes sRGB values linearly, as does a method that is not
+    modelled (Smooth). Only RGB is modelled.
+    """
+    # A stroke names its method under the long key; Photoshop ignores `gs99` there.
+    is_stroke = Key.PaintType in desc
+    method = desc.get(b"gradientsInterpolationMethod" if is_stroke else b"gs99")
+    enum = getattr(method, "enum", None)
+    space = _RAMP_SPACES.get(enum) if enum is not None else None
+    gradient = desc.get(Key.Gradient)
+    if space is None or color_mode != ColorMode.RGB or gradient is None:
+        return _LEGACY_RAMP
+    try:
+        smoothness = float(gradient.get(b"Intr", 4096)) / 4096.0
+    except (TypeError, ValueError):
+        return _LEGACY_RAMP
+    if not math.isfinite(smoothness):
+        return _LEGACY_RAMP
+    return space, min(max(smoothness, 0.0), 1.0) / 2.0
+
+
+def _srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _linear_to_srgb(c: np.ndarray) -> np.ndarray:
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+_OKLAB_LMS = np.array(
+    [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+    ]
+)
+_OKLAB_LAB = np.array(
+    [
+        [0.2104542553, 0.7936177850, -0.0040720468],
+        [1.9779984951, -2.4285922050, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.8086757660],
+    ]
+)
+
+
+def _srgb_to_oklab(c: np.ndarray) -> np.ndarray:
+    return np.cbrt(_srgb_to_linear(c) @ _OKLAB_LMS.T) @ _OKLAB_LAB.T
+
+
+def _oklab_to_srgb(c: np.ndarray) -> np.ndarray:
+    lms = (c @ np.linalg.inv(_OKLAB_LAB).T) ** 3
+    return _linear_to_srgb(lms @ np.linalg.inv(_OKLAB_LMS).T)
+
+
+_SPACE_CONVERSIONS: dict[str, tuple[Callable[..., Any], Callable[..., Any]]] = {
+    "srgb": (lambda c: c, lambda c: c),
+    "linear": (_srgb_to_linear, _linear_to_srgb),
+    "oklab": (_srgb_to_oklab, _oklab_to_srgb),
+}
+
+
 def _make_gradient_color(
-    color_mode: ColorMode, grad: Descriptor
+    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LEGACY_RAMP
 ) -> tuple[Any | None, Any | None]:
     gradient_form = _enum_of(grad, Type.GradientForm)
     if gradient_form == Enum.ColorNoise:
         return _make_noise_gradient_color(color_mode, grad)
     elif gradient_form == Enum.CustomStops:
-        return _make_linear_gradient_color(color_mode, grad)
+        return _make_linear_gradient_color(color_mode, grad, ramp)
 
     logger.error("Unknown gradient form: %s", gradient_form)
     return None, None
@@ -758,8 +837,30 @@ def _collect_stops(
     return X, Y
 
 
+def _bent_interpolation(
+    X: list[float], Y: list[np.ndarray], ramp: _Ramp
+) -> Callable[[np.ndarray], np.ndarray]:
+    """Interpolate between stops in the ramp's space, each segment bent toward smoothstep."""
+    space, bend = ramp
+    into, out_of = _SPACE_CONVERSIONS[space]
+    order = np.argsort(X)
+    xs = np.asarray(X, dtype=np.float64)[order]
+    ys = into(np.asarray(Y, dtype=np.float64)[order])
+
+    def interpolate(z: np.ndarray) -> np.ndarray:
+        z = np.asarray(z, dtype=np.float64)
+        index = np.clip(np.searchsorted(xs, z, side="right") - 1, 0, len(xs) - 2)
+        span = xs[index + 1] - xs[index]
+        u = np.clip((z - xs[index]) / np.where(span > 0, span, 1.0), 0.0, 1.0)
+        u = (1.0 - bend) * u + bend * u * u * (3.0 - 2.0 * u)
+        mixed = ys[index] + u[..., None] * (ys[index + 1] - ys[index])
+        return np.clip(out_of(mixed), 0.0, 1.0)
+
+    return interpolate
+
+
 def _make_linear_gradient_color(
-    color_mode: ColorMode, grad: Descriptor
+    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LEGACY_RAMP
 ) -> tuple[Any | None, Any | None]:
     from scipy import interpolate  # type: ignore[import-untyped]  # noqa: PLC0415
 
@@ -767,9 +868,12 @@ def _make_linear_gradient_color(
         grad.get(Key.Colors, []),
         lambda stop: np.array(_get_color(color_mode, stop), dtype=np.float32),
     )
-    G = interpolate.interp1d(
-        Xc, Yc, axis=0, bounds_error=False, fill_value=(Yc[0], Yc[-1])
-    )
+    if ramp != _LEGACY_RAMP and len(Xc) > 1:
+        G = _bent_interpolation(Xc, Yc, ramp)
+    else:
+        G = interpolate.interp1d(
+            Xc, Yc, axis=0, bounds_error=False, fill_value=(Yc[0], Yc[-1])
+        )
     if Key.Transparency not in grad:
         return G, None
 

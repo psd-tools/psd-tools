@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] A gradient saved by a recent Photoshop is drawn with the interpolation method it names:
+  Classic, Perceptual or Linear, each with its smoothness. A gradient without a method key
+  (older files), the Smooth method and non-RGB documents are unchanged. (#1241, #1253)
 - [fix] A pattern layer-effect stroke is drawn in the colours of an indexed-colour pattern
   instead of grey, and its tiling starts at the document origin where Photoshop puts it
   rather than at the stroke's corner. (#1241, #1252)

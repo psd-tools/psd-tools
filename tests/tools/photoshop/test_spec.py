@@ -444,6 +444,9 @@ def test_stroke_defaults_merge_with_overrides() -> None:
         ({"stroke": {"opacity": 101}}, "opacity"),
         ({"stroke": {"fill": "noise"}}, "fill"),
         ({"stroke": {"gradient_style": "conical"}}, "gradient_style"),
+        ({"stroke": {"gradient_method": "bogus"}}, "gradient_method"),
+        ({"stroke": {"gradient_smoothness": 101}}, "gradient_smoothness"),
+        ({"stroke": {"gradient_smoothness": "full"}}, "gradient_smoothness"),
         ({"stroke": {"gradient_colors": [[0, 0, 0]]}}, "two colours"),
         ({"stroke": {"gradient_colors": [[0, 0, 0], [256, 0, 0]]}}, "gradient_colors"),
         ({"stroke": {"angle": 181}}, "angle"),
@@ -504,7 +507,7 @@ def test_a_stroke_that_covers_the_whole_layer_is_rejected(
 
 def test_a_layer_takes_several_effects_and_their_reach_adds() -> None:
     case = {**CASE, "size": [20, 20], "drop_shadow": {"distance": 4, "size": 4}}
-    case |= {"stroke": {"size": 3}, "outer_glow": {"size": 5}}
+    case |= {"stroke": {"size": 3}, "outer_glow": {"size": 5}, "gradient_overlay": {}}
     resolved = spec.resolve(make(cell=[60, 60], cases=[case]))["cases"][0]
     assert all(resolved[key] is not None for key in spec.EFFECTS)
     tight = make(cell=[20 + 2 * 16, 60], cases=[case])
@@ -581,3 +584,30 @@ def test_a_resolved_pattern_stroke_validates_again() -> None:
     stroke = spec.EFFECTS["stroke"]
     once = stroke.validate({"fill": "pattern", "pattern": "Grass"}, "case", [40, 40])
     assert stroke.validate(once, "case", [40, 40]) == once
+
+
+def test_gradient_overlay_defaults_merge_with_overrides() -> None:
+    raw = make(cases=[{**CASE, "gradient_overlay": {"angle": 0}}])
+    overlay = spec.resolve(raw)["cases"][0]["gradient_overlay"]
+    assert overlay == {**spec.GRADIENT_OVERLAY_DEFAULTS, "angle": 0}
+
+
+@pytest.mark.parametrize(
+    ("overlay", "reason"),
+    [
+        ({"spread": 1}, "unknown keys"),
+        ({"mode": "bogus"}, "blend mode"),
+        ({"opacity": 101}, "opacity"),
+        ({"gradient_style": "conical"}, "gradient_style"),
+        ({"gradient_method": "bogus"}, "gradient_method"),
+        ({"gradient_smoothness": 101}, "gradient_smoothness"),
+        ({"gradient_colors": [[0, 0, 0]]}, "two colours"),
+        ({"angle": 181}, "angle"),
+        ({"scale": 9}, "scale"),
+        ({"reverse": 1}, "reverse"),
+        ({"align": "yes"}, "align"),
+    ],
+)
+def test_a_bad_gradient_overlay_is_rejected(overlay: dict, reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, "gradient_overlay": overlay}]))

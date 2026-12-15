@@ -56,6 +56,8 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "outer-glow-precise-feathered",
         "stroke-positions",
         "stroke-fills",
+        "stroke-gradient-methods",
+        "gradient-overlay-methods",
         "effects-combined",
         "layout-escape-hatches",
     ],
@@ -325,6 +327,51 @@ def test_a_departure_in_a_stroke_fill_is_reported(
     next(c for c in resolved["cases"] if c["name"] == case)["stroke"][key] = value
     problems = verify(FILLS_FIXTURE, resolved)
     assert any(f"{case} stroke: {field}" in p for p in problems), problems
+
+
+METHODS_SPEC = ROOT / "tools/photoshop/specs/stroke-gradient-methods.json"
+METHODS_FIXTURE = ROOT / "tests/psd_files/effects/stroke-gradient-methods.psd"
+
+
+@pytest.mark.parametrize(
+    ("case", "key", "value", "field"),
+    [
+        ("perceptual", "gradient_method", "linear", "gradient method"),
+        ("perceptual", "gradient_smoothness", 40, "gradient smoothness"),
+        ("classic-smoothness-0", "gradient_smoothness", 100, "gradient smoothness"),
+    ],
+)
+def test_a_departure_in_a_gradient_ramp_is_reported(
+    case: str, key: str, value: Any, field: str
+) -> None:
+    resolved = spec.load(METHODS_SPEC)
+    next(c for c in resolved["cases"] if c["name"] == case)["stroke"][key] = value
+    problems = verify(METHODS_FIXTURE, resolved)
+    assert any(f"{case} stroke: {field}" in p for p in problems), problems
+
+
+OVERLAY_SPEC = ROOT / "tools/photoshop/specs/gradient-overlay-methods.json"
+OVERLAY_FIXTURE = ROOT / "tests/psd_files/effects/gradient-overlay-methods.psd"
+
+
+@pytest.mark.parametrize(
+    ("case", "key", "value", "field"),
+    [
+        ("perceptual", "gradient_method", "linear", "gradient method"),
+        ("perceptual-smoothness-50", "gradient_smoothness", 100, "gradient smoothness"),
+        ("classic", "angle", 45, "angle"),
+        ("classic", "opacity", 50, "opacity"),
+    ],
+)
+def test_a_departure_in_a_gradient_overlay_is_reported(
+    case: str, key: str, value: Any, field: str
+) -> None:
+    resolved = spec.load(OVERLAY_SPEC)
+    next(c for c in resolved["cases"] if c["name"] == case)["gradient_overlay"][key] = (
+        value
+    )
+    problems = verify(OVERLAY_FIXTURE, resolved)
+    assert any(f"{case} gradient overlay: {field}" in p for p in problems), problems
 
 
 COMBINED_SPEC = ROOT / "tools/photoshop/specs/effects-combined.json"
