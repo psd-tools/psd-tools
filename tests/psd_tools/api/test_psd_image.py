@@ -434,13 +434,29 @@ def test_save_clears_preview_staleness_but_not_the_revision(tmp_path: Path) -> N
     assert psd.is_updated()
 
 
-def test_layer_composite_still_redraws_after_save(tmp_path: Path) -> None:
+def test_composite_still_renders_after_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("aggdraw")
+    calls: list[Any] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Image.Image:
+        calls.append((args, kwargs))
+        return Image.new("RGBA", (1, 1))
+
+    monkeypatch.setattr("psd_tools.composite.composite_pil", spy)
     psd = PSDImage.open(full_name("hidden-groups.psd"))
+    layer = next(layer for layer in psd.descendants() if not layer.is_group())
     psd[0].visible = False
     psd.save(tmp_path / "out.psd")
+    assert not psd.is_updated()
 
-    assert psd._layer_pixels_stale()
+    layer.composite()
+    assert calls[-1][0][5] is True  # force
+
+    calls.clear()
+    psd.composite()
+    assert len(calls) == 1
 
 
 def test_mark_updated_after_an_out_of_contract_edit() -> None:
