@@ -22,7 +22,7 @@ import functools
 import logging
 import warnings
 from collections.abc import Iterator
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, Type, TypeVar  # noqa: UP035
 
 from psd_tools.api._descriptor import get_blend_mode, get_enum, get_scalar
 from psd_tools.api.protocols import LayerProtocol
@@ -210,10 +210,10 @@ class Effects:
 
     @property
     def active(self) -> list["_Effect"]:
-        """The effects Photoshop draws: master switch on and the effect enabled."""
+        """The effects Photoshop draws, being the enabled ones under an on master switch."""
         return self.of_type(_Effect, active=True)
 
-    def of_type(self, cls: type[_E], active: bool = False) -> list[_E]:
+    def of_type(self, cls: Type[_E], active: bool = False) -> list[_E]:  # noqa: UP006
         """Return the listed effects that are instances of ``cls``, in file order.
 
         :param cls: An effect class, e.g. :py:class:`Stroke`.
