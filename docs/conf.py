@@ -50,6 +50,7 @@ nitpicky = True
 nitpick_ignore = [
     ("py:class", "_Effect"),
     ("py:class", "psd_tools.api.effects._Effect"),
+    ("py:class", "psd_tools.api.effects._E"),
 ]
 
 # Add any paths that contain templates here, relative to this directory.

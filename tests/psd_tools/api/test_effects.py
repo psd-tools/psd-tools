@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from psd_tools.api import effects
+from psd_tools.api.effects import Effects
 from psd_tools.api.layers import Layer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.constants import (
@@ -943,3 +944,100 @@ def test_clearing_present_does_not_change_the_render() -> None:
 
     assert len(layer.effects) > 0
     assert psd.composite(force=True).tobytes() == expected.tobytes()
+
+
+def _stacked_view(master: bool) -> Effects:
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    layer = psd[0]
+    data = _effects_block(layer)
+    assert data is not None
+    data.clear()
+    data[b"masterFXSwitch"] = Bool(master)
+    entries = List()
+    for opacity, enabled in ((20, True), (40, False), (60, True)):
+        entry = Descriptor(classID=b"FrFX")
+        entry[Key.Enabled] = Bool(enabled)
+        entry[b"present"] = Bool(True)
+        entry[Key.Opacity] = UnitFloat(opacity, Unit.Percent)
+        entries.append(entry)
+    data[b"frameFXMulti"] = entries
+    shadow = Descriptor(classID=b"DrSh")
+    shadow[Key.Enabled] = Bool(True)
+    data[b"DrSh"] = shadow
+    bevel = Descriptor(classID=b"ebbl")
+    bevel[Key.Enabled] = Bool(True)
+    data[b"ebbl"] = bevel
+    return layer.effects
+
+
+def test_typed_accessors_list_every_listed_effect() -> None:
+    view = _stacked_view(master=True)
+    assert [s.opacity for s in view.strokes] == [20, 40, 60]
+    assert all(isinstance(s, effects.Stroke) for s in view.strokes)
+    assert len(view.drop_shadows) == 1
+    assert view.color_overlays == []
+    assert isinstance(view.bevel_emboss, effects.BevelEmboss)
+    assert view.outer_glow is None
+    assert view.satin is None
+
+
+def test_of_type_and_active_follow_master_switch() -> None:
+    on = _stacked_view(master=True)
+    assert [s.opacity for s in on.of_type(effects.Stroke, active=True)] == [20, 60]
+    assert len(on.active) == 4
+    assert [s.descriptor for s in on.of_type(effects.Stroke)] == [
+        s.descriptor for s in on.strokes
+    ]
+
+    off = _stacked_view(master=False)
+    assert off.active == []
+    assert off.of_type(effects.Stroke, active=True) == []
+    assert len(off.strokes) == 3
+
+
+def test_of_type_accepts_a_base_class() -> None:
+    view = _stacked_view(master=True)
+    assert len(view.of_type(effects._Effect)) == 5
+
+
+def test_single_slot_accessor_reads_the_listed_effect() -> None:
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    view = psd[0].effects
+    assert view.satin is None
+    assert view.strokes
+
+
+def test_find_is_deprecated_and_matches_of_type() -> None:
+    view = _stacked_view(master=True)
+    with pytest.warns(DeprecationWarning, match="find"):
+        found = list(view.find("stroke"))
+    assert [e.descriptor for e in found] == [
+        e.descriptor for e in view.of_type(effects.Stroke, active=True)
+    ]
+    with pytest.warns(DeprecationWarning):
+        assert len(list(view.find("stroke", enabled=False))) == 3
+    with pytest.warns(DeprecationWarning):
+        assert list(view.find("nonsense")) == []
+
+
+@pytest.mark.parametrize(
+    "key, attr, cls",
+    [
+        (b"IrGl", "inner_glow", "InnerGlow"),
+        (b"OrGl", "outer_glow", "OuterGlow"),
+        (b"patternFill", "pattern_overlay", "PatternOverlay"),
+        (b"ChFX", "satin", "Satin"),
+        (b"ebbl", "bevel_emboss", "BevelEmboss"),
+    ],
+)
+def test_single_slot_accessor_returns_its_own_kind(
+    key: bytes, attr: str, cls: str
+) -> None:
+    layer = PSDImage.open(full_name("effects/outside-stroke.psd"))[0]
+    view = layer.effects
+    data = _effects_block(layer)
+    assert data is not None
+    entry = Descriptor(classID=key)
+    entry[Key.Enabled] = Bool(True)
+    data[key] = entry
+    assert type(getattr(view, attr)).__name__ == cls
