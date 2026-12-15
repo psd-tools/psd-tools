@@ -451,8 +451,12 @@ def draw_stroke_effect_split(
     shape: np.ndarray,
     desc: Descriptor,
     psd: "PSDProtocol",
+    anchor: tuple[float, float, float, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """:py:func:`draw_stroke_effect`, with the coverage split at the boundary.
+
+    A pattern stroke starts its tiling at ``anchor``, or at the viewport's
+    top-left without one.
 
     The third array is the part of the band that falls *inside* the layer,
     which is what the band's two halves are composited differently: the inside
@@ -481,7 +485,7 @@ def draw_stroke_effect_split(
         if color is None:
             color = np.ones((height, width, 1))
     elif paint_type == Enum.Pattern:
-        color, _ = paint.draw_pattern_fill(viewport, psd, desc)
+        color, _ = paint.draw_pattern_fill(viewport, psd, desc, anchor)
         if color is None:
             color = np.ones((height, width, 1))
     elif paint_type == Enum.GradientFill:

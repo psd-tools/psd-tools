@@ -3245,7 +3245,11 @@ class Compositor:
             shape_in_bbox = self._trace_shape(layer, bbox, shape, traces_mask)
             try:
                 color, mask_in_bbox, inside_in_bbox = draw_stroke_effect_split(
-                    bbox, shape_in_bbox, effect.descriptor, layer._psd
+                    bbox,
+                    shape_in_bbox,
+                    effect.descriptor,
+                    layer._psd,
+                    paint._pattern_anchor(layer, effect.descriptor, b"Lnkd"),
                 )
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode

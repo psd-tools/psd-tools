@@ -480,6 +480,18 @@ def _check_pattern_read(
             ),
             warn=False,
         )
+    if _has_palette(pattern):
+        # The expansion holds the stacked planes, an index plane, a gather and
+        # the result, all at once.
+        planes = len(written)
+        check_pixel_size(
+            width,
+            height,
+            planes + 2,
+            max_alloc_bytes=max_alloc_bytes,
+            estimated_bytes=width * height * 4 * (planes + 3 + 3 + planes + 2),
+            warn=False,
+        )
 
 
 def get_pattern(
@@ -493,7 +505,7 @@ def get_pattern(
     top, left, bottom, right = pattern.data.rectangle
     height, width = bottom - top, right - left
     _check_pattern_read(pattern, width, height, max_alloc_bytes)
-    return np.stack(
+    planes = np.stack(
         [
             # The channel's own rectangle, which is what
             # `VirtualMemoryArray.get_data()` decompressed against; the
@@ -508,6 +520,21 @@ def get_pattern(
         ],
         axis=1,
     ).reshape((height, width, -1))
+    if _has_palette(pattern):
+        return _apply_palette(planes, pattern.color_table)
+    return planes
+
+
+def _has_palette(pattern: Pattern) -> bool:
+    """Whether the pattern stores palette indices, not color."""
+    return pattern.image_mode == ColorMode.INDEXED and len(pattern.color_table) == 256
+
+
+def _apply_palette(planes: np.ndarray, table: list[tuple[int, int, int]]) -> np.ndarray:
+    """Replace the leading index plane with its RGB planes, keeping any others."""
+    palette = np.asarray(table, dtype=np.float32) / 255.0
+    index = np.rint(planes[:, :, 0] * 255.0).astype(np.intp)
+    return np.concatenate([palette[index], planes[:, :, 1:]], axis=2)
 
 
 def get_pattern_color_channels(pattern: Pattern) -> int:
@@ -527,6 +554,9 @@ def get_pattern_color_channels(pattern: Pattern) -> int:
     channels = pattern.data.channels
     color_slots = max(len(channels) - 2, 0)
     count = sum(1 for c in channels[:color_slots] if c.is_written)
+    if _has_palette(pattern) and count:
+        # One index plane becomes three color planes.
+        count += 2
     # A file that writes nothing into the color slots says nothing about where
     # its boundary is, so take every written plane as color and split nothing:
     # a pattern rendered without its alpha beats one that cannot be read.
