@@ -84,6 +84,89 @@ def test_jsx_stays_within_extendscript_es3(path: Path) -> None:
         assert not re.search(pattern, text), pattern
 
 
+def _var_names(text: str, start: int) -> list[str]:
+    """Return every name in the ``var`` declaration list that begins at ``start``."""
+    names: list[str] = []
+    nesting = 0
+    segment = start
+    for i in range(start, len(text) + 1):
+        char = text[i] if i < len(text) else ";"
+        if char in "([{":
+            nesting += 1
+        elif char in ")]}" and nesting:
+            nesting -= 1
+        elif nesting == 0 and char in ",;)]}":
+            if m := re.match(r"\s*(\w+)", text[segment:i]):
+                names.append(m.group(1))
+            if char != ",":
+                break
+            segment = i + 1
+    return names
+
+
+def _jsx_scopes(text: str) -> tuple[list[str], list[str]]:
+    """Return the names declared at the top level, and those declared below it.
+
+    A name is a function, a ``var`` or a parameter, whichever scope holds it.
+    """
+    text = re.sub(
+        r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""",
+        " ",
+        text,
+        flags=re.DOTALL,
+    )
+    top: list[str] = []
+    inner: list[str] = []
+    depth = 0
+    for token in re.finditer(r"[{}]|\bfunction\s*(\w*)\s*\(([^)]*)\)|\bvar\b", text):
+        if token.group(0) == "{":
+            depth += 1
+        elif token.group(0) == "}":
+            depth -= 1
+        elif token.group(0).startswith("var"):
+            (top if depth == 0 else inner).extend(_var_names(text, token.end()))
+        else:
+            if token.group(1):
+                (top if depth == 0 else inner).append(token.group(1))
+            inner += [a.strip() for a in token.group(2).split(",") if a.strip()]
+    return top, inner
+
+
+def test_no_jsx_helper_is_shadowed_or_redefined() -> None:
+    top: list[str] = []
+    inner: list[str] = []
+    for path in sorted(runner.JSX_DIR.rglob("*.jsx")):
+        file_top, file_inner = _jsx_scopes(path.read_text())
+        top += file_top
+        inner += file_inner
+    assert len(set(top)) == len(top), "a helper is defined twice"
+    assert not set(top) & set(inner), set(top) & set(inner)
+
+
+def test_the_shadowing_lint_sees_a_parameter_and_a_local_named_like_a_helper() -> None:
+    top, inner = _jsx_scopes("function px(v) { var s = 1; }\nfunction f(px, c) { }")
+    assert top == ["px", "f"]
+    assert inner == ["v", "s", "px", "c"]
+
+
+def test_the_shadowing_lint_ignores_comments_and_strings_of_either_quote() -> None:
+    top, inner = _jsx_scopes(
+        "/* function a(x) { */ function f() { var s = 'function g(y) {'; }\n"
+        's = "it\'s // not a comment"; // function h(z) {\n'
+        "function k() { }"
+    )
+    assert top == ["f", "k"]
+    assert inner == ["s"]
+
+
+def test_the_shadowing_lint_sees_every_declarator_in_a_var_list() -> None:
+    top, inner = _jsx_scopes(
+        "function f() { var a = g(1, 2), s = [1, 2], t; for (var i = 0, n = 1; i < n; i++) {} }"
+    )
+    assert top == ["f"]
+    assert inner == ["a", "s", "t", "i", "n"]
+
+
 def test_run_osascript_passes_source_as_argv_to_a_literal_app_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
