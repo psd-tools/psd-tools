@@ -321,11 +321,15 @@ def create_fill(
 
 
 def _pattern_anchor(
-    layer: "Layer", desc: Descriptor
+    layer: "Layer", desc: Descriptor, link: bytes = b"Algn"
 ) -> tuple[float, float, float, float] | None:
-    """Where the tiling starts, as a zero-size box; ``None`` leaves it to the viewport."""
+    """Where the tiling starts, as a zero-size box; ``None`` leaves it to the viewport.
+
+    ``link`` is the key of the flag that ties the tiling to the layer's reference
+    point: ``Algn`` on a fill, ``Lnkd`` on a layer-effect pattern.
+    """
     try:
-        if bool(desc.get(b"Algn", True)):
+        if bool(desc.get(link, True)):
             reference = layer.tagged_blocks.get_data(Tag.REFERENCE_POINT)
             if reference is None:
                 return None
