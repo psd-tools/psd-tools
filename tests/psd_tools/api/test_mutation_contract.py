@@ -5,13 +5,12 @@ changes rendered pixels, and must leave every cached bounding box equal to a
 fresh computation. Both are hand-called from each mutator, so these tests
 enumerate the mutators rather than trust the author of the next one.
 
-Wrappers that hold no reference to the document, such as ``VectorMask`` and
-``Effects``, cannot mark it and are out of scope.
+``Effects`` holds no reference to the document, cannot mark it and is out of scope.
 
 Two layers of guard:
 
-- Coverage: every public setter and method on the layer, document and mask
-  classes must be classified below. A new one fails until it is.
+- Coverage: every public setter and method on the layer, document, mask and
+  vector-mask classes must be classified below. A new one fails until it is.
 - Behaviour: each mutator runs against a fixture; the preview flag and the bbox
   caches are checked afterwards.
 """
