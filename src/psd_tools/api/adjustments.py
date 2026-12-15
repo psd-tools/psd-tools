@@ -32,6 +32,8 @@ TYPES, register = new_registry(attribute="_KEY")
 class SolidColorFill(FillLayer):
     """Solid color fill."""
 
+    _kind = "solidcolorfill"
+
     @property
     def data(self) -> Descriptor | None:
         """Color in Descriptor(RGB)."""
@@ -42,6 +44,8 @@ class SolidColorFill(FillLayer):
 class PatternFill(FillLayer):
     """Pattern fill."""
 
+    _kind = "patternfill"
+
     @property
     def data(self) -> Descriptor | None:
         """Pattern in Descriptor(PATTERN)."""
@@ -51,6 +55,8 @@ class PatternFill(FillLayer):
 @register(Tag.GRADIENT_FILL_SETTING)
 class GradientFill(FillLayer):
     """Gradient fill."""
+
+    _kind = "gradientfill"
 
     @property
     def angle(self) -> float | None:
@@ -79,6 +85,8 @@ class GradientFill(FillLayer):
 @register(Tag.BRIGHTNESS_AND_CONTRAST)
 class BrightnessContrast(AdjustmentLayer):
     """Brightness and contrast adjustment."""
+
+    _kind = "brightnesscontrast"
 
     def __init__(self, *args: Any):
         super().__init__(*args)
@@ -135,6 +143,8 @@ class BrightnessContrast(AdjustmentLayer):
 class Curves(AdjustmentLayer):
     """Curves adjustment."""
 
+    _kind = "curves"
+
     @property
     def data(self) -> CurvesData | None:
         """
@@ -157,6 +167,8 @@ class Curves(AdjustmentLayer):
 @register(Tag.EXPOSURE)
 class Exposure(AdjustmentLayer):
     """Exposure adjustment."""
+
+    _kind = "exposure"
 
     @property
     def exposure(self) -> float | None:
@@ -192,6 +204,8 @@ class Levels(AdjustmentLayer):
     :py:class:`~psd_tools.psd.adjustments.LevelRecord`.
     """
 
+    _kind = "levels"
+
     @property
     def data(self) -> LevelsData | None:
         """
@@ -211,6 +225,8 @@ class Levels(AdjustmentLayer):
 @register(Tag.VIBRANCE)
 class Vibrance(AdjustmentLayer):
     """Vibrance adjustment."""
+
+    _kind = "vibrance"
 
     @property
     def vibrance(self) -> int:
@@ -236,6 +252,8 @@ class HueSaturation(AdjustmentLayer):
 
     HueSaturation contains a list of data.
     """
+
+    _kind = "huesaturation"
 
     @property
     def data(self) -> list | None:
@@ -275,6 +293,8 @@ class HueSaturation(AdjustmentLayer):
 class ColorBalance(AdjustmentLayer):
     """Color balance adjustment."""
 
+    _kind = "colorbalance"
+
     @property
     def shadows(self) -> tuple | None:
         """Shadows.
@@ -311,6 +331,8 @@ class ColorBalance(AdjustmentLayer):
 @register(Tag.BLACK_AND_WHITE)
 class BlackAndWhite(AdjustmentLayer):
     """Black and white adjustment."""
+
+    _kind = "blackandwhite"
 
     @property
     def red(self) -> int:
@@ -368,6 +390,8 @@ class BlackAndWhite(AdjustmentLayer):
 class PhotoFilter(AdjustmentLayer):
     """Photo filter adjustment."""
 
+    _kind = "photofilter"
+
     @property
     def xyz(self) -> tuple[int, ...] | None:
         """XYZ coordinates, present in version 3 records.
@@ -404,6 +428,8 @@ class PhotoFilter(AdjustmentLayer):
 class ChannelMixer(AdjustmentLayer):
     """Channel mixer adjustment."""
 
+    _kind = "channelmixer"
+
     @property
     def monochrome(self) -> int | None:
         """Monochrome setting, or `None` if not set."""
@@ -419,15 +445,21 @@ class ChannelMixer(AdjustmentLayer):
 class ColorLookup(AdjustmentLayer):
     """Color lookup adjustment."""
 
+    _kind = "colorlookup"
+
 
 @register(Tag.INVERT)
 class Invert(AdjustmentLayer):
     """Invert adjustment."""
 
+    _kind = "invert"
+
 
 @register(Tag.POSTERIZE)
 class Posterize(AdjustmentLayer):
     """Posterize adjustment."""
+
+    _kind = "posterize"
 
     @property
     def posterize(self) -> int | None:
@@ -442,6 +474,8 @@ class Posterize(AdjustmentLayer):
 class Threshold(AdjustmentLayer):
     """Threshold adjustment."""
 
+    _kind = "threshold"
+
     @property
     def threshold(self) -> int | None:
         """Threshold value.
@@ -454,6 +488,8 @@ class Threshold(AdjustmentLayer):
 @register(Tag.SELECTIVE_COLOR)
 class SelectiveColor(AdjustmentLayer):
     """Selective color adjustment."""
+
+    _kind = "selectivecolor"
 
     @property
     def method(self) -> int | None:
@@ -469,6 +505,8 @@ class SelectiveColor(AdjustmentLayer):
 @register(Tag.GRADIENT_MAP)
 class GradientMap(AdjustmentLayer):
     """Gradient map adjustment."""
+
+    _kind = "gradientmap"
 
     @property
     def reversed(self) -> int | None:
