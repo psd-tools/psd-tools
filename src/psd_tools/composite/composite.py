@@ -933,7 +933,7 @@ _PATH_FULL = 1e-5
 def _is_shape_layer(layer: Layer) -> bool:
     """A fill clipped to a path, whose stored coverage is rasterized from it."""
     return (
-        not isinstance(layer, GroupMixin)
+        not layer.is_group()
         and layer.has_pixels()
         and layer.vector_mask is not None
         and not layer.vector_mask.disabled
@@ -1601,15 +1601,6 @@ class Compositor:
         only ever measured for a layer that has no contents to recurse into.
         That is also why the exemption is tested first -- the reach is not
         worth measuring for a layer that is exempt from the test it feeds.
-
-        ``is_group()`` and not ``isinstance(layer, GroupMixin)``, for the
-        reason ``Layer._invalidate_moved_bbox()`` and its neighbours already
-        name: ``GroupMixin`` is a ``runtime_checkable`` protocol whose
-        ``isinstance`` runs ``hasattr(x, "bbox")`` on Python <= 3.11, which
-        recomputes a group's box from its children just to answer a question
-        about the layer's type. The exemption is tested first, so the question
-        is asked of every layer; the two spellings agree and only one of them
-        is cheap.
         """
         if self._layer_filter is not None and not self._layer_filter(layer):
             logger.debug("Ignore %s", layer)
@@ -1645,7 +1636,7 @@ class Compositor:
         knockout = _read_knockout(layer)
         adjustment_isolated: bool | None = None
         stroke: tuple[np.ndarray, np.ndarray] | None = None
-        if isinstance(layer, GroupMixin):
+        if layer.is_group():
             color, shape, alpha, adjustment_isolated = self._get_group(layer, knockout)
         else:
             color, shape, alpha, stroke = self._get_object(layer)
@@ -2802,7 +2793,7 @@ class Compositor:
             # composite its contents again on the box asked for.
             own = (
                 self._get_group_shape(layer, viewport)
-                if isinstance(layer, GroupMixin)
+                if layer.is_group()
                 else self._get_object_shape(layer, viewport)
             )
             traced = own * mask

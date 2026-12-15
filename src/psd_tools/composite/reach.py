@@ -268,7 +268,7 @@ ContentBBoxes = dict[int, tuple[int, int, int, int]]
 def paint_bbox(layer: Layer, memo: ContentBBoxes) -> tuple[int, int, int, int]:
     """Every box ``layer`` and everything inside it can put paint on."""
     bbox = effect_reach(layer, memo)
-    if isinstance(layer, GroupMixin):
+    if layer.is_group():
         bbox = utils.union_bbox(bbox, content_bbox(layer, memo))
     return bbox
 
