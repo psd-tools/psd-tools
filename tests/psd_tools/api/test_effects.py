@@ -274,11 +274,12 @@ def test_multi_effects_replace_single_effects(
     multiple.extend([first, second, absent, unflagged])
     data[multi_key] = multiple
     raw = data.tobytes()
+    kind = getattr(effects, name)
 
     assert [effect.name for effect in view] == [name, name, name]
     assert [effect.descriptor for effect in view] == [first, second, unflagged]
-    assert [effect.opacity for effect in view.find(name)] == [20, 60]
-    unfiltered = list(view.find(name, enabled=False))
+    assert [effect.opacity for effect in view.of_type(kind, active=True)] == [20, 60]
+    unfiltered = view.of_type(kind)
     assert [effect.opacity for effect in unfiltered] == [20, 40, 60]
     assert layer.has_effects(name=name)
     assert data.tobytes() == raw
@@ -572,7 +573,7 @@ def test_effects_follows_a_block_attached_after_it_was_read() -> None:
     assert view.enabled is True
     assert layer.has_effects() is True
     assert layer.has_effects(name="ColorOverlay") is True
-    assert list(view.find("ColorOverlay"))
+    assert view.color_overlays
 
     # And the structural flags too, which a snapshot would freeze along with
     # the list. ``set_data`` stores a ``DescriptorBlock2`` of its own, so these

@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from psd_tools.api.effects import DropShadow
+from psd_tools.api.effects import DropShadow, Stroke
 from psd_tools.api.layers import FillLayer, Group, Layer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import composite, effects, utils
@@ -306,7 +306,7 @@ def _forge_shadow(layer: Layer, angle: float = 90.0, **values: float) -> Descrip
 
 
 def _shadow_descriptor(layer: Layer) -> Descriptor:
-    return next(iter(layer.effects.find("dropshadow"))).descriptor
+    return next(iter(layer.effects.of_type(DropShadow, active=True))).descriptor
 
 
 def test_layer_opacity_fades_the_drop_shadow_with_the_layer() -> None:
@@ -730,7 +730,7 @@ _UNDRAWABLE: dict[str, Callable[[Descriptor], Any]] = {
 def _rendered(mutate: Callable[[Descriptor], Any]) -> np.ndarray:
     psd = PSDImage.open(full_name("layer_comps.psb"))
     for layer in psd.descendants():
-        for effect in list(layer.effects.find("dropshadow")):
+        for effect in list(layer.effects.of_type(DropShadow, active=True)):
             mutate(effect.descriptor)
     color, _, alpha = composite(psd)
     return np.concatenate((color, alpha), axis=2)
@@ -777,7 +777,9 @@ def test_a_shadow_canvas_over_the_budget_is_dropped() -> None:
     """The canvas is checked against ``max_alloc_bytes`` before it is allocated."""
     psd = PSDImage.open(full_name("layer_comps.psb"))
     effect = next(
-        e for layer in psd.descendants() for e in layer.effects.find("dropshadow")
+        e
+        for layer in psd.descendants()
+        for e in layer.effects.of_type(DropShadow, active=True)
     )
     effect.descriptor[Key.Blur] = Double(250.0)
     effect.descriptor[Key.ChokeMatte] = Double(50.0)
@@ -893,7 +895,7 @@ def test_drop_shadows_render_to_photoshops_preview(
 
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
-        for effect in list(layer.effects.find("dropshadow")):
+        for effect in list(layer.effects.of_type(DropShadow, active=True)):
             effect.descriptor[Key.Enabled] = False
     assert _error(unshadowed, region) >= without, "the region has no shadow"
     assert error <= bound
@@ -920,7 +922,7 @@ def test_a_redrawn_shape_casts_its_shadow_from_fill_and_stroke(filename: str) ->
     assert _error(psd, None, force=True) <= 1e-8
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
-        for effect in list(layer.effects.find("dropshadow")):
+        for effect in list(layer.effects.of_type(DropShadow, active=True)):
             effect.descriptor[Key.Enabled] = False
     assert _error(unshadowed, None, force=True) >= 1e-2, "the file has no shadow"
 
@@ -934,7 +936,7 @@ def _hollow(edit: Callable[[Descriptor], Any]) -> Layer:
 
 
 def _unshadowed(layer: Layer) -> Layer:
-    for effect in list(layer.effects.find("dropshadow")):
+    for effect in list(layer.effects.of_type(DropShadow, active=True)):
         effect.descriptor[Key.Enabled] = False
     return layer
 
@@ -995,7 +997,7 @@ def test_a_stroke_band_over_no_silhouette_is_all_beside_it() -> None:
     """A band the layer's silhouette does not cover is cut under whole."""
     psd = PSDImage.open(full_name("effects/drop-shadow-stroke-effect-knockout.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Layer 1")
-    for effect in layer.effects.find("stroke"):
+    for effect in layer.effects.of_type(Stroke, active=True):
         effect.descriptor[Key.Style] = Enumerated(b"FStl", b"InsF")
     box = psd.viewbox
     height, width = box[3] - box[1], box[2] - box[0]
@@ -1044,9 +1046,9 @@ def _grid_cases() -> list[Any]:
     for filename in _GRIDS:
         psd = PSDImage.open(full_name(filename))
         for layer in psd.descendants():
-            if not list(layer.effects.find("dropshadow")) or layer.name.endswith(
-                "-green"
-            ):
+            if not list(
+                layer.effects.of_type(DropShadow, active=True)
+            ) or layer.name.endswith("-green"):
                 continue
             if layer.name == "lighterColor":
                 continue
@@ -1064,7 +1066,7 @@ def _grid_renders(filename: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     shadowed = composite(psd)[0][:, :, :3]
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
-        for effect in list(layer.effects.find("dropshadow")):
+        for effect in list(layer.effects.of_type(DropShadow, active=True)):
             effect.descriptor[Key.Enabled] = False
     return reference, shadowed, composite(unshadowed)[0][:, :, :3]
 
@@ -1115,7 +1117,9 @@ def test_spread_runs_fewer_transforms_on_a_large_canvas(
 
 def _shadowed_layer_and_compositor() -> tuple[Layer, Compositor]:
     psd = PSDImage.open(full_name("layer_comps.psb"))
-    layer = next(x for x in psd.descendants() if list(x.effects.find("dropshadow")))
+    layer = next(
+        x for x in psd.descendants() if list(x.effects.of_type(DropShadow, active=True))
+    )
     x0, y0, x1, y1 = psd.viewbox
     compositor = Compositor(
         psd.viewbox,
@@ -1127,7 +1131,9 @@ def _shadowed_layer_and_compositor() -> tuple[Layer, Compositor]:
 
 def test_a_drop_shadow_is_read_with_the_box_it_is_drawn_on() -> None:
     layer, compositor = _shadowed_layer_and_compositor()
-    shadow = cast(DropShadow, next(iter(layer.effects.find("dropshadow"))))
+    shadow = cast(
+        DropShadow, next(iter(layer.effects.of_type(DropShadow, active=True)))
+    )
     spec = compositor._read_drop_shadow(layer, shadow, layer.bbox, False, 1.0)
     assert spec is not None
     assert spec.opacity == pytest.approx(shadow.opacity / 100.0)
@@ -1138,7 +1144,9 @@ def test_a_drop_shadow_is_read_with_the_box_it_is_drawn_on() -> None:
 @pytest.mark.parametrize("effect_opacity", [0.0, float("nan")])
 def test_a_drop_shadow_that_paints_nothing_is_not_read(effect_opacity: float) -> None:
     layer, compositor = _shadowed_layer_and_compositor()
-    shadow = cast(DropShadow, next(iter(layer.effects.find("dropshadow"))))
+    shadow = cast(
+        DropShadow, next(iter(layer.effects.of_type(DropShadow, active=True)))
+    )
     shadow.descriptor[Key.Opacity] = Double(effect_opacity)
     assert compositor._read_drop_shadow(layer, shadow, layer.bbox, False, 1.0) is None
 

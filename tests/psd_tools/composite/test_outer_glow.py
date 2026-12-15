@@ -53,7 +53,7 @@ def test_an_outer_glow_matches_photoshops_preview(name: str, bound: float) -> No
     psd = PSDImage.open(full_name("effects/outer-glow-%s.psd" % name))
     drawn = _error(psd)
 
-    for glow in _glow_layer(psd).effects.find("outerglow"):
+    for glow in _glow_layer(psd).effects.of_type(OuterGlow, active=True):
         glow.descriptor[Key.Enabled] = Bool(False)
     undrawn = _error(psd)
 
@@ -146,7 +146,7 @@ def test_a_gradient_glow_is_not_drawn() -> None:
     glow = next(
         effect
         for layer in psd.descendants()
-        for effect in layer.effects.find("outerglow")
+        for effect in layer.effects.of_type(OuterGlow, active=True)
     )
 
     assert isinstance(glow, OuterGlow)
@@ -167,7 +167,7 @@ def test_a_glow_extends_the_reach_of_its_layer() -> None:
 def test_an_unreadable_glow_is_skipped_rather_than_raised() -> None:
     psd = PSDImage.open(full_name("effects/outer-glow-softer.psd"))
     expected = _error(psd)
-    glow = next(iter(_glow_layer(psd).effects.find("outerglow")))
+    glow = next(iter(_glow_layer(psd).effects.of_type(OuterGlow, active=True)))
     glow.descriptor[Key.Blur].value = float("nan")
 
     assert np.isfinite(_error(psd))

@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psd_tools.api.effects import PatternOverlay
 from psd_tools.api.layers import Layer
 from psd_tools.api.pil_io import post_process
 from psd_tools.api.psd_image import PSDImage
@@ -565,7 +566,7 @@ def test_gray_pattern_agrees_between_the_fill_and_the_overlay() -> None:
         widen=make_widen(psd),
     )
     canvas = opaque_effect_canvas(compositor)
-    compositor._add_overlay(layer, "patternoverlay", canvas)
+    compositor._add_overlay(layer, PatternOverlay, canvas)
     compositor._composite_source(canvas.source(), BlendMode.NORMAL)
     overlay = compositor.finish()[0]
 
@@ -612,7 +613,7 @@ def test_pattern_overlay_pads_with_white_rather_than_replicated_ones() -> None:
         widen=make_widen(psd),
     )
     canvas = opaque_effect_canvas(compositor)
-    compositor._add_overlay(layer, "patternoverlay", canvas)
+    compositor._add_overlay(layer, PatternOverlay, canvas)
     compositor._composite_source(canvas.source(), BlendMode.NORMAL)
     result = compositor.finish()[0]
 

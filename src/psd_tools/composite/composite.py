@@ -15,6 +15,10 @@ from psd_tools.api.effects import (
     DropShadow,
     GradientOverlay,
     OuterGlow,
+    PatternOverlay,
+    Stroke,
+    _Effect,
+    _OverlayEffect,
 )
 from psd_tools.api.layers import (
     AdjustmentLayer,
@@ -242,35 +246,25 @@ def _draw_gradient_overlay(
 
 
 # Iteration order is the order the overlays are composited in.
-_OVERLAY_DRAWS: dict[str, _OverlayDraw] = {
-    "coloroverlay": _draw_color_overlay,
-    "patternoverlay": _draw_pattern_overlay,
-    "gradientoverlay": _draw_gradient_overlay,
+_OVERLAY_DRAWS: dict[type[_OverlayEffect], _OverlayDraw] = {
+    ColorOverlay: _draw_color_overlay,
+    PatternOverlay: _draw_pattern_overlay,
+    GradientOverlay: _draw_gradient_overlay,
 }
 
 
 # Effects drawn outside the overlay table: the stroke and the drop shadow. An
 # outer glow is too, but lies outside the layer and so cannot reorder its clips.
-_OUTER_PAINTED = frozenset({"stroke", "dropshadow"})
+_OUTER_PAINTED: tuple[type[_Effect], ...] = (Stroke, DropShadow)
 
 
-def _painted_effects() -> frozenset[str]:
-    """Lower-cased class names of every effect the compositor paints."""
-    return _OUTER_PAINTED | frozenset(_OVERLAY_DRAWS)
-
-
-def _rendered_effects(layer: Layer) -> list[utils.StyledEffect]:
+def _rendered_effects(layer: Layer) -> list[_Effect]:
     """Enabled effects handled by the overlay, stroke, and shadow painters."""
-    effects = layer.effects
-    if not effects.enabled:
-        return []
-    return list(
-        utils.styled(
-            effect
-            for effect in effects
-            if effect.enabled and type(effect).__name__.lower() in _painted_effects()
-        )
-    )
+    return [
+        effect
+        for effect in layer.effects.active
+        if isinstance(effect, (*_OUTER_PAINTED, *_OVERLAY_DRAWS))
+    ]
 
 
 _GroupShapes = dict[tuple[int, tuple[int, int, int, int]], np.ndarray]
@@ -1414,7 +1408,7 @@ class Compositor:
             and layer.blend_mode != BlendMode.PASS_THROUGH
             and _read_knockout(layer) == Knockout.NONE
             and not any(
-                type(effect).__name__.lower() in (*_OVERLAY_DRAWS, "stroke")
+                isinstance(effect, (*_OVERLAY_DRAWS, Stroke))
                 for effect in _rendered_effects(layer)
             )
         ):
@@ -1733,8 +1727,8 @@ class Compositor:
         ``draw_drop_shadow()`` already draws the coverage of.
         """
         canvas = _EffectCanvas(self, source, separate)
-        for effect_name in _OVERLAY_DRAWS:
-            self._add_overlay(layer, effect_name, canvas)
+        for kind in _OVERLAY_DRAWS:
+            self._add_overlay(layer, kind, canvas)
 
         # A layer drawn from a fill, or force-redrawn from its vector mask, has
         # no source shape worth tracing -- the stroke follows the mask instead.
@@ -1744,7 +1738,7 @@ class Compositor:
         traced: float | np.ndarray = source.shape
         if traces_mask:
             traced = source.shape_mask
-        elif _is_shape_layer(layer) and utils.readable(layer, "stroke"):
+        elif _is_shape_layer(layer) and utils.readable(layer, Stroke):
             traced = self._path_interior(
                 layer, self._viewport, source.shape_mask, source.shape
             )
@@ -2716,7 +2710,7 @@ class Compositor:
         return color, shape, alpha
 
     def _add_overlay(
-        self, layer: Layer, effect_name: str, canvas: _EffectCanvas
+        self, layer: Layer, kind: type[_OverlayEffect], canvas: _EffectCanvas
     ) -> None:
         """Composite every overlay effect of one kind into the layer.
 
@@ -2732,8 +2726,8 @@ class Compositor:
         when reading its descriptor raises, which is the same degradation one
         step earlier (#826).
         """
-        draw = _OVERLAY_DRAWS[effect_name]
-        for effect in utils.readable(layer, effect_name):
+        draw = _OVERLAY_DRAWS[kind]
+        for effect in utils.readable(layer, kind):
             # The draw is guarded and the coverage arithmetic below is not,
             # which keeps the shared half of this loop -- identical for all
             # three kinds -- out of the clause, so a fault there still
@@ -2747,13 +2741,15 @@ class Compositor:
             except utils.UNREADABLE as error:
                 logger.debug(
                     "Skipping an unreadable %s effect in %s: %s",
-                    effect_name,
+                    kind.__name__,
                     layer,
                     error,
                 )
                 continue
             if fill is None:
-                logger.debug("Skipping undrawable %s effect in %s", effect_name, layer)
+                logger.debug(
+                    "Skipping undrawable %s effect in %s", kind.__name__, layer
+                )
                 continue
             color = paste(self._viewport, layer.bbox, fill, 1.0)
             if shape_e is None:
@@ -3003,9 +2999,9 @@ class Compositor:
         infinity is unreadable too: nothing on the way raises for it, and
         composited it would take every pixel of the canvas with it.
         """
-        shadows = utils.readable(layer, "dropshadow") + [
+        shadows = utils.readable(layer, DropShadow) + [
             glow
-            for glow in utils.readable(layer, "outerglow")
+            for glow in utils.readable(layer, OuterGlow)
             if reach.is_solid_glow(glow)
         ]
         if not shadows:
@@ -3175,7 +3171,7 @@ class Compositor:
             not layer.has_pixels() and utils.has_fill(layer)
         )
         cut: np.ndarray | None = None
-        for effect in utils.readable(layer, "stroke"):
+        for effect in utils.readable(layer, Stroke):
             try:
                 box = stroke_bbox(
                     layer.bbox,
@@ -3226,7 +3222,7 @@ class Compositor:
         # this effect being unreadable. What is inside the second guard is the
         # drawing as well as the reading, so a stroke whose pattern data will
         # not decode is lost here too, rather than taking the document.
-        for effect in utils.readable(layer, "stroke"):
+        for effect in utils.readable(layer, Stroke):
             try:
                 # Effect must happen at the layer viewport, grown so an outset
                 # or centered stroke has room for the part of itself that

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from psd_tools import PSDImage
+from psd_tools.api.effects import GradientOverlay
 from psd_tools.api.layers import Layer
 from psd_tools.composite import paint
 from psd_tools.constants import ColorMode
@@ -68,7 +69,7 @@ def test_vertical_overlay_matches_photoshop(
 
     monkeypatch.setitem(
         sys.modules["psd_tools.composite.composite"]._OVERLAY_DRAWS,
-        "gradientoverlay",
+        GradientOverlay,
         lambda layer, descriptor, channels: paint.draw_gradient_fill(
             layer.bbox, layer._psd.color_mode, descriptor
         ),
