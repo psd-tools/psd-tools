@@ -110,7 +110,7 @@ class Pattern(BaseElement):
         name = read_unicode_string(fp)
         pattern_id = read_pascal_string(fp, encoding="ascii", padding=1)
         color_table = None
-        tail = cls.color_table_tail
+        tail = b"\x00" * 4
         if image_mode == ColorMode.INDEXED:
             color_table = [read_fmt("3B", fp) for i in range(256)]
             tail = read_exact(fp, 4)

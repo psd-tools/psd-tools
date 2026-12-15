@@ -86,3 +86,15 @@ def test_an_indexed_pattern_keeps_the_bytes_after_its_color_table() -> None:
         pattern.write(f)
         raw = f.getvalue()
     assert Pattern.read(io.BytesIO(raw)).color_table_tail == b"\x01\x00\x00\xff"
+
+
+def test_a_non_indexed_pattern_reads_back_a_zero_tail() -> None:
+    pattern = Pattern(
+        data=VirtualMemoryArrayList(
+            channels=[VirtualMemoryArray(), VirtualMemoryArray()]
+        )
+    )
+    with io.BytesIO() as f:
+        pattern.write(f)
+        raw = f.getvalue()
+    assert Pattern.read(io.BytesIO(raw)).color_table_tail == b"\x00" * 4
