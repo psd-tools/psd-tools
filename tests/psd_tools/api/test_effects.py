@@ -1018,3 +1018,26 @@ def test_find_is_deprecated_and_matches_of_type() -> None:
         assert len(list(view.find("stroke", enabled=False))) == 3
     with pytest.warns(DeprecationWarning):
         assert list(view.find("nonsense")) == []
+
+
+@pytest.mark.parametrize(
+    "key, attr, cls",
+    [
+        (b"IrGl", "inner_glow", "InnerGlow"),
+        (b"OrGl", "outer_glow", "OuterGlow"),
+        (b"patternFill", "pattern_overlay", "PatternOverlay"),
+        (b"ChFX", "satin", "Satin"),
+        (b"ebbl", "bevel_emboss", "BevelEmboss"),
+    ],
+)
+def test_single_slot_accessor_returns_its_own_kind(
+    key: bytes, attr: str, cls: str
+) -> None:
+    layer = PSDImage.open(full_name("effects/outside-stroke.psd"))[0]
+    view = layer.effects
+    data = _effects_block(layer)
+    assert data is not None
+    entry = Descriptor(classID=key)
+    entry[Key.Enabled] = Bool(True)
+    data[key] = entry
+    assert type(getattr(view, attr)).__name__ == cls

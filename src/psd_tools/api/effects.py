@@ -257,27 +257,27 @@ class Effects:
 
     @property
     def outer_glow(self) -> "OuterGlow | None":
-        """The listed outer glow, or None."""
+        """The listed outer glow, or None. Enabled or not; see :py:attr:`active`."""
         return next(iter(self.of_type(OuterGlow)), None)
 
     @property
     def inner_glow(self) -> "InnerGlow | None":
-        """The listed inner glow, or None."""
+        """The listed inner glow, or None. Enabled or not; see :py:attr:`active`."""
         return next(iter(self.of_type(InnerGlow)), None)
 
     @property
     def pattern_overlay(self) -> "PatternOverlay | None":
-        """The listed pattern overlay, or None."""
+        """The listed pattern overlay, or None. Enabled or not; see :py:attr:`active`."""
         return next(iter(self.of_type(PatternOverlay)), None)
 
     @property
     def bevel_emboss(self) -> "BevelEmboss | None":
-        """The listed bevel and emboss, or None."""
+        """The listed bevel and emboss, or None. Enabled or not; see :py:attr:`active`."""
         return next(iter(self.of_type(BevelEmboss)), None)
 
     @property
     def satin(self) -> "Satin | None":
-        """The listed satin, or None."""
+        """The listed satin, or None. Enabled or not; see :py:attr:`active`."""
         return next(iter(self.of_type(Satin)), None)
 
     def find(self, name: str, enabled: bool = True) -> Iterator["_Effect"]:

@@ -6,7 +6,7 @@ Changelog
 
 - [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
-  is deprecated and warns; it returns the same effects as before. (#1193)
+  is deprecated and warns; it returns the same effects as before. (#1193, #1257)
 
 - [fix] A gradient saved by a recent Photoshop is drawn with the interpolation method it names:
   Classic, Perceptual or Linear, each with its smoothness. A gradient without a method key
