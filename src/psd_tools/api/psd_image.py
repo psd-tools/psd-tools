@@ -639,7 +639,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `'psdimage'`
         """
-        return self.__class__.__name__.lower()
+        return "psdimage"
 
     @property
     def visible(self) -> bool:

@@ -174,6 +174,47 @@ def test_layer_kind(kind_args: tuple[Any, str]) -> None:
     assert layer.kind == expected
 
 
+def _layer_classes(cls: type[Layer]) -> list[type[Layer]]:
+    return [cls] + [c for sub in cls.__subclasses__() for c in _layer_classes(sub)]
+
+
+KIND_BY_CLASS = {
+    "Group": "group",
+    "Artboard": "artboard",
+    "PixelLayer": "pixel",
+    "SmartObjectLayer": "smartobject",
+    "TypeLayer": "type",
+    "ShapeLayer": "shape",
+    "AdjustmentLayer": "adjustment",
+    "FillLayer": "fill",
+    "SolidColorFill": "solidcolorfill",
+    "PatternFill": "patternfill",
+    "GradientFill": "gradientfill",
+    "BrightnessContrast": "brightnesscontrast",
+    "Curves": "curves",
+    "Exposure": "exposure",
+    "Levels": "levels",
+    "Vibrance": "vibrance",
+    "HueSaturation": "huesaturation",
+    "ColorBalance": "colorbalance",
+    "BlackAndWhite": "blackandwhite",
+    "PhotoFilter": "photofilter",
+    "ChannelMixer": "channelmixer",
+    "ColorLookup": "colorlookup",
+    "Invert": "invert",
+    "Posterize": "posterize",
+    "Threshold": "threshold",
+    "SelectiveColor": "selectivecolor",
+    "GradientMap": "gradientmap",
+}
+
+
+def test_every_layer_class_declares_its_kind() -> None:
+    classes = {c.__name__: c for c in _layer_classes(Layer)[1:]}
+    assert {name: c._kind for name, c in classes.items()} == KIND_BY_CLASS
+    assert all("_kind" in vars(c) for c in classes.values())
+
+
 def test_curves_with_vectormask() -> None:
     layer = PSDImage.open(full_name("layers/curves-with-vectormask.psd"))[0]
     assert layer.kind == "curves"

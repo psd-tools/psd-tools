@@ -94,6 +94,7 @@ from numbers import Integral
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     Literal,
     NamedTuple,
     Protocol,
@@ -311,6 +312,8 @@ def _reencoded(
 class Layer(LayerProtocol):
     """Base class of the layers."""
 
+    _kind: ClassVar[str]
+
     def __init__(
         self,
         parent: "GroupMixin",
@@ -351,12 +354,13 @@ class Layer(LayerProtocol):
         """
         Kind of this layer.
 
-        One of group, pixel, shape, type, smartobject, or psdimage -- the
-        class name without its `layer` suffix.
+        One of group, artboard, pixel, shape, type, smartobject, fill or
+        adjustment, or the lowercase name of a specific fill or adjustment
+        class such as solidcolorfill or curves.
 
         :return: `str`
         """
-        return self.__class__.__name__.lower().replace("layer", "")
+        return self._kind
 
     @property
     def layer_id(self) -> int:
@@ -2365,6 +2369,8 @@ class Group(GroupMixin, Layer):
                 print(layer.name)
     """
 
+    _kind = "group"
+
     def __init__(
         self,
         parent: GroupMixin,
@@ -2714,6 +2720,8 @@ _ARTBOARD_BACKGROUND_KINDS: dict[int, _ArtboardKind] = {
 class Artboard(Group):
     """Artboard is a special kind of group that has a pre-defined viewbox."""
 
+    _kind = "artboard"
+
     @property
     def background(self) -> ArtboardBackground:
         """
@@ -2976,6 +2984,8 @@ class PixelLayer(Layer):
         image = layer.composite()
         image.save('layer.png')
     """
+
+    _kind = "pixel"
 
     @classmethod
     def frompil(
@@ -3254,6 +3264,8 @@ class SmartObjectLayer(Layer):
                 image = Image.open(io.BytesIO(f.read()))
     """
 
+    _kind = "smartobject"
+
     @property
     def smart_object(self) -> SmartObject:
         """
@@ -3304,6 +3316,8 @@ class TypeLayer(Layer):
                 print('%r gets %s' % (substring, font))
                 index += length
     """
+
+    _kind = "type"
 
     def __init__(self, *args: Any):
         super().__init__(*args)
@@ -3444,6 +3458,8 @@ class TypeLayer(Layer):
 class ShapeLayer(Layer):
     """Layer that has drawing in vector mask."""
 
+    _kind = "shape"
+
     def __init__(self, *args: Any):
         super().__init__(*args)
         self._bbox: tuple[int, int, int, int] | None = None
@@ -3523,6 +3539,8 @@ class ShapeLayer(Layer):
 class AdjustmentLayer(Layer):
     """Layer that applies specified image adjustment effect."""
 
+    _kind = "adjustment"
+
     def __init__(self, *args: Any):
         super().__init__(*args)
         self._data = None
@@ -3532,6 +3550,8 @@ class AdjustmentLayer(Layer):
 
 class FillLayer(Layer):
     """Layer that fills the canvas region."""
+
+    _kind = "fill"
 
     def __init__(self, *args: Any):
         super().__init__(*args)
