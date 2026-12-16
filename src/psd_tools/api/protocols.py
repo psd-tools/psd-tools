@@ -550,7 +550,7 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
         ...
 
     def is_updated(self) -> bool:
-        """Return whether the PSD document has been edited."""
+        """Return whether the stored preview no longer matches the layers."""
         ...
 
     def mark_updated(self) -> None:
