@@ -106,7 +106,7 @@ def test_a_type_layer_without_parsed_data_raises_value_error() -> None:
 @pytest.mark.parametrize(
     "first, second, attribute",
     [
-        (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2, "_config"),
+        (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2, "low_level"),
         (Tag.PLACED_LAYER1, Tag.PLACED_LAYER2, "_placed_layer"),
     ],
 )
