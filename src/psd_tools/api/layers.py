@@ -2170,14 +2170,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         self._layers.extend(pending)
         for layer in pending:
             layer._parent = self
-        self._psd._update_record()
-        # Last only because by then the tree is consistent and a caller that
-        # reads a box next recomputes it once.
-        for donor in donors:
-            donor._invalidate_bbox()
-        for layer in pending:
-            layer._invalidate_moved_bbox()
-        self._invalidate_bbox()
+        self._restructured(donors, pending)
 
     def insert(self, index: int, layer: Layer) -> None:
         """
@@ -2206,10 +2199,25 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             donor._layers.remove(layer)  # Skip checks for performance
         self._layers.insert(index, layer)
         layer._parent = self
+        self._restructured([donor] if donor is not None else [], [layer])
+
+    def _restructured(
+        self, donors: Iterable["GroupMixin"], moved: Iterable[Layer]
+    ) -> None:
+        """Record a change of the tree: this group gained or lost ``moved``.
+
+        The one place a structural mutator ends: it recompiles the records,
+        which marks the preview and counts the edit, then drops the boxes of
+        ``donors`` (groups that gave layers up), of this group and its
+        ancestors, and of each moved layer's subtree. Last, because by then
+        the tree is consistent and a caller that reads a box next recomputes
+        it once.
+        """
         self._psd._update_record()
-        if donor is not None:
+        for donor in donors:
             donor._invalidate_bbox()
-        layer._invalidate_moved_bbox()
+        for layer in moved:
+            layer._invalidate_moved_bbox()
         self._invalidate_bbox()
 
     def _reject_cross_document(self, layers: Iterable[Layer]) -> None:
@@ -2235,9 +2243,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             raise ValueError(f"Layer {layer} not found in group {self}")
         self._layers.remove(layer)
         layer._parent = None
-        self._psd._update_record()
-        layer._invalidate_moved_bbox()
-        self._invalidate_bbox()
+        self._restructured([], [layer])
         return self
 
     def pop(self, index: int = -1) -> Layer:
@@ -2266,10 +2272,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         for layer in detached:
             layer._parent = None
         self._layers.clear()
-        self._psd._update_record()
-        for layer in detached:
-            layer._invalidate_moved_bbox()
-        self._invalidate_bbox()
+        self._restructured([], detached)
 
     def index(self, layer: Layer) -> int:
         """
