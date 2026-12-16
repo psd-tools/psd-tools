@@ -378,8 +378,10 @@ def _layer_peak_bytes(
         if layer.mask is None:
             return None
         real = channel == ChannelID.REAL_USER_LAYER_MASK
-        width = layer.mask.data.real_width if real else layer.mask.data.width
-        height = layer.mask.data.real_height if real else layer.mask.data.height
+        width = layer.mask.low_level.real_width if real else layer.mask.low_level.width
+        height = (
+            layer.mask.low_level.real_height if real else layer.mask.low_level.height
+        )
     else:
         width, height = layer.width, layer.height
     if not reads or width < 1 or height < 1:
@@ -632,14 +634,14 @@ def _get_channel(layer: "LayerProtocol", channel: int) -> Image.Image | None:
         if layer.mask is None:
             logger.debug("Layer has no mask.")
             return None
-        width = layer.mask.data.width
-        height = layer.mask.data.height
+        width = layer.mask.low_level.width
+        height = layer.mask.low_level.height
     elif channel == ChannelID.REAL_USER_LAYER_MASK:
         if layer.mask is None:
             logger.debug("Layer has no real mask.")
             return None
-        width = layer.mask.data.real_width
-        height = layer.mask.data.real_height
+        width = layer.mask.low_level.real_width
+        height = layer.mask.low_level.real_height
     else:
         width, height = layer.width, layer.height
 

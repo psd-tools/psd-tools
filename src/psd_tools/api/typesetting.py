@@ -32,6 +32,7 @@ from enum import IntEnum
 from itertools import groupby, pairwise
 from typing import Any, TypeVar, overload
 
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api._descriptor import coerce_scalar, get_scalar
 from psd_tools.constants import FontBaseline, FontCaps, Justification, WritingDirection
 from psd_tools.psd import engine_data
@@ -126,9 +127,12 @@ class FontInfo:
             print(font.postscript_name, font.family, font.style)
     """
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(self, index: int, data: engine_data.Dict) -> None:
         self._index = index
-        self._data = data
+        #: The underlying engine data dictionary.
+        self.low_level = data
 
     @property
     def index(self) -> int:
@@ -138,27 +142,27 @@ class FontInfo:
     @property
     def postscript_name(self) -> str:
         """PostScript name of the font."""
-        return get_scalar(self._data, "Name", str, "")
+        return get_scalar(self.low_level, "Name", str, "")
 
     @property
     def family(self) -> str:
         """Font family name, or empty string if unavailable."""
-        return get_scalar(self._data, "FontFamily", str, "")
+        return get_scalar(self.low_level, "FontFamily", str, "")
 
     @property
     def style(self) -> str:
         """Font style (e.g. 'Bold', 'Italic'), or empty string."""
-        return get_scalar(self._data, "FontStyle", str, "")
+        return get_scalar(self.low_level, "FontStyle", str, "")
 
     @property
     def font_type(self) -> int:
         """Font type identifier."""
-        return get_scalar(self._data, "FontType", int, 0)
+        return get_scalar(self.low_level, "FontType", int, 0)
 
     @property
     def synthetic(self) -> bool:
         """Whether the font is synthetic."""
-        return get_scalar(self._data, "Synthetic", bool, False)
+        return get_scalar(self.low_level, "Synthetic", bool, False)
 
     def __repr__(self) -> str:
         return (
@@ -175,20 +179,23 @@ class CharacterStyle:
     values override defaults.
     """
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(
         self,
         data: engine_data.Dict | dict[str, Any],
         fonts: tuple[FontInfo, ...],
         default: engine_data.Dict | dict[str, Any] | None = None,
     ) -> None:
-        self._data = data
+        #: The underlying engine data dictionary.
+        self.low_level = data
         self._fonts = fonts
         self._default = default
 
     @property
     def font(self) -> FontInfo | None:
         """The :py:class:`FontInfo` object for this run's font."""
-        idx = _scalar(self._data, self._default, "Font", int, None)
+        idx = _scalar(self.low_level, self._default, "Font", int, None)
         if idx is not None and 0 <= idx < len(self._fonts):
             return self._fonts[idx]
         return None
@@ -202,7 +209,7 @@ class CharacterStyle:
     @property
     def font_size(self) -> float:
         """Font size in points."""
-        return _scalar(self._data, self._default, "FontSize", float, 12.0)
+        return _scalar(self.low_level, self._default, "FontSize", float, 12.0)
 
     @property
     def fill_color(self) -> tuple[float, ...] | None:
@@ -210,7 +217,7 @@ class CharacterStyle:
 
         Returns None if no fill color is set.
         """
-        color = self._data.get("FillColor") if self._data else None
+        color = self.low_level.get("FillColor") if self.low_level else None
         if color is None and self._default:
             color = self._default.get("FillColor")
         return _color_tuple(color)
@@ -221,7 +228,7 @@ class CharacterStyle:
 
         Returns None if no stroke color is set.
         """
-        color = self._data.get("StrokeColor") if self._data else None
+        color = self.low_level.get("StrokeColor") if self.low_level else None
         if color is None and self._default:
             color = self._default.get("StrokeColor")
         return _color_tuple(color)
@@ -229,44 +236,44 @@ class CharacterStyle:
     @property
     def fill_flag(self) -> bool:
         """Whether fill is enabled."""
-        return _scalar(self._data, self._default, "FillFlag", bool, True)
+        return _scalar(self.low_level, self._default, "FillFlag", bool, True)
 
     @property
     def stroke_flag(self) -> bool:
         """Whether stroke is enabled."""
-        return _scalar(self._data, self._default, "StrokeFlag", bool, False)
+        return _scalar(self.low_level, self._default, "StrokeFlag", bool, False)
 
     @property
     def faux_bold(self) -> bool:
         """Whether faux bold is enabled."""
-        return _scalar(self._data, self._default, "FauxBold", bool, False)
+        return _scalar(self.low_level, self._default, "FauxBold", bool, False)
 
     @property
     def faux_italic(self) -> bool:
         """Whether faux italic is enabled."""
-        return _scalar(self._data, self._default, "FauxItalic", bool, False)
+        return _scalar(self.low_level, self._default, "FauxItalic", bool, False)
 
     @property
     def underline(self) -> bool:
         """Whether underline is enabled."""
-        return _scalar(self._data, self._default, "Underline", bool, False)
+        return _scalar(self.low_level, self._default, "Underline", bool, False)
 
     @property
     def strikethrough(self) -> bool:
         """Whether strikethrough is enabled."""
-        return _scalar(self._data, self._default, "Strikethrough", bool, False)
+        return _scalar(self.low_level, self._default, "Strikethrough", bool, False)
 
     @property
     def ligatures(self) -> bool:
         """Whether ligatures are enabled."""
-        return _scalar(self._data, self._default, "Ligatures", bool, True)
+        return _scalar(self.low_level, self._default, "Ligatures", bool, True)
 
     @property
     def font_caps(self) -> FontCaps:
         """Font capitalization style."""
         return _safe_enum(
             FontCaps,
-            _scalar(self._data, self._default, "FontCaps", int, 0),
+            _scalar(self.low_level, self._default, "FontCaps", int, 0),
             FontCaps.NORMAL,
         )
 
@@ -275,64 +282,64 @@ class CharacterStyle:
         """Font baseline position."""
         return _safe_enum(
             FontBaseline,
-            _scalar(self._data, self._default, "FontBaseline", int, 0),
+            _scalar(self.low_level, self._default, "FontBaseline", int, 0),
             FontBaseline.NORMAL,
         )
 
     @property
     def tracking(self) -> int:
         """Tracking (letter spacing adjustment)."""
-        return _scalar(self._data, self._default, "Tracking", int, 0)
+        return _scalar(self.low_level, self._default, "Tracking", int, 0)
 
     @property
     def auto_kerning(self) -> bool:
         """Whether auto kerning is enabled."""
-        return _scalar(self._data, self._default, "AutoKern", bool, True)
+        return _scalar(self.low_level, self._default, "AutoKern", bool, True)
 
     @property
     def kerning(self) -> int:
         """Manual kerning value."""
-        return _scalar(self._data, self._default, "Kerning", int, 0)
+        return _scalar(self.low_level, self._default, "Kerning", int, 0)
 
     @property
     def baseline_shift(self) -> float:
         """Baseline shift in points."""
-        return _scalar(self._data, self._default, "BaselineShift", float, 0.0)
+        return _scalar(self.low_level, self._default, "BaselineShift", float, 0.0)
 
     @property
     def horizontal_scale(self) -> float:
         """Horizontal scale (1.0 = 100%)."""
-        return _scalar(self._data, self._default, "HorizontalScale", float, 1.0)
+        return _scalar(self.low_level, self._default, "HorizontalScale", float, 1.0)
 
     @property
     def vertical_scale(self) -> float:
         """Vertical scale (1.0 = 100%)."""
-        return _scalar(self._data, self._default, "VerticalScale", float, 1.0)
+        return _scalar(self.low_level, self._default, "VerticalScale", float, 1.0)
 
     @property
     def auto_leading(self) -> bool:
         """Whether auto leading is enabled."""
-        return _scalar(self._data, self._default, "AutoLeading", bool, True)
+        return _scalar(self.low_level, self._default, "AutoLeading", bool, True)
 
     @property
     def leading(self) -> float:
         """Leading (line spacing) value."""
-        return _scalar(self._data, self._default, "Leading", float, 0.0)
+        return _scalar(self.low_level, self._default, "Leading", float, 0.0)
 
     @property
     def no_break(self) -> bool:
         """Whether no-break is enabled."""
-        return _scalar(self._data, self._default, "NoBreak", bool, False)
+        return _scalar(self.low_level, self._default, "NoBreak", bool, False)
 
     @property
     def tsume(self) -> float:
         """Tsume value for CJK character tightening (0.0-1.0)."""
-        return _scalar(self._data, self._default, "Tsume", float, 0.0)
+        return _scalar(self.low_level, self._default, "Tsume", float, 0.0)
 
     @property
     def language(self) -> int:
         """Language identifier."""
-        return _scalar(self._data, self._default, "Language", int, 0)
+        return _scalar(self.low_level, self._default, "Language", int, 0)
 
     def __repr__(self) -> str:
         return (
@@ -348,12 +355,15 @@ class ParagraphStyle:
     Values are merged with the layer's default paragraph style.
     """
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(
         self,
         data: engine_data.Dict | dict[str, Any],
         default: engine_data.Dict | dict[str, Any] | None = None,
     ) -> None:
-        self._data = data
+        #: The underlying engine data dictionary.
+        self.low_level = data
         self._default = default
 
     @property
@@ -361,71 +371,75 @@ class ParagraphStyle:
         """Text justification / alignment."""
         return _safe_enum(
             Justification,
-            _scalar(self._data, self._default, "Justification", int, 0),
+            _scalar(self.low_level, self._default, "Justification", int, 0),
             Justification.LEFT,
         )
 
     @property
     def first_line_indent(self) -> float:
         """First line indent in points."""
-        return _scalar(self._data, self._default, "FirstLineIndent", float, 0.0)
+        return _scalar(self.low_level, self._default, "FirstLineIndent", float, 0.0)
 
     @property
     def start_indent(self) -> float:
         """Start (left) indent in points."""
-        return _scalar(self._data, self._default, "StartIndent", float, 0.0)
+        return _scalar(self.low_level, self._default, "StartIndent", float, 0.0)
 
     @property
     def end_indent(self) -> float:
         """End (right) indent in points."""
-        return _scalar(self._data, self._default, "EndIndent", float, 0.0)
+        return _scalar(self.low_level, self._default, "EndIndent", float, 0.0)
 
     @property
     def space_before(self) -> float:
         """Space before paragraph in points."""
-        return _scalar(self._data, self._default, "SpaceBefore", float, 0.0)
+        return _scalar(self.low_level, self._default, "SpaceBefore", float, 0.0)
 
     @property
     def space_after(self) -> float:
         """Space after paragraph in points."""
-        return _scalar(self._data, self._default, "SpaceAfter", float, 0.0)
+        return _scalar(self.low_level, self._default, "SpaceAfter", float, 0.0)
 
     @property
     def auto_hyphenate(self) -> bool:
         """Whether auto-hyphenation is enabled."""
-        return _scalar(self._data, self._default, "AutoHyphenate", bool, False)
+        return _scalar(self.low_level, self._default, "AutoHyphenate", bool, False)
 
     @property
     def auto_leading(self) -> float:
         """Auto leading scale (typically 1.2)."""
-        return _scalar(self._data, self._default, "AutoLeading", float, 1.2)
+        return _scalar(self.low_level, self._default, "AutoLeading", float, 1.2)
 
     @property
     def leading_type(self) -> int:
         """Leading type identifier."""
-        return _scalar(self._data, self._default, "LeadingType", int, 0)
+        return _scalar(self.low_level, self._default, "LeadingType", int, 0)
 
     @property
     def word_spacing(self) -> tuple[float, float, float]:
         """Word spacing as (min, desired, max)."""
-        return _triple(_raw(self._data, self._default, "WordSpacing"), (1.0, 1.0, 2.0))
+        return _triple(
+            _raw(self.low_level, self._default, "WordSpacing"), (1.0, 1.0, 2.0)
+        )
 
     @property
     def letter_spacing(self) -> tuple[float, float, float]:
         """Letter spacing as (min, desired, max)."""
         return _triple(
-            _raw(self._data, self._default, "LetterSpacing"), (0.0, 0.0, 0.05)
+            _raw(self.low_level, self._default, "LetterSpacing"), (0.0, 0.0, 0.05)
         )
 
     @property
     def glyph_spacing(self) -> tuple[float, float, float]:
         """Glyph spacing as (min, desired, max)."""
-        return _triple(_raw(self._data, self._default, "GlyphSpacing"), (1.0, 1.0, 1.0))
+        return _triple(
+            _raw(self.low_level, self._default, "GlyphSpacing"), (1.0, 1.0, 1.0)
+        )
 
     @property
     def every_line_composer(self) -> bool:
         """Whether Adobe multi-line composer is enabled."""
-        return _scalar(self._data, self._default, "EveryLineComposer", bool, False)
+        return _scalar(self.low_level, self._default, "EveryLineComposer", bool, False)
 
     def __repr__(self) -> str:
         return f"ParagraphStyle(justification={self.justification.name})"

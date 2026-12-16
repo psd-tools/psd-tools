@@ -261,7 +261,7 @@ def test_multi_effects_replace_single_effects(
     single[Key.Opacity] = UnitFloat(100, Unit.Percent)
     data[single_key] = single
     view = layer.effects
-    assert [effect.descriptor for effect in view] == [single]
+    assert [effect.low_level for effect in view] == [single]
 
     first, second, absent, unflagged = (deepcopy(single) for _ in range(4))
     first[Key.Opacity] = UnitFloat(20, Unit.Percent)
@@ -277,7 +277,7 @@ def test_multi_effects_replace_single_effects(
     kind = getattr(effects, name)
 
     assert [effect.name for effect in view] == [name, name, name]
-    assert [effect.descriptor for effect in view] == [first, second, unflagged]
+    assert [effect.low_level for effect in view] == [first, second, unflagged]
     assert [effect.opacity for effect in view.of_type(kind, active=True)] == [20, 60]
     unfiltered = view.of_type(kind)
     assert [effect.opacity for effect in unfiltered] == [20, 40, 60]
@@ -296,9 +296,9 @@ def test_multi_effects_replace_single_effects(
 
     # Descriptor order does not change which representation wins.
     del data[single_key]
-    assert [effect.descriptor for effect in view] == [first, second, unflagged]
+    assert [effect.low_level for effect in view] == [first, second, unflagged]
     data[single_key] = single
-    assert [effect.descriptor for effect in view] == [first, second, unflagged]
+    assert [effect.low_level for effect in view] == [first, second, unflagged]
 
     multiple[:] = [second]
     assert len(view) == 1
@@ -311,7 +311,7 @@ def test_multi_effects_replace_single_effects(
     assert len(view) == 0
     assert not layer.has_effects(enabled=False)
     del data[multi_key]
-    assert [effect.descriptor for effect in view] == [single]
+    assert [effect.low_level for effect in view] == [single]
 
 
 def test_multi_precedence_preserves_unrelated_and_malformed_effects() -> None:
@@ -341,7 +341,7 @@ def test_multi_precedence_preserves_unrelated_and_malformed_effects() -> None:
     ]
     assert data.tobytes() == raw
     multiple.pop()
-    assert [effect.descriptor for effect in layer.effects] == [shadow, glow]
+    assert [effect.low_level for effect in layer.effects] == [shadow, glow]
     del data[b"frameFXMulti"]
     multiple[:] = [stroke]
     data[b"unknownMulti"] = multiple
@@ -377,7 +377,7 @@ def _forge_unknown_class(layer: Layer, key: bytes, index: int = 0) -> None:
     view, so callers see the forged class on their next access. A snapshot
     would be a list built before the forgery.
     """
-    item = layer.effects._data[key]  # type: ignore[index]
+    item = layer.effects.low_level[key]  # type: ignore[index]
     item = item[index] if isinstance(item, List) else item
     item.classID = b"XXXX"
 
@@ -622,21 +622,21 @@ def test_an_absent_reporting_enum_is_not_fabricated() -> None:
     assert isinstance(stroke, effects.Stroke)
     assert stroke.position == Enum.OutsetFrame
     assert stroke.fill_type == Enum.SolidColor
-    del stroke.descriptor[Key.Style]
-    del stroke.descriptor[Key.PaintType]
+    del stroke.low_level[Key.Style]
+    del stroke.low_level[Key.PaintType]
     assert stroke.position is None
     assert stroke.fill_type is None
 
     glow = psd[3].effects[0]
     assert isinstance(glow, effects.OuterGlow)
     assert glow.glow_type == Enum.SoftMatte
-    del glow.descriptor[Key.GlowTechnique]
+    del glow.low_level[Key.GlowTechnique]
     assert glow.glow_type is None
 
     inner = psd[4].effects[0]
     assert isinstance(inner, effects.InnerGlow)
     assert inner.glow_source == Enum.EdgeGlow
-    del inner.descriptor[Key.InnerGlowSource]
+    del inner.low_level[Key.InnerGlowSource]
     assert inner.glow_source is None
 
     bevel = psd[1].effects[0]
@@ -644,9 +644,9 @@ def test_an_absent_reporting_enum_is_not_fabricated() -> None:
     assert bevel.bevel_type == Enum.SoftMatte
     assert bevel.bevel_style == Enum.InnerBevel
     assert bevel.direction == Enum.StampIn
-    del bevel.descriptor[Key.BevelTechnique]
-    del bevel.descriptor[Key.BevelStyle]
-    del bevel.descriptor[Key.BevelDirection]
+    del bevel.low_level[Key.BevelTechnique]
+    del bevel.low_level[Key.BevelStyle]
+    del bevel.low_level[Key.BevelDirection]
     assert bevel.bevel_type is None
     assert bevel.bevel_style is None
     assert bevel.direction is None
@@ -664,7 +664,7 @@ def test_the_documented_edit_recipe_survives_a_save(tmp_path: Path) -> None:
     back correctly and only raises in ``write()``.
     """
     psd = PSDImage.open(full_name("layer_effects.psd"))
-    psd[6].effects[0].descriptor[Key.Opacity] = UnitFloat(50.0, Unit.Percent)
+    psd[6].effects[0].low_level[Key.Opacity] = UnitFloat(50.0, Unit.Percent)
     psd.mark_updated()
 
     out = tmp_path / "edited.psd"
@@ -758,7 +758,7 @@ def test_an_unrecognised_effect_enum_reads_as_none(
     effect = PSDImage.open(full_name("layer_effects.psd"))[index].effects[0]
     assert isinstance(effect, effect_cls)
     assert getattr(effect, prop) is not None
-    effect.descriptor[key].enum = b"nope"
+    effect.low_level[key].enum = b"nope"
     with caplog.at_level(logging.DEBUG, logger="psd_tools.api._descriptor"):
         assert getattr(effect, prop) is None
     assert "Cannot read" in caplog.text
@@ -875,7 +875,7 @@ def test_effect_blend_mode_reads_the_code_photoshop_writes(
     psd = PSDImage.open(full_name("effects/blend-modes.psd"))
     layer = next(layer for layer in psd if layer.name == f"shadow-{code}")
     effect = next(e for e in layer.effects if isinstance(e, effects.DropShadow))
-    assert effect.descriptor[Key.Mode].enum == code.encode()
+    assert effect.low_level[Key.Mode].enum == code.encode()
     assert effect.blend_mode is expected
 
 
@@ -916,7 +916,7 @@ def test_an_unrecognised_effect_blend_mode_reads_as_normal(
     psd = PSDImage.open(full_name("effects/blend-modes.psd"))
     layer = next(layer for layer in psd if layer.name == layer_name)
     effect = next(e for e in layer.effects if isinstance(e, effect_cls))
-    effect.descriptor[key].enum = b"nope"
+    effect.low_level[key].enum = b"nope"
     with caplog.at_level("DEBUG", logger="psd_tools.api._descriptor"):
         assert getattr(effect, getter) is BlendMode.NORMAL
     assert "Cannot read" in caplog.text
@@ -986,8 +986,8 @@ def test_of_type_and_active_follow_master_switch() -> None:
     on = _stacked_view(master=True)
     assert [s.opacity for s in on.of_type(effects.Stroke, active=True)] == [20, 60]
     assert len(on.active) == 4
-    assert [s.descriptor for s in on.of_type(effects.Stroke)] == [
-        s.descriptor for s in on.strokes
+    assert [s.low_level for s in on.of_type(effects.Stroke)] == [
+        s.low_level for s in on.strokes
     ]
 
     off = _stacked_view(master=False)
@@ -1012,8 +1012,8 @@ def test_find_is_deprecated_and_matches_of_type() -> None:
     view = _stacked_view(master=True)
     with pytest.warns(DeprecationWarning, match="find"):
         found = list(view.find("stroke"))
-    assert [e.descriptor for e in found] == [
-        e.descriptor for e in view.of_type(effects.Stroke, active=True)
+    assert [e.low_level for e in found] == [
+        e.low_level for e in view.of_type(effects.Stroke, active=True)
     ]
     with pytest.warns(DeprecationWarning):
         assert len(list(view.find("stroke", enabled=False))) == 3

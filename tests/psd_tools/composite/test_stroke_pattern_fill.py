@@ -65,7 +65,7 @@ def _render_with_reference(linked: bool, point: list[float]) -> np.ndarray:
     psd = PSDImage.open(full_name("effects/stroke-fills.psd"))
     layer = next(x for x in psd.descendants() if x.name == "pattern")
     layer.tagged_blocks[Tag.REFERENCE_POINT].data = point
-    layer.effects[0].descriptor[b"Lnkd"] = Bool(linked)
+    layer.effects[0].low_level[b"Lnkd"] = Bool(linked)
     return np.asarray(psd.composite(force=True).convert("RGB"), float)
 
 

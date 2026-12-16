@@ -116,7 +116,7 @@ def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
     pytest.importorskip("scipy")
     psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
     desc = next(
-        e.descriptor
+        e.low_level
         for layer in psd.descendants()
         for e in layer.effects
         if layer.name == "classic"

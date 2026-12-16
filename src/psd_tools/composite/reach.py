@@ -60,7 +60,7 @@ def vector_stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
     ):
         return bbox
     try:
-        width = max(math.ceil(vector.stroke_width_px(stroke._data)), 0)
+        width = max(math.ceil(vector.stroke_width_px(stroke.low_level)), 0)
     except (OverflowError, ValueError, TypeError):
         return bbox
     return utils.grow(bbox, width)
@@ -104,7 +104,7 @@ def stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
                 bbox,
                 stroke_bbox(
                     layer.bbox,
-                    effect.descriptor,
+                    effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 ),
@@ -142,7 +142,7 @@ def cast_bbox(
         and stroke.line_alignment is StrokeAlignment.OUTER
     ):
         try:
-            extra = math.ceil(vector.stroke_width_px(stroke._data) * _MITER_EXTRA)
+            extra = math.ceil(vector.stroke_width_px(stroke.low_level) * _MITER_EXTRA)
         except (OverflowError, ValueError, TypeError):
             return bbox
         extra = max(extra, 0)
@@ -164,7 +164,7 @@ def shadow_source(
 
 def is_solid_glow(effect: OuterGlow) -> bool:
     """Whether a glow is painted a solid colour, the only fill drawn for one."""
-    return effect.descriptor.get(Key.Color) is not None
+    return effect.low_level.get(Key.Color) is not None
 
 
 def shadow_reach(

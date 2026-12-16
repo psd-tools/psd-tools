@@ -2,7 +2,7 @@
 Effects module.
 
 Everything here is a read-only view on the layer's effects descriptor; none
-of it has a setter. An effect is changed by editing that ``descriptor`` in
+of it has a setter. An effect is changed by editing its ``low_level`` descriptor in
 place, which is the sanctioned way in, and an edit made that way has to be
 followed by :py:meth:`~psd_tools.PSDImage.mark_updated` --
 nothing else tells the document that its stored preview no longer matches
@@ -11,11 +11,11 @@ its layers::
     from psd_tools.psd.descriptor import UnitFloat
     from psd_tools.terminology import Key, Unit
 
-    layer.effects[0].descriptor[Key.Opacity] = UnitFloat(50.0, Unit.Percent)
+    layer.effects[0].low_level[Key.Opacity] = UnitFloat(50.0, Unit.Percent)
     psd.mark_updated()
 
 In place, because the view is rebuilt on every access: rebinding
-``descriptor`` itself replaces an object the next access throws away.
+``low_level`` itself replaces an object the next access throws away.
 """
 
 import functools
@@ -24,6 +24,7 @@ import warnings
 from collections.abc import Iterator
 from typing import Any, Protocol, Type, TypeVar  # noqa: UP035
 
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api._descriptor import get_blend_mode, get_enum, get_scalar
 from psd_tools.api.protocols import LayerProtocol
 from psd_tools.constants import (
@@ -110,11 +111,13 @@ class Effects:
         )
     """
 
+    _data = deprecated_alias("_data", "low_level", settable=False)
+
     def __init__(self, layer: LayerProtocol):
         self._layer = layer
 
     @property
-    def _data(self) -> Descriptor | None:
+    def low_level(self) -> Descriptor | None:
         """The layer's effects descriptor, or None if there is none to read."""
         for tag in _EFFECTS_TAGS:
             # A block that could not be read is skipped, like a missing one:
@@ -186,7 +189,7 @@ class Effects:
         omits the key already answers. :py:attr:`enabled` answers on the
         same guard rather than raising, and this now matches it.
         """
-        data = self._data
+        data = self.low_level
         if data is None:
             return 100.0
         return get_scalar(data, Key.Scale, float, 100.0)
@@ -201,12 +204,12 @@ class Effects:
 
         :rtype: bool
         """
-        return _master_switch(self._data)
+        return _master_switch(self.low_level)
 
     @property
     def items(self) -> list["_Effect"]:
         """The listed effects, as a new list on every access."""
-        return self._list(self._data)
+        return self._list(self.low_level)
 
     @property
     def active(self) -> list["_Effect"]:
@@ -220,7 +223,7 @@ class Effects:
         :param active: If true, only the effects that are drawn, as
             :py:attr:`active`.
         """
-        data = self._data
+        data = self.low_level
         if active and not _master_switch(data):
             return []
         kind = cls if cls in _TYPES.values() else None
@@ -323,26 +326,29 @@ class Effects:
 class _EffectProtocol(Protocol):
     """Effect protocol."""
 
-    descriptor: Descriptor
+    low_level: Descriptor
     _image_resources: ImageResources
 
 
 class _Effect(_EffectProtocol):
     """Base Effect class.
 
-    A read-only view on one entry of the layer's fx list. ``descriptor`` is
+    A read-only view on one entry of the layer's fx list. ``low_level`` is
     that entry, and the only way to change one; see the module docstring for
     what an edit through it owes the document.
     """
 
+    descriptor = deprecated_alias("descriptor", "low_level")
+
     def __init__(self, descriptor: Descriptor, image_resources: ImageResources):
-        self.descriptor = descriptor
+        #: The effect descriptor. See the module docstring before editing it.
+        self.low_level = descriptor
         self._image_resources = image_resources
 
     @property
     def enabled(self) -> bool:
         """Whether if the effect is enabled."""
-        return get_scalar(self.descriptor, Key.Enabled, bool, False)
+        return get_scalar(self.low_level, Key.Enabled, bool, False)
 
     @property
     def present(self) -> bool:
@@ -351,17 +357,17 @@ class _Effect(_EffectProtocol):
         Photoshop draws an effect by :py:attr:`enabled` alone, so an enabled
         effect can report False here.
         """
-        return get_scalar(self.descriptor, b"present", bool, False)
+        return get_scalar(self.low_level, b"present", bool, False)
 
     @property
     def shown(self) -> bool:
         """Whether if the effect is shown in dialog."""
-        return get_scalar(self.descriptor, b"showInDialog", bool, False)
+        return get_scalar(self.low_level, b"showInDialog", bool, False)
 
     @property
     def opacity(self) -> float:
         """Layer effect opacity in percentage."""
-        return get_scalar(self.descriptor, Key.Opacity, float, 100.0)
+        return get_scalar(self.low_level, Key.Opacity, float, 100.0)
 
     def has_patterns(self) -> bool:
         return isinstance(self, _PatternMixin) and self.pattern is not None
@@ -384,65 +390,65 @@ class _ColorMixin(_EffectProtocol):
     @property
     def color(self) -> Descriptor:
         """Color."""
-        return self.descriptor.get(Key.Color)
+        return self.low_level.get(Key.Color)
 
     @property
     def blend_mode(self) -> BlendMode:
         """Effect blending mode, `NORMAL` where the descriptor does not say."""
-        return get_blend_mode(self.descriptor, Key.Mode, BlendMode.NORMAL)
+        return get_blend_mode(self.low_level, Key.Mode, BlendMode.NORMAL)
 
 
 class _ChokeNoiseMixin(_ColorMixin):
     @property
     def choke(self) -> float:
         """Choke level in percent."""
-        return get_scalar(self.descriptor, Key.ChokeMatte, float, 0.0)
+        return get_scalar(self.low_level, Key.ChokeMatte, float, 0.0)
 
     @property
     def size(self) -> float:
         """Size in pixels."""
-        return get_scalar(self.descriptor, Key.Blur, float, 0.0)
+        return get_scalar(self.low_level, Key.Blur, float, 0.0)
 
     @property
     def noise(self) -> float:
         """Noise level in percent."""
-        return get_scalar(self.descriptor, Key.Noise, float, 0.0)
+        return get_scalar(self.low_level, Key.Noise, float, 0.0)
 
     @property
     def anti_aliased(self) -> bool:
         """Angi-aliased."""
-        return get_scalar(self.descriptor, Key.AntiAlias, bool, False)
+        return get_scalar(self.low_level, Key.AntiAlias, bool, False)
 
     @property
     def contour(self) -> Descriptor:
         """Contour configuration."""
-        return self.descriptor.get(Key.TransferSpec)
+        return self.low_level.get(Key.TransferSpec)
 
 
 class _AngleMixin(_EffectProtocol):
     @property
     def use_global_light(self) -> bool:
         """Using global light."""
-        return get_scalar(self.descriptor, Key.UseGlobalAngle, bool, False)
+        return get_scalar(self.low_level, Key.UseGlobalAngle, bool, False)
 
     @property
     def angle(self) -> float:
         """Angle value."""
         if self.use_global_light:
             return self._image_resources.get_data(Resource.GLOBAL_ANGLE, 30.0)
-        return get_scalar(self.descriptor, Key.LocalLightingAngle, float, 0.0)
+        return get_scalar(self.low_level, Key.LocalLightingAngle, float, 0.0)
 
 
 class _GradientMixin(_EffectProtocol):
     @property
     def gradient(self) -> Descriptor:
         """Gradient configuration."""
-        return self.descriptor.get(Key.Gradient)
+        return self.low_level.get(Key.Gradient)
 
     @property
     def angle(self) -> float:
         """Angle value."""
-        return get_scalar(self.descriptor, Key.Angle, float, 0.0)
+        return get_scalar(self.low_level, Key.Angle, float, 0.0)
 
     @property
     def type(self) -> GradientType | None:
@@ -453,22 +459,22 @@ class _GradientMixin(_EffectProtocol):
         this property from the gradient mixin, while only a gradient writes
         the key.
         """
-        return get_enum(self.descriptor, Key.Type, GradientType)
+        return get_enum(self.low_level, Key.Type, GradientType)
 
     @property
     def reversed(self) -> bool:
         """Reverse flag."""
-        return get_scalar(self.descriptor, Key.Reverse, bool, False)
+        return get_scalar(self.low_level, Key.Reverse, bool, False)
 
     @property
     def dithered(self) -> bool:
         """Dither flag."""
-        return get_scalar(self.descriptor, Key.Dither, bool, False)
+        return get_scalar(self.low_level, Key.Dither, bool, False)
 
     @property
     def offset(self) -> Descriptor:
         """Offset value in Pnt descriptor."""
-        return self.descriptor.get(Key.Offset)
+        return self.low_level.get(Key.Offset)
 
 
 class _PatternMixin(_EffectProtocol):
@@ -481,22 +487,22 @@ class _PatternMixin(_EffectProtocol):
     def pattern(self) -> Descriptor:
         """Pattern config."""
         # TODO: Expose nested property.
-        return self.descriptor.get(b"Ptrn")
+        return self.low_level.get(b"Ptrn")
 
     @property
     def linked(self) -> bool:
         """Linked."""
-        return get_scalar(self.descriptor, b"Lnkd", bool, False)
+        return get_scalar(self.low_level, b"Lnkd", bool, False)
 
     @property
     def angle(self) -> float:
         """Angle value."""
-        return get_scalar(self.descriptor, Key.Angle, float, 0.0)
+        return get_scalar(self.low_level, Key.Angle, float, 0.0)
 
     @property
     def phase(self) -> Descriptor:
         """Phase value in Point."""
-        return self.descriptor.get(b"phase")
+        return self.low_level.get(b"phase")
 
 
 class _ShadowEffect(_Effect, _ChokeNoiseMixin, _AngleMixin):
@@ -505,7 +511,7 @@ class _ShadowEffect(_Effect, _ChokeNoiseMixin, _AngleMixin):
     @property
     def distance(self) -> float:
         """Distance in pixels."""
-        return get_scalar(self.descriptor, Key.Distance, float, 0.0)
+        return get_scalar(self.low_level, Key.Distance, float, 0.0)
 
 
 class _GlowEffect(_Effect, _ChokeNoiseMixin, _GradientMixin):
@@ -514,36 +520,36 @@ class _GlowEffect(_Effect, _ChokeNoiseMixin, _GradientMixin):
     @property
     def glow_type(self) -> GlowTechnique | None:
         """Glow technique, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.GlowTechnique, GlowTechnique)
+        return get_enum(self.low_level, Key.GlowTechnique, GlowTechnique)
 
     @property
     def quality_range(self) -> float:
         """Quality range in percent."""
-        return get_scalar(self.descriptor, Key.InputRange, float, 0.0)
+        return get_scalar(self.low_level, Key.InputRange, float, 0.0)
 
     @property
     def quality_jitter(self) -> float:
         """Quality jitter in percent."""
-        return get_scalar(self.descriptor, Key.ShadingNoise, float, 0.0)
+        return get_scalar(self.low_level, Key.ShadingNoise, float, 0.0)
 
 
 class _OverlayEffect(_Effect):
     @property
     def blend_mode(self) -> BlendMode:
         """Effect blending mode, `NORMAL` where the descriptor does not say."""
-        return get_blend_mode(self.descriptor, Key.Mode, BlendMode.NORMAL)
+        return get_blend_mode(self.low_level, Key.Mode, BlendMode.NORMAL)
 
 
 class _AlignScaleMixin(_EffectProtocol):
     @property
     def scale(self) -> float:
         """Scale value."""
-        return get_scalar(self.descriptor, Key.Scale, float, 1.0)
+        return get_scalar(self.low_level, Key.Scale, float, 1.0)
 
     @property
     def aligned(self) -> bool:
         """Aligned."""
-        return get_scalar(self.descriptor, Key.Alignment, bool, False)
+        return get_scalar(self.low_level, Key.Alignment, bool, False)
 
 
 @register(Klass.DropShadow.value)
@@ -553,7 +559,7 @@ class DropShadow(_ShadowEffect):
     @property
     def layer_knocks_out(self) -> bool:
         """Layers are knocking out."""
-        return get_scalar(self.descriptor, b"layerConceals", bool, False)
+        return get_scalar(self.low_level, b"layerConceals", bool, False)
 
 
 @register(Klass.InnerShadow.value)
@@ -578,7 +584,7 @@ class InnerGlow(_GlowEffect):
     @property
     def glow_source(self) -> GlowSource | None:
         """Elements source, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.InnerGlowSource, GlowSource)
+        return get_enum(self.low_level, Key.InnerGlowSource, GlowSource)
 
 
 @register(Klass.SolidFill.value)
@@ -603,22 +609,22 @@ class Stroke(_Effect, _ColorMixin, _PatternMixin, _GradientMixin):
     @property
     def position(self) -> StrokePosition | None:
         """Position of the stroke, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.Style, StrokePosition)
+        return get_enum(self.low_level, Key.Style, StrokePosition)
 
     @property
     def fill_type(self) -> StrokeFillType | None:
         """Fill type, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.PaintType, StrokeFillType)
+        return get_enum(self.low_level, Key.PaintType, StrokeFillType)
 
     @property
     def size(self) -> float:
         """Size value."""
-        return get_scalar(self.descriptor, Key.SizeKey, float, 0.0)
+        return get_scalar(self.low_level, Key.SizeKey, float, 0.0)
 
     @property
     def overprint(self) -> bool:
         """Overprint flag."""
-        return get_scalar(self.descriptor, b"overprint", bool, False)
+        return get_scalar(self.low_level, b"overprint", bool, False)
 
 
 @register(Klass.BevelEmboss.value)
@@ -628,87 +634,87 @@ class BevelEmboss(_Effect, _AngleMixin):
     @property
     def highlight_mode(self) -> BlendMode:
         """Highlight blending mode, `NORMAL` where the descriptor does not say."""
-        return get_blend_mode(self.descriptor, Key.HighlightMode, BlendMode.NORMAL)
+        return get_blend_mode(self.low_level, Key.HighlightMode, BlendMode.NORMAL)
 
     @property
     def highlight_color(self) -> Descriptor:
         """Highlight color value."""
-        return self.descriptor.get(Key.HighlightColor)
+        return self.low_level.get(Key.HighlightColor)
 
     @property
     def highlight_opacity(self) -> float:
         """Highlight opacity value in percentage."""
-        return get_scalar(self.descriptor, Key.HighlightOpacity, float, 50.0)
+        return get_scalar(self.low_level, Key.HighlightOpacity, float, 50.0)
 
     @property
     def shadow_mode(self) -> BlendMode:
         """Shadow blending mode, `NORMAL` where the descriptor does not say."""
-        return get_blend_mode(self.descriptor, Key.ShadowMode, BlendMode.NORMAL)
+        return get_blend_mode(self.low_level, Key.ShadowMode, BlendMode.NORMAL)
 
     @property
     def shadow_color(self) -> Descriptor:
         """Shadow color value."""
-        return self.descriptor.get(Key.ShadowColor)
+        return self.low_level.get(Key.ShadowColor)
 
     @property
     def shadow_opacity(self) -> float:
         """Shadow opacity value in percentage."""
-        return get_scalar(self.descriptor, Key.ShadowOpacity, float, 50.0)
+        return get_scalar(self.low_level, Key.ShadowOpacity, float, 50.0)
 
     @property
     def bevel_type(self) -> BevelTechnique | None:
         """Bevel technique, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.BevelTechnique, BevelTechnique)
+        return get_enum(self.low_level, Key.BevelTechnique, BevelTechnique)
 
     @property
     def bevel_style(self) -> BevelStyle | None:
         """Bevel style, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.BevelStyle, BevelStyle)
+        return get_enum(self.low_level, Key.BevelStyle, BevelStyle)
 
     @property
     def altitude(self) -> float:
         """Altitude value in angle."""
-        return get_scalar(self.descriptor, Key.LocalLightingAltitude, float, 30.0)
+        return get_scalar(self.low_level, Key.LocalLightingAltitude, float, 30.0)
 
     @property
     def depth(self) -> float:
         """Depth value in percentage."""
-        return get_scalar(self.descriptor, Key.StrengthRatio, float, 0.0)
+        return get_scalar(self.low_level, Key.StrengthRatio, float, 0.0)
 
     @property
     def size(self) -> float:
         """Size value in pixel."""
-        return get_scalar(self.descriptor, Key.Blur, float, 0.0)
+        return get_scalar(self.low_level, Key.Blur, float, 0.0)
 
     @property
     def direction(self) -> BevelDirection | None:
         """Direction, or None where the descriptor does not say."""
-        return get_enum(self.descriptor, Key.BevelDirection, BevelDirection)
+        return get_enum(self.low_level, Key.BevelDirection, BevelDirection)
 
     @property
     def contour(self) -> Descriptor:
         """Contour configuration."""
-        return self.descriptor.get(Key.TransferSpec)
+        return self.low_level.get(Key.TransferSpec)
 
     @property
     def anti_aliased(self) -> bool:
         """Anti-aliased."""
-        return get_scalar(self.descriptor, b"antialiasGloss", bool, False)
+        return get_scalar(self.low_level, b"antialiasGloss", bool, False)
 
     @property
     def soften(self) -> float:
         """Soften value in pixels."""
-        return get_scalar(self.descriptor, Key.Softness, float, 0.0)
+        return get_scalar(self.low_level, Key.Softness, float, 0.0)
 
     @property
     def use_shape(self) -> bool:
         """Using shape."""
-        return get_scalar(self.descriptor, b"useShape", bool, False)
+        return get_scalar(self.low_level, b"useShape", bool, False)
 
     @property
     def use_texture(self) -> bool:
         """Using texture."""
-        return get_scalar(self.descriptor, b"useTexture", bool, False)
+        return get_scalar(self.low_level, b"useTexture", bool, False)
 
 
 @register(Klass.ChromeFX.value)
@@ -718,29 +724,29 @@ class Satin(_Effect, _ColorMixin):
     @property
     def anti_aliased(self) -> bool:
         """Anti-aliased."""
-        return get_scalar(self.descriptor, Key.AntiAlias, bool, False)
+        return get_scalar(self.low_level, Key.AntiAlias, bool, False)
 
     @property
     def inverted(self) -> bool:
         """Inverted."""
-        return get_scalar(self.descriptor, Key.Invert, bool, False)
+        return get_scalar(self.low_level, Key.Invert, bool, False)
 
     @property
     def angle(self) -> float:
         """Angle value in degrees."""
-        return get_scalar(self.descriptor, Key.LocalLightingAngle, float, 0.0)
+        return get_scalar(self.low_level, Key.LocalLightingAngle, float, 0.0)
 
     @property
     def distance(self) -> float:
         """Distance value in pixels."""
-        return get_scalar(self.descriptor, Key.Distance, float, 120.0)
+        return get_scalar(self.low_level, Key.Distance, float, 120.0)
 
     @property
     def size(self) -> float:
         """Size value in pixel."""
-        return get_scalar(self.descriptor, Key.Blur, float, 120.0)
+        return get_scalar(self.low_level, Key.Blur, float, 120.0)
 
     @property
     def contour(self) -> Descriptor:
         """Contour configuration."""
-        return self.descriptor.get(Key.MappingShape)
+        return self.low_level.get(Key.MappingShape)

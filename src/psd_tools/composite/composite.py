@@ -2647,7 +2647,7 @@ class Compositor:
             raise ValueError("Layer does not have stroke data.")
         if viewport is None:
             viewport = self._viewport
-        desc = layer.stroke._data
+        desc = layer.stroke.low_level
         try:
             width = math.ceil(vector.stroke_width_px(desc))
         except OverflowError as error:
@@ -2726,7 +2726,7 @@ class Compositor:
             # fill decodes the pattern's own pixels, and a file whose pattern
             # data is corrupt loses the effect here rather than the document.
             try:
-                fill, shape_e = draw(layer, effect.descriptor, self.channels)
+                fill, shape_e = draw(layer, effect.low_level, self.channels)
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode
             except utils.UNREADABLE as error:
@@ -3132,7 +3132,7 @@ class Compositor:
                     precise=spec.glow_precise,
                 )
             color, _ = paint.draw_solid_color_fill(
-                self._viewport, layer._psd.color_mode, shadow.descriptor
+                self._viewport, layer._psd.color_mode, shadow.low_level
             )
         except utils.UNREADABLE as error:
             logger.debug("Cannot draw a drop shadow of %s: %s", layer, error)
@@ -3166,7 +3166,7 @@ class Compositor:
             try:
                 box = stroke_bbox(
                     layer.bbox,
-                    effect.descriptor,
+                    effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 )
@@ -3174,7 +3174,7 @@ class Compositor:
                     continue
                 traced = self._read_traced(layer, box, traces_mask)
                 _, band, inside = draw_stroke_effect_split(
-                    box, traced, effect.descriptor, layer._psd
+                    box, traced, effect.low_level, layer._psd
                 )
             except utils.UNREADABLE as error:
                 logger.debug("Cannot cut under a stroke effect of %s: %s", layer, error)
@@ -3220,7 +3220,7 @@ class Compositor:
                 # falls outside the layer (#792).
                 bbox = stroke_bbox(
                     layer.bbox,
-                    effect.descriptor,
+                    effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
                 )
@@ -3234,9 +3234,9 @@ class Compositor:
                 color, mask_in_bbox, inside_in_bbox = draw_stroke_effect_split(
                     bbox,
                     shape_in_bbox,
-                    effect.descriptor,
+                    effect.low_level,
                     layer._psd,
-                    paint._pattern_anchor(layer, effect.descriptor, b"Lnkd"),
+                    paint._pattern_anchor(layer, effect.low_level, b"Lnkd"),
                 )
                 opacity = effect.opacity / 100.0
                 blend_mode = effect.blend_mode

@@ -99,7 +99,7 @@ def test_duplicate_pixel_and_mask_edits_are_independent() -> None:
     assert duplicate.mask is not mask
     assert duplicate.mask is not None and mask is not None
     assert duplicate.mask._layer is duplicate
-    assert duplicate.mask._data is duplicate.low_level.mask_data
+    assert duplicate.mask.low_level is duplicate.low_level.mask_data
     assert duplicate.mask.topil().tobytes() == mask.topil().tobytes()  # type: ignore[union-attr]
 
     duplicate.mask.disabled = True
@@ -429,7 +429,7 @@ def test_duplicate_uses_fresh_type_shape_and_smart_object_wrappers() -> None:
     smart_object = smart.smart_object
     smart_copy = smart.duplicate()
     assert smart_copy.smart_object is not smart_object
-    assert smart_copy.smart_object._config is not smart_object._config
+    assert smart_copy.smart_object.low_level is not smart_object.low_level
     assert smart_copy.smart_object._data is smart_object._data
     assert smart_copy.smart_object.unique_id == smart_object.unique_id
 

@@ -20,7 +20,7 @@ def _stroke_content(name: str) -> tuple[PSDImage, Descriptor]:
     psd = PSDImage.open(full_name("stroke.psd"))
     layer = next(x for x in psd if x.name == name)
     assert layer.stroke is not None
-    return psd, layer.stroke._data[b"strokeStyleContent"]
+    return psd, layer.stroke.low_level[b"strokeStyleContent"]
 
 
 def _crop(
@@ -92,7 +92,7 @@ def _forged(width: float) -> PSDImage:
         if other is not layer and not other.is_group():
             other.visible = False
     assert layer.stroke is not None
-    stroke = layer.stroke._data
+    stroke = layer.stroke.low_level
     stroke[b"strokeStyleLineWidth"].value = width
     stroke[b"strokeStyleContent"] = copy.deepcopy(desc)
     stroke[b"strokeStyleContent"][b"Angl"].value = 0.0

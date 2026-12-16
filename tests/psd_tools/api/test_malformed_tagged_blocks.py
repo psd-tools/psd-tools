@@ -106,7 +106,7 @@ def test_a_type_layer_without_parsed_data_raises_value_error() -> None:
 @pytest.mark.parametrize(
     "first, second, attribute",
     [
-        (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2, "_config"),
+        (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2, "low_level"),
         (Tag.PLACED_LAYER1, Tag.PLACED_LAYER2, "_placed_layer"),
     ],
 )
@@ -409,9 +409,9 @@ def test_a_line_with_an_unreadable_scalar_defaults(
 ) -> None:
     line = _origination("stroke.psd", Line)
     if damage == "missing":
-        line._data.pop(key, None)
+        line.low_level.pop(key, None)
     else:
-        line._data[key] = line._data
+        line.low_level[key] = line.low_level
     assert getattr(line, name) == default
 
 
@@ -419,24 +419,24 @@ def test_a_line_with_an_unreadable_scalar_defaults(
 def test_an_origination_with_an_unreadable_type_is_created(damage: str) -> None:
     line = _origination("stroke.psd", Line)
     if damage == "missing":
-        del line._data[b"keyOriginType"]
+        del line.low_level[b"keyOriginType"]
     else:
-        line._data[b"keyOriginType"] = line._data
-    assert type(Origination.create(line._data)) is Origination
+        line.low_level[b"keyOriginType"] = line.low_level
+    assert type(Origination.create(line.low_level)) is Origination
 
 
 def test_an_origination_with_an_unreadable_resolution_is_none() -> None:
     line = _origination("stroke.psd", Line)
     assert line.resolution is not None
-    line._data[b"keyOriginResolution"] = line._data
+    line.low_level[b"keyOriginResolution"] = line.low_level
     assert line.resolution is None
-    del line._data[b"keyOriginResolution"]
+    del line.low_level[b"keyOriginResolution"]
     assert line.resolution is None
 
 
 def test_a_stroke_with_a_mistyped_dash_offset_defaults() -> None:
     stroke = _strokes(PSDImage.open(full_name("layers/shape-layer.psd")))[0]
-    stroke._data[b"strokeStyleLineDashOffset"] = stroke._data
+    stroke.low_level[b"strokeStyleLineDashOffset"] = stroke.low_level
     assert stroke.line_dash_offset == 0.0
 
 
@@ -446,9 +446,9 @@ def test_a_smart_object_with_an_unreadable_resolution_is_none(damage: str) -> No
     layer = next(x for x in psd.descendants() if isinstance(x, SmartObjectLayer))
     smart_object = layer.smart_object
     assert smart_object.resolution is not None
-    assert smart_object._config is not None
+    assert smart_object.low_level is not None
     if damage == "missing":
-        del smart_object._config.data[b"Rslt"]
+        del smart_object.low_level.data[b"Rslt"]
     else:
-        smart_object._config.data[b"Rslt"] = smart_object._config.data
+        smart_object.low_level.data[b"Rslt"] = smart_object.low_level.data
     assert smart_object.resolution is None

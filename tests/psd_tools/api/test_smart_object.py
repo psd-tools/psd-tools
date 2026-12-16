@@ -98,7 +98,7 @@ def _make_data_smart_object(
 
     so = object.__new__(SmartObject)
     so._data = data_mock
-    so._config = config_mock
+    so.low_level = config_mock
     so._placed_layer = None
     return so
 
@@ -125,7 +125,7 @@ def _make_external_smart_object(
 
     so = object.__new__(SmartObject)
     so._data = data_mock
-    so._config = config_mock
+    so.low_level = config_mock
     so._placed_layer = None
     return so
 

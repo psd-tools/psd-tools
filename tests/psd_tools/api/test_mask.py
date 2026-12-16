@@ -109,10 +109,10 @@ def test_update_mask_drops_real_mask(
     mask.real_flags.parameters_applied = True
     assert mask.has_real()
     assert mask.bbox != (
-        mask.data.left,
-        mask.data.top,
-        mask.data.right,
-        mask.data.bottom,
+        mask.low_level.left,
+        mask.low_level.top,
+        mask.low_level.right,
+        mask.low_level.bottom,
     )
 
     if from_array:

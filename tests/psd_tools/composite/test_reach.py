@@ -56,7 +56,7 @@ def test_an_unmeasurable_stroke_falls_back_to_the_layer_box(
     broken = list(layer.effects.of_type(Stroke, active=True))
     assert broken, "the fixture carries the stroke this test breaks"
     for effect in broken:
-        effect.descriptor[Key.SizeKey] = "wide"
+        effect.low_level[Key.SizeKey] = "wide"
 
     with caplog.at_level(logging.DEBUG, logger="psd_tools.composite.reach"):
         assert stroke_reach(layer) == layer.bbox, "measurement gave up"
@@ -74,7 +74,7 @@ def test_an_unmeasurable_stroke_falls_back_to_the_layer_box(
     whole = np.asarray(psd.composite(ignore_preview=True).convert("RGBA"))
     off = PSDImage.open(full_name("effects/outside-stroke.psd"))
     for effect in off[0].effects.of_type(Stroke, active=True):
-        effect.descriptor[Key.Enabled] = False
+        effect.low_level[Key.Enabled] = False
     assert whole[..., 3].any(), "the layer went with its unreadable stroke"
     assert np.array_equal(
         whole, np.asarray(off.composite(ignore_preview=True).convert("RGBA"))
@@ -100,9 +100,9 @@ def test_one_unmeasurable_stroke_keeps_the_reach_of_the_other() -> None:
     outset, inset = list(layer.effects.of_type(Stroke, active=True))
     assert stroke_reach(layer) == (0, -1, 32, 31), "both strokes measured"
 
-    outset.descriptor[Key.SizeKey] = "wide"
+    outset.low_level[Key.SizeKey] = "wide"
     assert stroke_reach(layer) == (1, 0, 31, 30), "the inset stroke's own box"
-    inset.descriptor[Key.SizeKey] = "wide"
+    inset.low_level[Key.SizeKey] = "wide"
     assert stroke_reach(layer) == vector_stroke_reach(layer), "nothing left to measure"
 
 

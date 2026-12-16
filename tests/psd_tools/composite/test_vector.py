@@ -334,7 +334,7 @@ def test_a_stroke_whose_alignment_is_unreadable_is_drawn_centred() -> None:
     psd = PSDImage.open(full_name("effects/stroke-composite.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Plain")
     assert layer.stroke is not None and layer.stroke.line_alignment == "inner"
-    desc = layer.stroke._data
+    desc = layer.stroke.low_level
     centred = vector._draw_path(layer, pen={"color": 255, "width": 3.0})
     assert not np.array_equal(vector.draw_stroke(layer), centred), "inner, for now"
 
@@ -363,7 +363,7 @@ def test_an_outer_stroke_lies_outside_the_path() -> None:
     psd = PSDImage.open(full_name("effects/stroke-composite.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Plain")
     assert layer.stroke is not None and layer.bbox == (20, 19, 122, 121)
-    layer.stroke._data[b"strokeStyleLineAlignment"] = Enumerated(
+    layer.stroke.low_level[b"strokeStyleLineAlignment"] = Enumerated(
         b"strokeStyleLineAlignment", b"strokeStyleAlignOutside"
     )
     assert layer.stroke.line_alignment == "outer"
@@ -394,7 +394,7 @@ def test_a_centred_stroke_survives_negative_document_coordinates() -> None:
     psd = PSDImage.open(full_name("path-operations/combine.psd"))
     layer = psd[0]
     assert layer.stroke is not None
-    layer.stroke._data[b"strokeStyleLineAlignment"] = Enumerated(
+    layer.stroke.low_level[b"strokeStyleLineAlignment"] = Enumerated(
         b"strokeStyleLineAlignment", b"strokeStyleAlignCenter"
     )
     assert layer.stroke.line_alignment == "center"
@@ -421,7 +421,7 @@ def test_an_inner_stroke_wider_than_half_the_shape_has_no_hole() -> None:
     psd = PSDImage.open(full_name("effects/stroke-composite.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Plain")
     assert layer.stroke is not None and layer.stroke.line_alignment == "inner"
-    desc = layer.stroke._data
+    desc = layer.stroke.low_level
     unit = desc[b"strokeStyleLineWidth"].unit
     viewport = (12, 11, 130, 129)
     fill = vector.draw_vector_mask(layer, viewport)[:, :, 0]
@@ -615,7 +615,7 @@ def _forged_pathless_stroke(disable_stroke: bool = False) -> tuple[PSDImage, Lay
     assert vm.initial_fill_rule == 1 and len(vm.paths) == 0
 
     if disable_stroke:
-        layer.stroke._data[b"strokeEnabled"] = Bool(False)
+        layer.stroke.low_level[b"strokeEnabled"] = Bool(False)
         assert not layer.stroke.enabled
     return psd, layer
 
@@ -1154,7 +1154,7 @@ def test_an_open_subpath_does_not_disable_the_solid_inner_band() -> None:
     layer = next(x for x in psd.descendants() if x.name == "Plain")
     assert layer.stroke is not None
     _with_open_line(layer)
-    desc = layer.stroke._data
+    desc = layer.stroke.low_level
     desc[b"strokeStyleLineWidth"] = UnitFloat(
         value=60.0, unit=desc[b"strokeStyleLineWidth"].unit
     )

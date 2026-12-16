@@ -91,7 +91,7 @@ def _stroke_render(layer_name: str, edit: Mutation) -> np.ndarray:
     psd = PSDImage.open(full_name("stroke.psd"))
     layer = next(x for x in psd if x.name == layer_name)
     assert layer.stroke is not None
-    edit(layer.stroke._data)
+    edit(layer.stroke.low_level)
     return np.asarray(_reopened(psd).composite(ignore_preview=True, force=True))
 
 

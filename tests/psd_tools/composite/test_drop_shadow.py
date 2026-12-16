@@ -306,7 +306,7 @@ def _forge_shadow(layer: Layer, angle: float = 90.0, **values: float) -> Descrip
 
 
 def _shadow_descriptor(layer: Layer) -> Descriptor:
-    return next(iter(layer.effects.of_type(DropShadow, active=True))).descriptor
+    return next(iter(layer.effects.of_type(DropShadow, active=True))).low_level
 
 
 def test_layer_opacity_fades_the_drop_shadow_with_the_layer() -> None:
@@ -731,7 +731,7 @@ def _rendered(mutate: Callable[[Descriptor], Any]) -> np.ndarray:
     psd = PSDImage.open(full_name("layer_comps.psb"))
     for layer in psd.descendants():
         for effect in list(layer.effects.of_type(DropShadow, active=True)):
-            mutate(effect.descriptor)
+            mutate(effect.low_level)
     color, _, alpha = composite(psd)
     return np.concatenate((color, alpha), axis=2)
 
@@ -781,8 +781,8 @@ def test_a_shadow_canvas_over_the_budget_is_dropped() -> None:
         for layer in psd.descendants()
         for e in layer.effects.of_type(DropShadow, active=True)
     )
-    effect.descriptor[Key.Blur] = Double(250.0)
-    effect.descriptor[Key.ChokeMatte] = Double(50.0)
+    effect.low_level[Key.Blur] = Double(250.0)
+    effect.low_level[Key.ChokeMatte] = Double(50.0)
     psd.max_alloc_bytes = 4 << 20
     color, _, alpha = composite(psd)
     disabled = _rendered(_setting(Key.Enabled, False))
@@ -896,7 +896,7 @@ def test_drop_shadows_render_to_photoshops_preview(
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
         for effect in list(layer.effects.of_type(DropShadow, active=True)):
-            effect.descriptor[Key.Enabled] = False
+            effect.low_level[Key.Enabled] = False
     assert _error(unshadowed, region) >= without, "the region has no shadow"
     assert error <= bound
 
@@ -923,7 +923,7 @@ def test_a_redrawn_shape_casts_its_shadow_from_fill_and_stroke(filename: str) ->
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
         for effect in list(layer.effects.of_type(DropShadow, active=True)):
-            effect.descriptor[Key.Enabled] = False
+            effect.low_level[Key.Enabled] = False
     assert _error(unshadowed, None, force=True) >= 1e-2, "the file has no shadow"
 
 
@@ -931,13 +931,13 @@ def _hollow(edit: Callable[[Descriptor], Any]) -> Layer:
     psd = PSDImage.open(full_name("effects/drop-shadow-stroke-hollow.psd"))
     layer = next(x for x in psd.descendants() if x.kind == "shape")
     assert layer.stroke is not None
-    edit(layer.stroke._data)
+    edit(layer.stroke.low_level)
     return layer
 
 
 def _unshadowed(layer: Layer) -> Layer:
     for effect in list(layer.effects.of_type(DropShadow, active=True)):
-        effect.descriptor[Key.Enabled] = False
+        effect.low_level[Key.Enabled] = False
     return layer
 
 
@@ -998,7 +998,7 @@ def test_a_stroke_band_over_no_silhouette_is_all_beside_it() -> None:
     psd = PSDImage.open(full_name("effects/drop-shadow-stroke-effect-knockout.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Layer 1")
     for effect in layer.effects.of_type(Stroke, active=True):
-        effect.descriptor[Key.Style] = Enumerated(b"FStl", b"InsF")
+        effect.low_level[Key.Style] = Enumerated(b"FStl", b"InsF")
     box = psd.viewbox
     height, width = box[3] - box[1], box[2] - box[0]
     compositor = Compositor(
@@ -1067,7 +1067,7 @@ def _grid_renders(filename: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     unshadowed = PSDImage.open(full_name(filename))
     for layer in unshadowed.descendants():
         for effect in list(layer.effects.of_type(DropShadow, active=True)):
-            effect.descriptor[Key.Enabled] = False
+            effect.low_level[Key.Enabled] = False
     return reference, shadowed, composite(unshadowed)[0][:, :, :3]
 
 
@@ -1147,7 +1147,7 @@ def test_a_drop_shadow_that_paints_nothing_is_not_read(effect_opacity: float) ->
     shadow = cast(
         DropShadow, next(iter(layer.effects.of_type(DropShadow, active=True)))
     )
-    shadow.descriptor[Key.Opacity] = Double(effect_opacity)
+    shadow.low_level[Key.Opacity] = Double(effect_opacity)
     assert compositor._read_drop_shadow(layer, shadow, layer.bbox, False, 1.0) is None
 
 
