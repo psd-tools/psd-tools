@@ -120,11 +120,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             layer_image = layer.composite()
     """
 
-    _record = deprecated_alias("PSDImage", "_record", "low_level")
+    _record = deprecated_alias("_record", "low_level")
 
     def __init__(self, data: PSD):
         if not isinstance(data, PSD):
             raise TypeError(f"Expected PSD instance, got {type(data).__name__}")
+        #: The underlying :py:class:`~psd_tools.psd.PSD`. Mutating it is outside the API contract.
         self.low_level = data
         self._layers: list[layers.Layer] = []
         self._compatibility_mode = CompatibilityMode.DEFAULT

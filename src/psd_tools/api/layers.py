@@ -361,12 +361,12 @@ class Layer(LayerProtocol):
     The underlying :py:class:`~psd_tools.psd.layer_and_mask.LayerRecord` is
     available as ``low_level``. It is for inspection: mutating it is outside the
     API contract, and nothing is invalidated automatically. Call
-    :py:meth:`PSDImage.mark_updated` after changing it.
+    :py:meth:`~psd_tools.PSDImage.mark_updated` after changing it.
     """
 
     _kind: ClassVar[str]
 
-    _record = deprecated_alias("Layer", "_record", "low_level")
+    _record = deprecated_alias("_record", "low_level")
 
     def __init__(
         self,
@@ -376,6 +376,8 @@ class Layer(LayerProtocol):
     ):
         self._psd = parent._psd
         self._parent: GroupMixinProtocol | None = parent
+        #: The underlying :py:class:`~psd_tools.psd.layer_and_mask.LayerRecord`.
+        #: Mutating it is outside the API contract.
         self.low_level = record
         self._channels = channels
 

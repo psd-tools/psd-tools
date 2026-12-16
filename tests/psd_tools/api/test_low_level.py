@@ -30,7 +30,7 @@ def test_psdimage_record_warns_and_forwards(psd: PSDImage) -> None:
 
 def test_layer_record_warns_and_forwards(psd: PSDImage) -> None:
     layer = next(iter(psd))
-    with pytest.warns(DeprecationWarning, match="Layer.low_level"):
+    with pytest.warns(DeprecationWarning, match="PixelLayer.low_level"):
         assert layer._record is layer.low_level
 
 

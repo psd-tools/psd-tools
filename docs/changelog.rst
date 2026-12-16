@@ -9,7 +9,7 @@ Changelog
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
 - [api] Add ``PSDImage.low_level`` and ``Layer.low_level`` for the underlying
   ``psd_tools.psd`` structures. ``PSDImage._record`` and ``Layer._record`` still work
-  but now warn; use ``low_level``. (#1226)
+  but now warn; use ``low_level``. (#1226, #1271)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``
