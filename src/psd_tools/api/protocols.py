@@ -544,12 +544,25 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
         """Return whether the document has real merged data."""
         ...
 
+    @property
+    def revision(self) -> int:
+        """Count of edits made to the document."""
+        ...
+
     def is_updated(self) -> bool:
-        """Return whether the PSD document has been edited."""
+        """Return whether the stored preview no longer matches the layers."""
         ...
 
     def mark_updated(self) -> None:
         """Mark the PSD document as edited, so its stored preview stops being trusted."""
+        ...
+
+    def _mark_edited(self) -> None:
+        """Count an edit that leaves the rendered pixels unchanged."""
+        ...
+
+    def _layer_pixels_stale(self) -> bool:
+        """Return whether a layer's stored pixels may be outdated."""
         ...
 
     def _update_record(self) -> None:

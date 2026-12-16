@@ -123,7 +123,10 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         self._layers: list[layers.Layer] = []
         self._compatibility_mode = CompatibilityMode.DEFAULT
         self._background_color: float | tuple[float, ...] | None = None
-        self._updated: bool = False  # See mark_updated() for what this gates.
+        # See revision, mark_updated() and is_updated().
+        self._revision: int = 0
+        self._visual_revision: int = 0
+        self._preview_revision: int = 0
         self._max_alloc_bytes: AllocBudget | None = None  # See max_alloc_bytes.
         # Whether the merged image data's first alpha channel holds the
         # composite's transparency. The layer count records this as a negative
@@ -391,6 +394,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             # TODO: Set a `has_composite` flag in VersionInfo resource.
             try:
                 self._update_preview()
+                self._preview_revision = self._visual_revision
             except ImportError as e:
                 logger.warning(
                     "Failed to update preview image: %s. "
@@ -520,7 +524,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                 or custom_backdrop
             )
             and self.has_preview()
-            and not self.is_updated()
+            and not self._layer_pixels_stale()
         ):
             result = self.topil(apply_icc=apply_icc)
             if result is None:
@@ -554,10 +558,10 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         Mark the document's stored preview as stale.
 
         While marked, :py:meth:`save` regenerates the flattened preview from
-        the layers, :py:meth:`composite` re-renders instead of returning the
-        stored preview, and :py:meth:`Layer.composite()
-        <psd_tools.api.layers.Layer.composite>` redraws vectors instead of
-        using a layer's stored pixels.
+        the layers. Until the document is reopened, :py:meth:`composite`
+        re-renders instead of returning the stored preview, and
+        :py:meth:`Layer.composite() <psd_tools.api.layers.Layer.composite>`
+        redraws vectors instead of using a layer's stored pixels.
 
         Call this after an edit this API cannot see, such as one through an
         effect's ``descriptor``, a layer's ``tagged_blocks``, or any other
@@ -568,21 +572,49 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         and typesetting), the ``_data`` of an adjustment or fill layer, and a
         group's bbox keep the record they read.
 
-        Nothing clears the flag, ``save()`` included. It lives on the
-        :py:class:`PSDImage`, so reach it there rather than through
-        ``Layer.parent``.
+        :py:meth:`save` clears the preview's staleness once it has regenerated
+        it. It lives on the :py:class:`PSDImage`, so reach it there rather than
+        through ``Layer.parent``.
         """
-        self._updated = True
+        self._revision += 1
+        self._visual_revision = self._revision
+
+    def _mark_edited(self) -> None:
+        """Count an edit that leaves the rendered pixels as they were."""
+        self._revision += 1
+
+    @property
+    def revision(self) -> int:
+        """
+        Number of edits made to the document since it was opened.
+
+        Increases by at least one on every edit made through this API and on
+        every :py:meth:`mark_updated`, including edits that leave the rendered
+        pixels unchanged such as renaming a layer, but not on a runtime setting such
+        as :py:attr:`max_alloc_bytes`. It is not stored in the file.
+        To track unsaved changes, remember the value at the save point and
+        compare.
+
+        :return: `int`
+        """
+        return self._revision
 
     def is_updated(self) -> bool:
         """
-        Return whether the document has been edited.
+        Return whether the stored preview no longer matches the layers.
 
-        See :py:meth:`mark_updated` for what sets this and what it gates.
+        Set by an edit that changes rendered pixels, and cleared by
+        :py:meth:`save` once it has regenerated the preview, so it gates only
+        whether :py:meth:`save` regenerates. Use :py:attr:`revision` to
+        ask whether the document changed at all.
 
         :return: `bool`
         """
-        return self._updated
+        return self._visual_revision != self._preview_revision
+
+    def _layer_pixels_stale(self) -> bool:
+        """Whether any edit since opening may have outdated a layer's stored pixels."""
+        return self._visual_revision != 0
 
     @property
     def parent(self) -> None:

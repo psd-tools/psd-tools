@@ -315,9 +315,15 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def _mutates(
-    *, bbox: Literal["up", "subtree", "both"] | None = None, on_change: bool = True
+    *,
+    bbox: Literal["up", "subtree", "both"] | None = None,
+    on_change: bool = True,
+    visual: bool = True,
 ) -> Callable[[_F], _F]:
-    """Mark the preview stale and drop the bbox caches a mutator invalidates.
+    """Count the edit, mark the preview stale and drop the bbox caches it invalidates.
+
+    With ``visual`` false the edit leaves the rendered pixels alone, so it counts
+    toward the revision without marking the preview.
 
     With ``on_change``, the decorated property setter acts only when the
     property reads differently afterwards. ``bbox`` names the direction:
@@ -332,7 +338,10 @@ def _mutates(
             result = fn(self, *args, **kwargs)
             if on_change and getattr(self, fn.__name__) == before:
                 return result
-            self._psd.mark_updated()
+            if visual:
+                self._psd.mark_updated()
+            else:
+                self._psd._mark_edited()
             if bbox in ("up", "both"):
                 self._invalidate_bbox()
             if bbox in ("subtree", "both") and isinstance(self, Layer):
@@ -372,6 +381,7 @@ class Layer(LayerProtocol):
         )
 
     @name.setter
+    @_mutates(visual=False)
     def name(self, value: str) -> None:
         if len(value) >= 256:
             raise ValueError(
@@ -1054,6 +1064,7 @@ class Layer(LayerProtocol):
                 self._stroke = Stroke(stroke)
         return self._stroke
 
+    @_mutates(visual=False, on_change=False)
     def lock(self, lock_flags: int = ProtectedFlags.COMPLETE) -> None:
         """
         Locks a layer accordind to the combination of flags.
@@ -1221,7 +1232,7 @@ class Layer(LayerProtocol):
         from psd_tools.composite import composite_pil  # noqa: PLC0415
 
         viewport = self._composite_viewport(viewport, include_effects)
-        if self._psd.is_updated():
+        if self._psd._layer_pixels_stale():
             force = True
 
         return composite_pil(
@@ -2494,6 +2505,7 @@ class Group(GroupMixin, Layer):
         return self._setting.kind == SectionDivider.OPEN_FOLDER
 
     @open_folder.setter
+    @_mutates(visual=False)
     def open_folder(self, value: bool) -> None:
         """
         Set whether the group is an open folder.
@@ -2503,10 +2515,7 @@ class Group(GroupMixin, Layer):
         if self._setting is None:
             raise ValueError("Section divider setting is missing.")
         kind = SectionDivider.OPEN_FOLDER if value else SectionDivider.CLOSED_FOLDER
-        current_kind = self._setting.kind
-        if current_kind != kind:
-            self._setting.kind = kind
-            # This change does not affect pixel data, so no need to mark PSD as updated.
+        self._setting.kind = kind
 
     def is_group(self) -> bool:
         """

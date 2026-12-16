@@ -620,6 +620,8 @@ _NOT_MUTATORS = {
 
 
 # Setters off the layer tree, exercised by their own tests below.
+# A runtime setting, not document content: it does not count as an edit.
+_UNCOUNTED = {"PSDImage.max_alloc_bytes"}
 _OWN_TESTS = {"VectorMask.initial_fill_rule"}
 
 
@@ -720,9 +722,11 @@ def test_mutator_keeps_derived_state_coherent(
         setup(psd)
     assert not psd.is_updated()
     before = _prime(psd)
+    revision = psd.revision
 
     act(psd)
 
+    assert psd.revision > revision or key in _UNCOUNTED
     assert psd.is_updated() is visual
     assert all(memo == fresh for memo, fresh in _mask_views(psd).values())
     cached, fresh = _cached_and_fresh(psd, before)

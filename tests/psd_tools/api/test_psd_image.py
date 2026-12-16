@@ -403,6 +403,62 @@ def test_is_updated() -> None:
     assert psd.is_updated()
 
 
+def test_revision_counts_every_edit_but_only_visual_ones_stale_the_preview() -> None:
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    assert psd.revision == 0
+
+    psd[0].name = "renamed"
+    assert psd.revision == 1
+    assert not psd.is_updated()
+
+    psd[0].visible = not psd[0].visible
+    assert psd.revision == 2
+    assert psd.is_updated()
+
+    psd[0].name = "renamed"  # no change, no count
+    assert psd.revision == 2
+
+
+def test_save_clears_preview_staleness_but_not_the_revision(tmp_path: Path) -> None:
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    psd[0].visible = False
+    revision = psd.revision
+    assert psd.is_updated()
+
+    psd.save(tmp_path / "out.psd")
+
+    assert not psd.is_updated()
+    assert psd.revision == revision
+    psd[0].visible = True
+    assert psd.is_updated()
+
+
+def test_composite_still_renders_after_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("aggdraw")
+    calls: list[Any] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Image.Image:
+        calls.append((args, kwargs))
+        return Image.new("RGBA", (1, 1))
+
+    monkeypatch.setattr("psd_tools.composite.composite_pil", spy)
+    psd = PSDImage.open(full_name("hidden-groups.psd"))
+    layer = next(layer for layer in psd.descendants() if not layer.is_group())
+    psd[0].visible = False
+    psd.save(tmp_path / "out.psd")
+    assert not psd.is_updated()
+
+    layer.composite()
+    assert calls[-1][0][5] is True  # force
+
+    calls.clear()
+    psd.composite()
+    assert len(calls) == 1
+
+
 def test_mark_updated_after_an_out_of_contract_edit() -> None:
     """``mark_updated()`` is how an edit the API cannot see gets counted.
 
