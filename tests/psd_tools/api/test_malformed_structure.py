@@ -69,7 +69,7 @@ def test_a_malformed_artboard_rect_raises_value_error(damage: Any) -> None:
     psd = PSDImage.open(full_name("artboard-bgcolor.psd"))
     artboard = next(x for x in psd.descendants() if isinstance(x, Artboard))
     for key in (Tag.ARTBOARD_DATA1, Tag.ARTBOARD_DATA2, Tag.ARTBOARD_DATA3):
-        data = artboard._record.tagged_blocks.get_data(key)
+        data = artboard.low_level.tagged_blocks.get_data(key)
         if data is not None:
             damage(data)
     artboard._bbox = None

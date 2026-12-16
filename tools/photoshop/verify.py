@@ -157,7 +157,7 @@ def _case(layer: Any, case: dict[str, Any]) -> list[str]:
 
 def _effects_descriptor(layer: Any) -> Any:
     """Return the layer's effects descriptor, read as stored; empty when it has none."""
-    blocks = layer._record.tagged_blocks
+    blocks = layer.low_level.tagged_blocks
     for tag in EFFECT_TAGS:
         data = blocks.get_data(tag) if tag in blocks else None
         if data is not None:

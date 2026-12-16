@@ -42,7 +42,7 @@ Import convention: internal code imports from the defining module
 ### Layer Tree and Records
 
 `PSDImage` rebuilds the layer tree from the flat record list. For 16- and 32-bit files
-read records through `psd._record._get_layer_info()`, not `layer_info`. Details:
+read records through `psd.low_level._get_layer_info()`, not `layer_info`. Details:
 [docs/architecture.rst](docs/architecture.rst).
 
 ### BaseElement and attrs
@@ -58,8 +58,8 @@ Metadata lives in tagged blocks keyed by a 4-byte `Tag`; a registry maps tags to
 classes via `@register(Tag.FOO)`.
 
 ```python
-if Tag.UNICODE_LAYER_NAME in layer._record.tagged_blocks:
-    name = layer._record.tagged_blocks.get_data(Tag.UNICODE_LAYER_NAME)
+if Tag.UNICODE_LAYER_NAME in layer.low_level.tagged_blocks:
+    name = layer.low_level.tagged_blocks.get_data(Tag.UNICODE_LAYER_NAME)
 ```
 
 ### Key Files

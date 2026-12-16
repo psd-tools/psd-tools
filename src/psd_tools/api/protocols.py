@@ -117,7 +117,7 @@ class LayerProtocol(Protocol):
 
     # Internal attributes accessed by related classes
     # Note: _psd uses Any to allow both PSDImage and PSDProtocol without conflicts
-    _record: LayerRecord
+    low_level: LayerRecord
     _channels: ChannelDataList
     _psd: "PSDProtocol"
 
@@ -452,7 +452,7 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
     """
 
     # Internal attributes accessed by related classes
-    _record: PSD  # psd_tools.psd.PSD
+    low_level: PSD  # psd_tools.psd.PSD
     _max_alloc_bytes: int | Literal["unlimited"] | None  # See PSDImage.max_alloc_bytes.
 
     @property

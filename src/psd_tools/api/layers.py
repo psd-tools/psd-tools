@@ -113,6 +113,7 @@ from PIL import Image, ImageChops
 
 import psd_tools.psd.engine_data as engine_data
 from psd_tools.api import numpy_io, pil_io
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api._resources import ResourceTransfer
 from psd_tools.api.effects import Effects, _kind_by_name
 from psd_tools.api.mask import Mask
@@ -354,9 +355,18 @@ def _mutates(
 
 
 class Layer(LayerProtocol):
-    """Base class of the layers."""
+    """
+    Base class of the layers.
+
+    The underlying :py:class:`~psd_tools.psd.layer_and_mask.LayerRecord` is
+    available as ``low_level``. It is for inspection: mutating it is outside the
+    API contract, and nothing is invalidated automatically. Call
+    :py:meth:`~psd_tools.PSDImage.mark_updated` after changing it.
+    """
 
     _kind: ClassVar[str]
+
+    _record = deprecated_alias("_record", "low_level")
 
     def __init__(
         self,
@@ -366,7 +376,9 @@ class Layer(LayerProtocol):
     ):
         self._psd = parent._psd
         self._parent: GroupMixinProtocol | None = parent
-        self._record = record
+        #: The underlying :py:class:`~psd_tools.psd.layer_and_mask.LayerRecord`.
+        #: Mutating it is outside the API contract.
+        self.low_level = record
         self._channels = channels
 
     @property
@@ -376,8 +388,8 @@ class Layer(LayerProtocol):
 
         :return: `str`
         """
-        return self._record.tagged_blocks.get_data(
-            Tag.UNICODE_LAYER_NAME, self._record.name
+        return self.low_level.tagged_blocks.get_data(
+            Tag.UNICODE_LAYER_NAME, self.low_level.name
         )
 
     @name.setter
@@ -389,10 +401,10 @@ class Layer(LayerProtocol):
             )
         try:
             value.encode("macroman")
-            self._record.name = value
+            self.low_level.name = value
         except UnicodeEncodeError:
-            self._record.name = "?"
-        self._record.tagged_blocks.set_data(Tag.UNICODE_LAYER_NAME, value)
+            self.low_level.name = "?"
+        self.low_level.tagged_blocks.set_data(Tag.UNICODE_LAYER_NAME, value)
 
     @property
     def kind(self) -> str:
@@ -447,7 +459,7 @@ class Layer(LayerProtocol):
 
     def _records(self) -> Iterator[LayerRecord]:
         """Yield the low-level records this layer occupies in a layer list."""
-        yield self._record
+        yield self.low_level
 
     @property
     def visible(self) -> bool:
@@ -456,7 +468,7 @@ class Layer(LayerProtocol):
 
         :return: `bool`
         """
-        return self._record.flags.visible
+        return self.low_level.flags.visible
 
     @visible.setter
     @_mutates(bbox="both")
@@ -464,7 +476,7 @@ class Layer(LayerProtocol):
         # Up: every ancestor's union gains or loses this layer. Down:
         # ``Group.extract_bbox()`` filters children through ``is_visible()``,
         # which walks up the parent chain (#819).
-        self._record.flags.visible = bool(value)
+        self.low_level.flags.visible = bool(value)
 
     def is_visible(self) -> bool:
         """
@@ -485,14 +497,14 @@ class Layer(LayerProtocol):
 
         :return: int
         """
-        return self._record.opacity
+        return self.low_level.opacity
 
     @opacity.setter
     @_mutates()
     def opacity(self, value: int) -> None:
         if not (0 <= value <= 255):
             raise ValueError(f"Opacity must be in range [0, 255], got {value}")
-        self._record.opacity = int(value)
+        self.low_level.opacity = int(value)
 
     @property
     def parent(self) -> GroupMixinProtocol | None:
@@ -540,14 +552,14 @@ class Layer(LayerProtocol):
 
         :return: :py:class:`~psd_tools.constants.BlendMode`.
         """
-        return self._record.blend_mode
+        return self.low_level.blend_mode
 
     @blend_mode.setter
     @_mutates()
     def blend_mode(self, value: bytes | str | BlendMode) -> None:
         if isinstance(value, str):
             value = value.encode("ascii")
-        self._record.blend_mode = BlendMode(value)
+        self.low_level.blend_mode = BlendMode(value)
 
     @property
     def left(self) -> int:
@@ -556,14 +568,14 @@ class Layer(LayerProtocol):
 
         :return: int
         """
-        return self._record.left
+        return self.low_level.left
 
     @left.setter
     @_mutates(bbox="up")
     def left(self, value: int) -> None:
         w = self.width
-        self._record.left = int(value)
-        self._record.right = int(value) + w
+        self.low_level.left = int(value)
+        self.low_level.right = int(value) + w
 
     @property
     def top(self) -> int:
@@ -572,14 +584,14 @@ class Layer(LayerProtocol):
 
         :return: int
         """
-        return self._record.top
+        return self.low_level.top
 
     @top.setter
     @_mutates(bbox="up")
     def top(self, value: int) -> None:
         h = self.height
-        self._record.top = int(value)
-        self._record.bottom = int(value) + h
+        self.low_level.top = int(value)
+        self.low_level.bottom = int(value) + h
 
     @property
     def right(self) -> int:
@@ -588,7 +600,7 @@ class Layer(LayerProtocol):
 
         :return: int
         """
-        return self._record.right
+        return self.low_level.right
 
     @property
     def bottom(self) -> int:
@@ -597,7 +609,7 @@ class Layer(LayerProtocol):
 
         :return: int
         """
-        return self._record.bottom
+        return self.low_level.bottom
 
     @property
     def width(self) -> int:
@@ -686,7 +698,7 @@ class Layer(LayerProtocol):
         """
         return any(
             ci.id >= 0 and cd.data and len(cd.data) > 0
-            for ci, cd in zip(self._record.channel_info, self._channels, strict=False)
+            for ci, cd in zip(self.low_level.channel_info, self._channels, strict=False)
         )
 
     def has_mask(self) -> bool:
@@ -695,7 +707,7 @@ class Layer(LayerProtocol):
 
         :return: `bool`
         """
-        return self._record.mask_data is not None
+        return self.low_level.mask_data is not None
 
     @property
     def mask(self) -> Mask | None:
@@ -729,7 +741,7 @@ class Layer(LayerProtocol):
             mask_pixels = image.convert("L")
 
         width, height = mask_pixels.size
-        depth = cast(Literal[1, 8, 16, 32], self._psd._record.header.depth)
+        depth = cast(Literal[1, 8, 16, 32], self._psd.low_level.header.depth)
         return self._mask_channel_data(
             pil_io.encode_channel(mask_pixels, depth), width, height, compression
         )
@@ -749,7 +761,7 @@ class Layer(LayerProtocol):
                 f"Expected a single-channel mask, got {values.shape[2]} channels"
             )
         height, width = values.shape[:2]
-        depth = cast(Literal[1, 8, 16, 32], self._psd._record.header.depth)
+        depth = cast(Literal[1, 8, 16, 32], self._psd.low_level.header.depth)
         return self._mask_channel_data(
             numpy_io._encode_array(values[:, :, 0], depth, width),
             width,
@@ -764,7 +776,7 @@ class Layer(LayerProtocol):
         height: int,
         compression: Compression,
     ) -> tuple[ChannelData, int, int]:
-        header = self._psd._record.header
+        header = self._psd.low_level.header
         depth = cast(Literal[1, 8, 16, 32], header.depth)
         channel_data = ChannelData(_compression_for(compression, depth))
         channel_data.set_data(plane, width, height, depth, header.version)
@@ -839,9 +851,9 @@ class Layer(LayerProtocol):
         left: int | None,
     ) -> Mask:
         if top is None:
-            top = self._record.top
+            top = self.low_level.top
         if left is None:
-            left = self._record.left
+            left = self.low_level.left
 
         mask_data = MaskData(
             top=top,
@@ -857,8 +869,8 @@ class Layer(LayerProtocol):
             length=channel_data._length,
         )
 
-        self._record.mask_data = mask_data
-        self._record.channel_info.append(channel_info)
+        self.low_level.mask_data = mask_data
+        self.low_level.channel_info.append(channel_info)
         self._channels.append(channel_data)
 
         if hasattr(self, "_mask"):
@@ -875,13 +887,13 @@ class Layer(LayerProtocol):
         if not self.has_mask():
             raise ValueError("Layer does not have a mask.")
 
-        for i, ci in enumerate(self._record.channel_info):
+        for i, ci in enumerate(self.low_level.channel_info):
             if ci.id == ChannelID.USER_LAYER_MASK:
-                self._record.channel_info.pop(i)
+                self.low_level.channel_info.pop(i)
                 self._channels.pop(i)
                 break
 
-        self._record.mask_data = None
+        self.low_level.mask_data = None
 
         if hasattr(self, "_mask"):
             del self._mask
@@ -954,7 +966,7 @@ class Layer(LayerProtocol):
         top: int | None,
         left: int | None,
     ) -> Mask:
-        mask_data = cast(MaskData, self._record.mask_data)
+        mask_data = cast(MaskData, self.low_level.mask_data)
         new_top = top if top is not None else mask_data.top
         new_left = left if left is not None else mask_data.left
         mask_data.top = new_top
@@ -962,10 +974,10 @@ class Layer(LayerProtocol):
         mask_data.bottom = new_top + height
         mask_data.right = new_left + width
 
-        for i, ci in enumerate(self._record.channel_info):
+        for i, ci in enumerate(self.low_level.channel_info):
             if ci.id == ChannelID.USER_LAYER_MASK:
                 self._channels[i] = channel_data
-                self._record.channel_info[i].length = channel_data._length
+                self.low_level.channel_info[i].length = channel_data._length
                 break
 
         self._drop_real_mask(mask_data)
@@ -975,9 +987,9 @@ class Layer(LayerProtocol):
         return self.mask  # type: ignore[return-value]
 
     def _drop_real_mask(self, mask_data: MaskData) -> None:
-        for i, ci in enumerate(self._record.channel_info):
+        for i, ci in enumerate(self.low_level.channel_info):
             if ci.id == ChannelID.REAL_USER_LAYER_MASK:
-                self._record.channel_info.pop(i)
+                self.low_level.channel_info.pop(i)
                 self._channels.pop(i)
                 break
         mask_data.real_flags = None
@@ -1102,7 +1114,7 @@ class Layer(LayerProtocol):
         """Store the result of :py:meth:`_reencode`; it cannot fail."""
         record, self._channels = converted
         # The record object stays, so wrappers cached on it stay bound.
-        self._record.channel_info = record.channel_info
+        self.low_level.channel_info = record.channel_info
 
     def _reencode(
         self, parent: "GroupMixin"
@@ -1115,8 +1127,8 @@ class Layer(LayerProtocol):
         channels. ``None`` when nothing changes. The layer is not modified, so
         a move can run this for every layer before it touches either tree.
         """
-        source = self._psd._record.header
-        dest = parent._psd._record.header
+        source = self._psd.low_level.header
+        dest = parent._psd.low_level.header
         color = None
         if self._needs_render(parent, source, dest):
             mode = parent._psd.pil_mode.rstrip("A")
@@ -1134,7 +1146,7 @@ class Layer(LayerProtocol):
             dest.version,
         ):
             return None
-        return _reencoded(self._record, self._channels, source, dest, color)
+        return _reencoded(self.low_level, self._channels, source, dest, color)
 
     def _needs_render(
         self, parent: "GroupMixin", source: FileHeader, dest: FileHeader
@@ -1292,12 +1304,12 @@ class Layer(LayerProtocol):
 
         :return: `bool`
         """
-        return self._record.clipping == Clipping.NON_BASE
+        return self.low_level.clipping == Clipping.NON_BASE
 
     @clipping.setter
     @_mutates(bbox="up")
     def clipping(self, value: bool) -> None:
-        self._record.clipping = Clipping.NON_BASE if value else Clipping.BASE
+        self.low_level.clipping = Clipping.NON_BASE if value else Clipping.BASE
 
     def has_effects(self, enabled: bool = True, name: str | None = None) -> bool:
         """
@@ -1353,7 +1365,7 @@ class Layer(LayerProtocol):
             from psd_tools.constants import Tag
             metadata = layer.tagged_blocks.get_data(Tag.METADATA_SETTING)
         """
-        return self._record.tagged_blocks
+        return self.low_level.tagged_blocks
 
     @property
     def fill_opacity(self) -> int:
@@ -1629,7 +1641,9 @@ class Layer(LayerProtocol):
 
     def _duplicate(self, parent: "GroupMixin") -> Self:
         """Build a detached copy of this subtree from its low-level records."""
-        duplicate = type(self)(parent, deepcopy(self._record), deepcopy(self._channels))
+        duplicate = type(self)(
+            parent, deepcopy(self.low_level), deepcopy(self._channels)
+        )
         instance_id = str(uuid.uuid4())
         for key in (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2):
             config = duplicate.tagged_blocks.get_data(key)
@@ -1642,7 +1656,7 @@ class Layer(LayerProtocol):
         if not (dx or dy):
             return
         self._invalidate_bbox()
-        record = self._record
+        record = self.low_level
         if record.left or record.top or record.right or record.bottom:
             record.left += dx
             record.right += dx
@@ -1841,7 +1855,10 @@ def _issue_layer_ids(
     next_id = max(seed & 0xFFFFFFFF, max(used_ids, default=0)) + 1
     for layer in copies:
         for record in _layer_records(layer):
-            if record is not layer._record and Tag.LAYER_ID not in record.tagged_blocks:
+            if (
+                record is not layer.low_level
+                and Tag.LAYER_ID not in record.tagged_blocks
+            ):
                 continue
             if next_id > 0xFFFFFFFF:
                 raise ValueError("No unused layer IDs available")
@@ -1882,7 +1899,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
     _layers: list[Layer]
 
     # Note: left, top, right, bottom properties are inherited from Layer
-    # and computed via bbox. Groups compute bbox from children, not from _record.
+    # and computed via bbox. Groups compute bbox from children, not from low_level.
 
     @property
     def bbox(self) -> tuple[int, int, int, int]:
@@ -2434,9 +2451,9 @@ class Group(GroupMixin, Layer):
     def blend_mode(self, value: str | bytes | BlendMode) -> None:
         _value = BlendMode(value.encode("ascii") if isinstance(value, str) else value)
         if _value == BlendMode.PASS_THROUGH:
-            self._record.blend_mode = BlendMode.NORMAL
+            self.low_level.blend_mode = BlendMode.NORMAL
         else:
-            self._record.blend_mode = _value
+            self.low_level.blend_mode = _value
         setting = self._setting
         if setting is not None:
             setting.blend_mode = _value
@@ -2484,7 +2501,7 @@ class Group(GroupMixin, Layer):
         if self._psd.compatibility_mode == CompatibilityMode.PHOTOSHOP:
             # In Photoshop, clipping groups are not supported.
             return False
-        return self._record.clipping == Clipping.NON_BASE
+        return self.low_level.clipping == Clipping.NON_BASE
 
     @clipping.setter
     @_mutates(bbox="up")
@@ -2494,7 +2511,7 @@ class Group(GroupMixin, Layer):
                 "Cannot set clipping flag on groups in Photoshop compatibility mode."
             )
             return
-        self._record.clipping = Clipping.NON_BASE if value else Clipping.BASE
+        self.low_level.clipping = Clipping.NON_BASE if value else Clipping.BASE
 
     @property
     def open_folder(self) -> bool:
@@ -2802,7 +2819,7 @@ class Artboard(Group):
         """
         if group.parent is None:
             raise ValueError("Cannot convert a group without a parent to an Artboard")
-        self = kls(group.parent, group._record, group._channels)  # type: ignore
+        self = kls(group.parent, group.low_level, group._channels)  # type: ignore
         self._layers = group._layers
         if group._bounding_record is not None and group._bounding_channels is not None:
             self._set_bounding_records(group._bounding_record, group._bounding_channels)
@@ -3089,8 +3106,8 @@ class PixelLayer(Layer):
             left,
             top,
             compression,
-            version=parent._psd._record.header.version,
-            depth=cast(Literal[1, 8, 16, 32], parent._psd._record.header.depth),
+            version=parent._psd.low_level.header.version,
+            depth=cast(Literal[1, 8, 16, 32], parent._psd.low_level.header.depth),
         )
         self = cls(parent, layer_record, channel_data_list)
         parent.append(self)
@@ -3253,7 +3270,7 @@ class PixelLayer(Layer):
                 f"Expected {planes} or {planes + 1} channels for color mode "
                 f"{psd.color_mode.name}, got {channels}"
             )
-        depth = cast(Literal[1, 8, 16, 32], psd._record.header.depth)
+        depth = cast(Literal[1, 8, 16, 32], psd.low_level.header.depth)
         compression = _compression_for(compression, depth)
 
         if channels > planes:
@@ -3273,7 +3290,7 @@ class PixelLayer(Layer):
             width,
             height,
             compression,
-            psd._record.header.version,
+            psd.low_level.header.version,
             depth,
             **kwargs,
         )
@@ -3535,10 +3552,10 @@ class ShapeLayer(Layer):
         if self._bbox is None:
             if self.has_pixels():
                 self._bbox = (
-                    self._record.left,
-                    self._record.top,
-                    self._record.right,
-                    self._record.bottom,
+                    self.low_level.left,
+                    self.low_level.top,
+                    self.low_level.right,
+                    self.low_level.bottom,
                 )
             elif (
                 self.has_origination()
@@ -3599,13 +3616,13 @@ class FillLayer(Layer):
     @property
     def right(self) -> int:
         """Right coordinate of the layer record, or the document width if the record has none."""
-        if self._record.right:
-            return self._record.right
+        if self.low_level.right:
+            return self.low_level.right
         return self._psd.width
 
     @property
     def bottom(self) -> int:
         """Bottom coordinate of the layer record, or the document height if the record has none."""
-        if self._record.bottom:
-            return self._record.bottom
+        if self.low_level.bottom:
+            return self.low_level.bottom
         return self._psd.height

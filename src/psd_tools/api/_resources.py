@@ -109,7 +109,7 @@ class ResourceTransfer:
         dest = self._dest
         if dest.tagged_blocks is None and create:
             logger.debug("Creating tagged blocks for psdimage.")
-            dest._record.layer_and_mask_information.tagged_blocks = TaggedBlocks()
+            dest.low_level.layer_and_mask_information.tagged_blocks = TaggedBlocks()
         return dest.tagged_blocks
 
     def _target(self, tag: Tag) -> Any:

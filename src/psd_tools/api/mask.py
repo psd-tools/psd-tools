@@ -58,7 +58,7 @@ class Mask(MaskProtocol):
 
     def __init__(self, layer: LayerProtocol):
         self._layer = layer
-        self._data: MaskData = cast(MaskData, layer._record.mask_data)
+        self._data: MaskData = cast(MaskData, layer.low_level.mask_data)
 
     @property
     def background_color(self) -> int:

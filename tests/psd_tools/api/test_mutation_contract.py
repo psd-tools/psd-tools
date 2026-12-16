@@ -90,7 +90,7 @@ def _gray() -> np.ndarray:
 
 def _hide_footer(psd: PSDImage) -> None:
     """Hide a group without marking the document, so its descendants hold stale-able boxes."""
-    _pick(psd, "Footer")._record.flags.visible = False
+    _pick(psd, "Footer").low_level.flags.visible = False
 
 
 def _clip_group(psd: PSDImage) -> None:
@@ -575,6 +575,8 @@ _UNSUPPORTED: dict[str, tuple[Act, str]] = {
 # Public members that do not edit the in-memory document: readers, renderers,
 # queries, and constructors that build a document of their own.
 _NOT_MUTATORS = {
+    "Layer._record",
+    "PSDImage._record",
     "Layer.is_visible",
     "Layer.next_sibling",
     "Layer.previous_sibling",
@@ -738,14 +740,14 @@ def test_unsupported_setter_leaves_the_document_untouched(key: str) -> None:
     act, fixture = _UNSUPPORTED[key]
     psd = PSDImage.open(full_name(fixture))
     before = _prime(psd)
-    records = psd._record.tobytes()
+    records = psd.low_level.tobytes()
     boxes = [node.bbox for node in before]
 
     with pytest.raises(NotImplementedError):
         act(psd)
 
     assert _nodes(psd) == before
-    assert psd._record.tobytes() == records
+    assert psd.low_level.tobytes() == records
     assert [node.bbox for node in before] == boxes
     assert not psd.is_updated()
     cached, fresh = _cached_and_fresh(psd, before)

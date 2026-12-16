@@ -69,14 +69,14 @@ def test_effect_blend_mode_holds_over_a_transparent_backdrop(force: bool) -> Non
     )
     layer.blend_mode = BlendMode.MULTIPLY
     block = copy.deepcopy(
-        source[-1]._record.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO]
+        source[-1].low_level.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO]
     )
     for channel in (b"Rd  ", b"Grn ", b"Bl  "):
         block.data[b"SoFi"][b"Clr "][channel] = 128.0
     block.data[b"SoFi"][b"Opct"] = UnitFloat(
         unit=block.data[b"SoFi"][b"Opct"].unit, value=100.0
     )
-    layer._record.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO] = block
+    layer.low_level.tagged_blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO] = block
     rendered = psd.composite(ignore_preview=True, force=force, apply_icc=False)
     assert rendered is not None
     assert np.asarray(rendered.convert("RGBA"))[4, 4, 0] == pytest.approx(64, abs=2)

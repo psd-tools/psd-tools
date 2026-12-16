@@ -381,7 +381,7 @@ def test_a_pattern_whose_depths_disagree_is_rejected_before_the_decode() -> None
 def test_a_short_color_table_is_a_value_error(size: int) -> None:
     """A truncated table is rejected with a catchable error, not an IndexError."""
     psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
-    psd._record.color_mode_data.value = psd._record.color_mode_data.value[:size]
+    psd.low_level.color_mode_data.value = psd.low_level.color_mode_data.value[:size]
 
     for read in (psd.numpy, psd.topil, psd.composite):
         with pytest.raises(ValueError, match="Color table"):
@@ -405,10 +405,10 @@ def test_an_overlong_color_table_reads_the_first_256_entries() -> None:
     """Planes are 256 bytes apart whatever follows them; trailing bytes are ignored."""
     psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
     table = bytes(range(256)) + bytes(range(255, -1, -1)) + bytes([7] * 256)
-    psd._record.color_mode_data.value = table
+    psd.low_level.color_mode_data.value = table
     expected = psd.numpy()
 
-    psd._record.color_mode_data.value = table + b"\x01\x02\x03"
+    psd.low_level.color_mode_data.value = table + b"\x01\x02\x03"
     assert np.array_equal(psd.numpy(), expected)
 
 
@@ -451,7 +451,7 @@ def test_a_grayscale_preview_without_a_profile_is_unmatted_as_la() -> None:
     from psd_tools.composite import composite  # noqa: PLC0415
 
     psd = PSDImage.open(full_name("gray0.psd"))
-    del psd._record.image_resources[Resource.ICC_PROFILE]
+    del psd.low_level.image_resources[Resource.ICC_PROFILE]
     image = psd.topil()
     assert image is not None
     assert image.mode == "LA"
@@ -496,7 +496,7 @@ def test_cactus_top_is_not_unmatted_on_an_undeclared_channel() -> None:
     assert not utils.has_transparency(psd)
     assert utils.get_transparency_index(psd) < 0
 
-    raw = psd._record.image_data.get_data(psd._record.header)
+    raw = psd.low_level.image_data.get_data(psd.low_level.header)
     assert isinstance(raw, list)
     stored = (
         np.stack(

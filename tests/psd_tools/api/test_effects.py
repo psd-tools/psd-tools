@@ -285,7 +285,7 @@ def test_multi_effects_replace_single_effects(
     assert data.tobytes() == raw
 
     output = BytesIO()
-    psd._record.write(output)
+    psd.low_level.write(output)
     output.seek(0)
     restored = PSDImage.open(output)[0]
     block = _effects_block(restored)

@@ -22,7 +22,9 @@ from ..utils import full_name
 
 def _corrupt(psd: PSDImage, tag: Tag) -> None:
     """Replace every parsed ``tag`` block with the bytes a failed parse leaves."""
-    all_blocks: list[Any] = [layer._record.tagged_blocks for layer in psd.descendants()]
+    all_blocks: list[Any] = [
+        layer.low_level.tagged_blocks for layer in psd.descendants()
+    ]
     all_blocks.append(psd.tagged_blocks)
     count = 0
     for blocks in all_blocks:
@@ -118,7 +120,7 @@ def test_a_malformed_smart_object_block_does_not_shadow_the_fallback(
         if isinstance(x, SmartObjectLayer)
         and (first in x.tagged_blocks or second in x.tagged_blocks)
     )
-    blocks = layer._record.tagged_blocks
+    blocks = layer.low_level.tagged_blocks
     expected = blocks[first if first in blocks else second].data
     blocks[second] = TaggedBlock(key=second, data=expected)
     blocks[first] = TaggedBlock(key=first, data=b"\xff\xff")
@@ -138,7 +140,7 @@ def test_copying_patterns_keeps_a_malformed_target_block() -> None:
     source = PSDImage.open(full_name("adjustment-fillers.psd"))
     target = PSDImage.open(full_name("adjustment-fillers.psd"))
     _corrupt(target, Tag.PATTERNS1)
-    ResourceTransfer(target).add(source, [x._record for x in source.descendants()])
+    ResourceTransfer(target).add(source, [x.low_level for x in source.descendants()])
     assert target.tagged_blocks is not None
     assert target.tagged_blocks[Tag.PATTERNS1].data == b"\xff\xff"
 
@@ -146,7 +148,7 @@ def test_copying_patterns_keeps_a_malformed_target_block() -> None:
 def test_a_malformed_later_artboard_block_does_not_hide_a_valid_one() -> None:
     psd = PSDImage.open(full_name("advanced-blending.psd"))
     artboard = next(x for x in psd.descendants() if isinstance(x, Artboard))
-    blocks = artboard._record.tagged_blocks
+    blocks = artboard.low_level.tagged_blocks
     expected = artboard.bbox
     valid = next(
         k
@@ -168,7 +170,7 @@ def test_a_malformed_first_effects_block_does_not_hide_a_valid_one() -> None:
         for x in psd.descendants()
         if Tag.OBJECT_BASED_EFFECTS_LAYER_INFO in x.tagged_blocks and x.effects.enabled
     )
-    blocks = layer._record.tagged_blocks
+    blocks = layer.low_level.tagged_blocks
     expected = len(list(layer.effects))
     assert expected
     blocks[Tag.OBJECT_BASED_EFFECTS_LAYER_INFO_V0] = blocks[

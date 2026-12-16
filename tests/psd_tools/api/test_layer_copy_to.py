@@ -24,7 +24,7 @@ def _source() -> tuple[PSDImage, PixelLayer]:
 
 def _ids(psd: PSDImage) -> list[int]:
     return [
-        layer._record.tagged_blocks.get_data(Tag.LAYER_ID)
+        layer.low_level.tagged_blocks.get_data(Tag.LAYER_ID)
         for layer in psd.descendants()
     ]
 
@@ -32,7 +32,7 @@ def _ids(psd: PSDImage) -> list[int]:
 def test_copy_leaves_the_source_and_its_document_intact() -> None:
     source, layer = _source()
     before = layer.numpy()
-    record, channels = deepcopy(layer._record), deepcopy(layer._channels)
+    record, channels = deepcopy(layer.low_level), deepcopy(layer._channels)
     ids = _ids(source)
     dest = PSDImage.new("RGB", (16, 16))
 
@@ -42,7 +42,7 @@ def test_copy_leaves_the_source_and_its_document_intact() -> None:
     assert list(dest) == [copy]
     assert list(source) == [layer]
     assert layer.parent is source and layer._psd is source
-    assert layer._record.channel_info == record.channel_info
+    assert layer.low_level.channel_info == record.channel_info
     assert [c.data for c in layer._channels] == [c.data for c in channels]
     assert _ids(source) == ids
     assert copy._psd is dest and copy.parent is dest
@@ -95,14 +95,14 @@ def test_copy_of_a_group_copies_descendants() -> None:
 def test_copy_converts_the_copy_only() -> None:
     _, layer = _source()
     before = layer.numpy()
-    channels = [info.id for info in layer._record.channel_info]
+    channels = [info.id for info in layer.low_level.channel_info]
     dest = PSDImage.new("CMYK", (16, 16), depth=16)
 
     copy = layer.copy_to(dest)
 
     array = copy.numpy()
     assert array is not None and array.shape[2] == 5
-    assert [info.id for info in layer._record.channel_info] == channels
+    assert [info.id for info in layer.low_level.channel_info] == channels
     np.testing.assert_array_equal(layer.numpy(), before)
     dest.save(io.BytesIO())
 

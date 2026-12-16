@@ -63,7 +63,7 @@ def test_background_white_and_black_ignore_color_mode(
 ) -> None:
     psd = PSDImage.open(full_name("artboard-bgcolor.psd"))
     _set_background_type(psd.artboards[0], Integer(bg_type))
-    psd._record.header.color_mode = mode
+    psd.low_level.header.color_mode = mode
     assert psd.artboards[0].background == ArtboardBackground(kind, color, 1.0)  # type: ignore[arg-type]
 
 
@@ -71,7 +71,7 @@ def test_background_white_and_black_ignore_color_mode(
 def test_custom_background_composites_in_the_document_mode(mode: ColorMode) -> None:
     psd = PSDImage.open(full_name("artboard-bgcolor.psd"))
     expected = psd.artboards[0].background
-    psd._record.header.color_mode = mode
+    psd.low_level.header.color_mode = mode
     color, alpha = psd.artboards[0]._artboard_background_defaults()
     assert alpha == 1.0
     assert isinstance(color, tuple)
@@ -97,7 +97,7 @@ def test_malformed_custom_color_composites_transparent(
     for key in (Tag.ARTBOARD_DATA1, Tag.ARTBOARD_DATA2, Tag.ARTBOARD_DATA3):
         if key in artboard.tagged_blocks:
             artboard.tagged_blocks.get_data(key)[b"Clr "][b"Rd  "] = Double(red)
-    psd._record.header.color_mode = mode
+    psd.low_level.header.color_mode = mode
     assert artboard.background == ArtboardBackground("transparent", None, 0.0)
     assert artboard._artboard_background_defaults() == (1.0, 0.0)
 

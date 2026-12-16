@@ -56,7 +56,7 @@ def _forged(layer_name: str, tag: Tag, mutate: Mutation) -> PSDImage:
     psd = PSDImage.open(full_name("adjustment-fillers.psd"))
     layer = next(x for x in psd.descendants() if x.name == layer_name)
     assert not layer.has_pixels()
-    mutate(layer._record.tagged_blocks.get_data(tag))
+    mutate(layer.low_level.tagged_blocks.get_data(tag))
     return _reopened(psd)
 
 
@@ -133,7 +133,7 @@ def test_a_stroke_whose_fill_is_unreadable_is_dropped(
 def test_paint_raises_value_error_on_an_unknown_color_class() -> None:
     psd = PSDImage.open(full_name("adjustment-fillers.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Color Fill 1")
-    desc = layer._record.tagged_blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING)
+    desc = layer.low_level.tagged_blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING)
     _unknown_color_class(desc)
     with pytest.raises(ValueError):
         paint.draw_solid_color_fill(layer.bbox, psd.color_mode, desc)
@@ -145,7 +145,7 @@ def test_paint_raises_value_error_on_a_gradient_missing_an_enum(
 ) -> None:
     psd = PSDImage.open(full_name("adjustment-fillers.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Polygon 2")
-    desc = layer._record.tagged_blocks.get_data(Tag.GRADIENT_FILL_SETTING)
+    desc = layer.low_level.tagged_blocks.get_data(Tag.GRADIENT_FILL_SETTING)
     mutate(desc)
     with pytest.raises(ValueError):
         paint.draw_gradient_fill(layer.bbox, psd.color_mode, desc)
@@ -176,7 +176,7 @@ def test_a_stroke_without_content_is_dropped() -> None:
 def test_a_layer_whose_fill_block_does_not_parse_draws_nothing(force: bool) -> None:
     psd = PSDImage.open(full_name("adjustment-fillers.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Color Fill 1")
-    layer._record.tagged_blocks[Tag.SOLID_COLOR_SHEET_SETTING].data = b"\x00\x01junk"
+    layer.low_level.tagged_blocks[Tag.SOLID_COLOR_SHEET_SETTING].data = b"\x00\x01junk"
     forged = _reopened(psd)
     forged_layer = next(x for x in forged.descendants() if x.name == layer.name)
     assert forged_layer.tagged_blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING) is None
@@ -186,12 +186,12 @@ def test_a_layer_whose_fill_block_does_not_parse_draws_nothing(force: bool) -> N
 
 
 def _corrupt_fill(tag: Tag, mutate: Mutation) -> LayerMutation:
-    return lambda layer: mutate(layer._record.tagged_blocks.get_data(tag))
+    return lambda layer: mutate(layer.low_level.tagged_blocks.get_data(tag))
 
 
 def _unparseable_fill(tag: Tag) -> LayerMutation:
     def edit(layer: Layer) -> None:
-        layer._record.tagged_blocks[tag].data = b"\x00\x01junk"
+        layer.low_level.tagged_blocks[tag].data = b"\x00\x01junk"
 
     return edit
 
@@ -250,7 +250,7 @@ def test_a_stored_pixel_fallback_casts_the_stored_drop_shadow() -> None:
     layer = next(x for x in psd.descendants() if x.name == "Rounded Rectangle 3")
     assert layer.has_pixels()
     _unknown_color_class(
-        layer._record.tagged_blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING)
+        layer.low_level.tagged_blocks.get_data(Tag.SOLID_COLOR_SHEET_SETTING)
     )
     forged = _reopened(psd)
     forged_layer = next(

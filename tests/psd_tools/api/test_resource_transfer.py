@@ -40,7 +40,7 @@ def _linked(psd: PSDImage) -> list[Any]:
 
 def _pattern_ref(layer: Layer) -> String:
     """The ``Idnt`` string of the pattern a pattern-fill layer names."""
-    block = layer._record.tagged_blocks.get_data(Tag.PATTERN_FILL_SETTING)
+    block = layer.low_level.tagged_blocks.get_data(Tag.PATTERN_FILL_SETTING)
     ref = block[Enum.Pattern][Key.ID]
     assert isinstance(ref, String)
     return ref
@@ -194,7 +194,7 @@ def test_a_clashing_smart_object_id_is_remapped() -> None:
     assert copy.smart_object.filename == layer.smart_object.filename
     assert other.smart_object.filename == "forged.png"
     assert len(_linked(dest)) == 2
-    placed = copy._record.tagged_blocks.get_data(Tag.PLACED_LAYER2)
+    placed = copy.low_level.tagged_blocks.get_data(Tag.PLACED_LAYER2)
     assert placed.uuid.decode() == copy.smart_object.unique_id
     assert layer.smart_object.unique_id == old
 

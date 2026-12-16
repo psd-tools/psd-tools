@@ -316,9 +316,9 @@ def test_clip_blend_uses_styled_base_color(
     clip.opacity = 161
     clip.create_mask(Image.new("L", clip.size, 128))
     clip.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 0)
-    record = psd._record.tobytes()
+    record = psd.low_level.tobytes()
     actual = render(psd, force)
-    assert psd._record.tobytes() == record
+    assert psd.low_level.tobytes() == record
 
     # An opaque Normal overlay replaces paint, not the base's coverage.
     flat = PixelLayer.frompil(
@@ -368,7 +368,7 @@ def test_advanced_blending(
 @pytest.mark.parametrize("index", [0, 1])
 @pytest.mark.parametrize("channel", [False, True])
 def test_blend_if(psd: PSDImage, force: bool, index: int, channel: bool) -> None:
-    ranges = psd[index]._record.blending_ranges
+    ranges = psd[index].low_level.blending_ranges
     target = ranges.channel_ranges[0] if channel else ranges.composite_ranges
     target[0] = (0, 32768)
     assert_existing_order(psd, force)

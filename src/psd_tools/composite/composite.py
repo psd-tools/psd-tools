@@ -159,7 +159,7 @@ def _clips_after_overlay(layer: Layer, clip_layers: Sequence[Layer]) -> bool:
         ):
             return False
         for item in (layer, *clip_layers):
-            ranges = item._record.blending_ranges
+            ranges = item.low_level.blending_ranges
             default_range = [(0, 65535), (0, 65535)]
             if (
                 (
@@ -704,7 +704,7 @@ def _is_background_layer(layer: "LayerProtocol") -> bool:
     channel, which is what distinguishes it from an ordinary bottom layer that
     merely happens to be fully opaque.
     """
-    record = getattr(layer, "_record", None)
+    record = getattr(layer, "low_level", None)
     if record is None:
         return False
     return not any(
@@ -1012,7 +1012,7 @@ def _fill_scale(layer: Layer, alpha: np.ndarray) -> float | np.ndarray | None:
         )
     ):
         return None
-    ranges = layer._record.blending_ranges
+    ranges = layer.low_level.blending_ranges
     if any(
         channel and any(value != (0, 65535) for value in channel)
         for channel in [ranges.composite_ranges, *(ranges.channel_ranges or ())]

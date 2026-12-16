@@ -327,7 +327,7 @@ def has_transparency(psdimage: PSDProtocol) -> bool:
         return True
     # Per the PSD spec, a negative layer_count means the first alpha channel
     # in the merged image data contains transparency for the composite.
-    layer_info = psdimage._record.layer_and_mask_information.layer_info
+    layer_info = psdimage.low_level.layer_and_mask_information.layer_info
     expected = EXPECTED_CHANNELS.get(psdimage.color_mode)
     if (
         layer_info is not None
@@ -353,7 +353,7 @@ def get_transparency_index(psdimage: PSDProtocol) -> int:
         The index of the transparency channel, or -1 if not found
     """
     # When layer_count is negative, the first alpha channel is transparency.
-    layer_info = psdimage._record.layer_and_mask_information.layer_info
+    layer_info = psdimage.low_level.layer_and_mask_information.layer_info
     if layer_info is not None and layer_info.layer_count < 0:
         expected = EXPECTED_CHANNELS.get(psdimage.color_mode)
         if expected is not None and psdimage.channels > expected:

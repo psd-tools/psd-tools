@@ -49,7 +49,7 @@ def test_duplicate_preserves_layer_type_and_data(filename: str) -> None:
     source = psd[0]
     original_layers = list(psd)
     original_ids = [layer.layer_id for layer in psd.descendants()]
-    source_bytes = source._record.tobytes()
+    source_bytes = source.low_level.tobytes()
     channel_bytes = source._channels.tobytes()
     duplicate = source.duplicate()
 
@@ -69,10 +69,10 @@ def test_duplicate_preserves_layer_type_and_data(filename: str) -> None:
     assert duplicate.blend_mode == source.blend_mode
     assert duplicate.clipping == source.clipping
     assert duplicate._channels.tobytes() == channel_bytes
-    assert source._record.tobytes() == source_bytes
-    assert duplicate._record is not source._record
-    assert duplicate._record.flags is not source._record.flags
-    assert duplicate._record.tagged_blocks is not source._record.tagged_blocks
+    assert source.low_level.tobytes() == source_bytes
+    assert duplicate.low_level is not source.low_level
+    assert duplicate.low_level.flags is not source.low_level.flags
+    assert duplicate.low_level.tagged_blocks is not source.low_level.tagged_blocks
     assert duplicate._channels is not source._channels
     assert all(
         a is not b for a, b in zip(duplicate._channels, source._channels, strict=True)
@@ -85,7 +85,7 @@ def test_duplicate_preserves_layer_type_and_data(filename: str) -> None:
     duplicate.visible = not source.visible
     duplicate.opacity = 73
     duplicate.blend_mode = BlendMode.MULTIPLY
-    assert source._record.tobytes() == source_bytes
+    assert source.low_level.tobytes() == source_bytes
 
 
 def test_duplicate_pixel_and_mask_edits_are_independent() -> None:
@@ -99,7 +99,7 @@ def test_duplicate_pixel_and_mask_edits_are_independent() -> None:
     assert duplicate.mask is not mask
     assert duplicate.mask is not None and mask is not None
     assert duplicate.mask._layer is duplicate
-    assert duplicate.mask._data is duplicate._record.mask_data
+    assert duplicate.mask._data is duplicate.low_level.mask_data
     assert duplicate.mask.topil().tobytes() == mask.topil().tobytes()  # type: ignore[union-attr]
 
     duplicate.mask.disabled = True
@@ -235,12 +235,12 @@ def test_duplicate_into_hidden_group_invalidates_cached_bounds() -> None:
 def test_duplicate_validation_is_atomic(kwargs: dict, error: type[Exception]) -> None:
     psd = PSDImage.open(full_name("layers/pixel-layer.psd"))
     source = psd[0]
-    records = psd._record.tobytes()
+    records = psd.low_level.tobytes()
     with pytest.raises(error):
         source.duplicate(**kwargs)
     assert list(psd) == [source]
     assert source.parent is psd
-    assert psd._record.tobytes() == records
+    assert psd.low_level.tobytes() == records
     assert not psd.is_updated()
 
 
@@ -325,10 +325,10 @@ def test_duplicate_artboard_rejects_group_destination_without_mutation() -> None
     psd = PSDImage.open(full_name("artboard.psd"))
     source = next(layer for layer in psd if isinstance(layer, Artboard))
     destination = psd.create_group()
-    before = psd._record.tobytes()
+    before = psd.low_level.tobytes()
     with pytest.raises(ValueError, match="document root"):
         source.duplicate(destination)
-    assert psd._record.tobytes() == before
+    assert psd.low_level.tobytes() == before
     assert len(destination) == 0
 
 
@@ -363,10 +363,10 @@ def test_duplicate_id_exhaustion_is_atomic() -> None:
     psd = PSDImage.open(full_name("layers/pixel-layer.psd"))
     source = psd[0]
     source.tagged_blocks.set_data(Tag.LAYER_ID, 0xFFFFFFFF)
-    before = psd._record.tobytes()
+    before = psd.low_level.tobytes()
     with pytest.raises(ValueError, match="No unused layer IDs"):
         source.duplicate()
-    assert psd._record.tobytes() == before
+    assert psd.low_level.tobytes() == before
     assert list(psd) == [source]
     assert not psd.is_updated()
 
@@ -610,7 +610,7 @@ def _leaves(node: object, path: str = "") -> dict[str, object]:
 
 
 def _differences(copy: Layer, reference: Layer) -> list[str]:
-    ours, theirs = _leaves(copy._record), _leaves(reference._record)
+    ours, theirs = _leaves(copy.low_level), _leaves(reference.low_level)
     found = []
     for key in sorted(set(ours) | set(theirs)):
         if any(ignored in key for ignored in IGNORED_FIELDS):
@@ -650,11 +650,11 @@ def test_artboard_duplicate_matches_photoshops_copy() -> None:
 def test_artboard_duplicate_defaults_to_a_100_pixel_gap_on_the_right() -> None:
     psd = PSDImage.open(full_name("artboard-duplicate.psd"))
     source = psd.artboards[0]
-    before = source._record.tobytes()
+    before = source.low_level.tobytes()
     copy = source.duplicate()
     assert copy.bbox == (500, 0, 900, 300)
     assert copy.top == source.top
-    assert source._record.tobytes() == before
+    assert source.low_level.tobytes() == before
     assert source.bbox == (0, 0, 400, 300)
 
 
@@ -771,12 +771,12 @@ def test_duplicate_offset_leaves_layer_relative_masks_alone(relative: bool) -> N
     psd = PSDImage.new("RGB", (20, 20))
     source = psd.create_pixel_layer(Image.new("RGB", (4, 4), "red"))
     source.create_mask(Image.new("L", (4, 4), 128))
-    data = source._record.mask_data
+    data = source.low_level.mask_data
     assert data is not None
     data.flags.pos_relative_to_layer = relative
     copy = source.duplicate(offset=(5, 0))
-    assert copy._record.mask_data is not None
-    assert copy._record.mask_data.left == (data.left if relative else data.left + 5)
+    assert copy.low_level.mask_data is not None
+    assert copy.low_level.mask_data.left == (data.left if relative else data.left + 5)
     assert copy.left == source.left + 5
 
 

@@ -517,7 +517,7 @@ def _layered_multichannel(
     widened to any canvas, so the test would never exercise the canvas width.
     """
     psd = PSDImage.open(full_name(filename), **kwargs)
-    psd._record.header.color_mode = ColorMode.MULTICHANNEL
+    psd.low_level.header.color_mode = ColorMode.MULTICHANNEL
     return psd
 
 
@@ -573,7 +573,7 @@ def test_composite_guard_estimate_covers_a_mode_that_expands() -> None:
     psd = PSDImage.open(
         full_name("colormodes/4x4_8bit_grayscale.psd"), max_alloc_bytes=100
     )
-    psd._record.header.color_mode = ColorMode.INDEXED
+    psd.low_level.header.color_mode = ColorMode.INDEXED
     assert psd.channels == 1
     assert len(psd) > 0
     # 4 * 4 * 3 * 4 = 192 bytes, over the budget; the header's own count of one

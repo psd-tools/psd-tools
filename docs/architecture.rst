@@ -62,7 +62,7 @@ still assumes it.
   ``name = ...``) must leave every cached property consistent. A stale cache
   after such an edit is a bug.
 - Mutating the low-level :py:mod:`psd_tools.psd` structures underneath the API
-  (``layer._record``, ``layer.tagged_blocks``) and then reading a cached
+  (``layer.low_level``, ``layer.tagged_blocks``) and then reading a cached
   property is outside the contract.
 - ``tagged_blocks.set_data()`` rebuilds the top level of the descriptor it is
   given and shares the nested values. Re-fetch with ``get_data()`` before

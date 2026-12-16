@@ -133,11 +133,11 @@ def test_padding_bits_are_not_pixels() -> None:
     a reader that keeps them returns twenty-four values for a twenty-pixel row.
     """
     psd = _open("20x5_1bit_bitmap.psd")
-    body = bytearray(psd._record.image_data.data)
+    body = bytearray(psd.low_level.image_data.data)
     assert len(body) == 5 * 3  # RAW, three bytes a row
     for row in range(5):
         body[row * 3 + 2] |= 0x0F  # the four padding bits of the trailing byte
-    psd._record.image_data.data = bytes(body)
+    psd.low_level.image_data.data = bytes(body)
     assert np.array_equal(psd.numpy()[:, :, 0], _expected("20x5_1bit_bitmap.psd"))
 
 
@@ -150,8 +150,8 @@ def test_an_undecodable_1bit_document_degrades_to_black() -> None:
     the caller a blank white document and call it black.
     """
     psd = _open("20x5_1bit_bitmap.psd")
-    psd._record.image_data.compression = Compression.ZIP
-    psd._record.image_data.data = b"\x78\x9c" + b"\xff" * 20  # garbage deflate
+    psd.low_level.image_data.compression = Compression.ZIP
+    psd.low_level.image_data.data = b"\x78\x9c" + b"\xff" * 20  # garbage deflate
     with pytest.warns(PSDDecompressionWarning, match="channel replaced with black"):
         array = psd.numpy()
     assert array.shape == (5, 20, 1)
@@ -173,11 +173,11 @@ def test_a_re_encoded_document_survives_the_round_trip(
     """
     psd = _open(filename)
     expected = psd.numpy()
-    header = psd._record.header
-    planes = psd._record.image_data.get_data(header)
+    header = psd.low_level.header
+    planes = psd.low_level.image_data.get_data(header)
     assert isinstance(planes, list)
-    psd._record.image_data.compression = compression
-    psd._record.image_data.set_data(planes, header)
+    psd.low_level.image_data.compression = compression
+    psd.low_level.image_data.set_data(planes, header)
 
     buf = io.BytesIO()
     psd.save(buf)
@@ -218,8 +218,8 @@ def test_a_depth_1_document_round_trips_through_a_file() -> None:
     reopened = PSDImage.open(buf)
 
     assert reopened.depth == 1
-    header = reopened._record.header
-    stored = reopened._record.image_data.get_data(header, split=False)
+    header = reopened.low_level.header
+    stored = reopened.low_level.image_data.get_data(header, split=False)
     assert isinstance(stored, bytes)
     assert len(stored) == _row_size(20, 1) * 3
     assert np.unique(reopened.numpy()) == [1.0]
@@ -299,7 +299,7 @@ def test_frompil_packs_a_mode_1_image_as_a_bitmap_channel() -> None:
         [[float(bit) for bit in row] for row in _MODE_1_ROWS], dtype=np.float32
     )
     assert np.array_equal(psd.numpy()[:, :, 0], expected)
-    stored = psd._record.image_data.get_data(psd._record.header, split=False)
+    stored = psd.low_level.image_data.get_data(psd.low_level.header, split=False)
     assert stored == _MODE_1_PLANE
     preview = psd.topil()
     assert isinstance(preview, Image.Image)
@@ -319,13 +319,15 @@ def test_new_stores_a_depth_1_plane_under_each_codec(
     """A solid depth-1 fill round-trips under raw, RLE and ZIP, padding clear."""
     psd = PSDImage.new("1", (20, 3), color=color, compression=compression)
     assert psd.depth == 1
-    assert psd._record.image_data.compression == compression
+    assert psd.low_level.image_data.compression == compression
 
     buf = io.BytesIO()
     psd.save(buf)
     buf.seek(0)
     reopened = PSDImage.open(buf)
-    stored = reopened._record.image_data.get_data(reopened._record.header, split=False)
+    stored = reopened.low_level.image_data.get_data(
+        reopened.low_level.header, split=False
+    )
     assert stored == plane
     assert np.array_equal(
         reopened.numpy(), np.full((3, 20, 1), color, dtype=np.float32)

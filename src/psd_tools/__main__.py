@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int | None:
 
     elif args.command == "debug":
         psd = PSDImage.open(args.input_file)
-        pprint(psd._record)
+        pprint(psd.low_level)
 
     return None
 
