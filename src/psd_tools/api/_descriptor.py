@@ -77,6 +77,21 @@ def coerce_scalar(
     return fallback
 
 
+def set_scalar(data: _Data, key: _Key, value: Any, type_: type[_S]) -> None:
+    """Write *value*, as a plain *type_*, into the existing element at *key*.
+
+    The element keeps its OSType, so the value is written back as the type it
+    was read as. Raises ``ValueError`` when *key* holds no number to update or
+    *value* is not a finite number of *type_*; nothing is written then.
+    """
+    raw = _lookup(data, key)
+    if raw is None or not isinstance(getattr(raw, "value", None), Real):
+        raise ValueError(f"No value to update at {key!r}")
+    if not isinstance(value, Real) or (type_ is not bool and not math.isfinite(value)):
+        raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
+    raw.value = type_(value)  # type: ignore[call-overload]
+
+
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:
     """Read the object at *key* as a :py:class:`Descriptor`.
 

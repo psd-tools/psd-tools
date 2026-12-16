@@ -11,10 +11,12 @@ Example::
 """
 
 import logging
+import math
+from numbers import Real
 from typing import Any
 
-from psd_tools.api._descriptor import get_descriptor, get_enum, get_scalar
-from psd_tools.api.layers import AdjustmentLayer, FillLayer
+from psd_tools.api._descriptor import get_descriptor, get_enum, get_scalar, set_scalar
+from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -26,6 +28,14 @@ from psd_tools.registry import new_registry
 logger = logging.getLogger(__name__)
 
 TYPES, register = new_registry(attribute="_KEY")
+
+
+def _set_exposure_field(data: Any, field: str, value: float) -> None:
+    if data is None:
+        raise ValueError("The layer has no exposure block")
+    if not isinstance(value, Real) or not math.isfinite(value):
+        raise ValueError(f"Cannot write {value!r} as a float")
+    setattr(data, field, float(value))
 
 
 @register(Tag.SOLID_COLOR_SHEET_SETTING)
@@ -88,20 +98,24 @@ class BrightnessContrast(AdjustmentLayer):
 
     _kind = "brightnesscontrast"
 
-    def __init__(self, *args: Any):
-        super().__init__(*args)
-        # The outer @register leaves _KEY at CgEd, so _data is that descriptor
+    @property
+    def _data(self) -> Any:
+        # The outer @register leaves _KEY at CgEd, so this is that descriptor
         # when present. A CgEd layer also carries a zeroed brit block, so brit
         # is read only when there is no CgEd.
+        modern = self.tagged_blocks.get_data(self.__class__._KEY)
+        if modern is not None:
+            return modern
         legacy = self.tagged_blocks.get_data(Tag.BRIGHTNESS_AND_CONTRAST)
-        if self._data is None and isinstance(legacy, BrightnessContrastData):
-            self._data = {
+        if isinstance(legacy, BrightnessContrastData):
+            return {
                 b"Brgh": legacy.brightness,
                 b"Cntr": legacy.contrast,
                 b"means": legacy.mean,
                 b"Lab ": bool(legacy.lab_only),
                 b"useLegacy": True,
             }
+        return None
 
     @property
     def brightness(self) -> int:
@@ -178,6 +192,11 @@ class Exposure(AdjustmentLayer):
         """
         return None if self._data is None else float(self._data.exposure)
 
+    @exposure.setter
+    @_mutates()
+    def exposure(self, value: float) -> None:
+        _set_exposure_field(self._data, "exposure", value)
+
     @property
     def exposure_offset(self) -> float | None:
         """Exposure offset.
@@ -186,6 +205,11 @@ class Exposure(AdjustmentLayer):
         """
         return None if self._data is None else float(self._data.offset)
 
+    @exposure_offset.setter
+    @_mutates()
+    def exposure_offset(self, value: float) -> None:
+        _set_exposure_field(self._data, "offset", value)
+
     @property
     def gamma(self) -> float | None:
         """Gamma.
@@ -193,6 +217,11 @@ class Exposure(AdjustmentLayer):
         :return: `float`, or `None` if the block is absent
         """
         return None if self._data is None else float(self._data.gamma)
+
+    @gamma.setter
+    @_mutates()
+    def gamma(self, value: float) -> None:
+        _set_exposure_field(self._data, "gamma", value)
 
 
 @register(Tag.LEVELS)
@@ -236,6 +265,11 @@ class Vibrance(AdjustmentLayer):
         """
         return get_scalar(self._data, b"vibrance", int, 0)
 
+    @vibrance.setter
+    @_mutates()
+    def vibrance(self, value: int) -> None:
+        set_scalar(self._data, b"vibrance", value, int)
+
     @property
     def saturation(self) -> int:
         """Saturation.
@@ -243,6 +277,11 @@ class Vibrance(AdjustmentLayer):
         :return: `int`
         """
         return get_scalar(self._data, b"Strt", int, 0)
+
+    @saturation.setter
+    @_mutates()
+    def saturation(self, value: int) -> None:
+        set_scalar(self._data, b"Strt", value, int)
 
 
 @register(Tag.HUE_SATURATION)

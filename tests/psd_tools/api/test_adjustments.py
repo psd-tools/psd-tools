@@ -1,23 +1,56 @@
 import logging
+from collections.abc import Callable, Iterator
+from typing import Any, cast
 
 import pytest
 
 from psd_tools.api import adjustments
 from psd_tools.api.adjustments import GradientFill, PatternFill, SolidColorFill
+from psd_tools.api.layers import Layer
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.constants import Tag
 from psd_tools.psd.adjustments import Curves as CurvesData
 from psd_tools.psd.adjustments import CurvesExtraMarker
 from psd_tools.psd.adjustments import Levels as LevelsData
 from psd_tools.psd.descriptor import Descriptor, Integer, String
+from psd_tools.psd.tagged_blocks import TaggedBlock
 
 from ..utils import full_name
 
 logger = logging.getLogger(__name__)
 
+SetBlock = Callable[[Layer, Any], None]
+
 
 @pytest.fixture(scope="module")
 def psd() -> PSDImage:
     return PSDImage.open(full_name("fill_adjustments.psd"))
+
+
+@pytest.fixture
+def set_block() -> Iterator[Callable[[Layer, Any], None]]:
+    """Replace a layer's settings block, or drop it with ``None``; undone at teardown."""
+    saved: list[tuple[Any, Any, Any]] = []
+
+    def apply(layer: Layer, value: Any) -> None:
+        blocks = layer.tagged_blocks
+        keys = [cast(Any, layer)._KEY]
+        if isinstance(layer, adjustments.BrightnessContrast):
+            keys.append(Tag.BRIGHTNESS_AND_CONTRAST)
+        for key in keys:
+            saved.append((blocks, key, blocks.get(key)))
+            if value is None:
+                blocks.pop(key, None)
+            else:
+                blocks[key] = TaggedBlock(key=key, data=value)
+                break
+
+    yield apply
+    for blocks, key, block in reversed(saved):
+        if block is None:
+            blocks.pop(key, None)
+        else:
+            blocks[key] = block
 
 
 def test_solid_color_fill() -> None:
@@ -83,11 +116,11 @@ def test_curves(psd: PSDImage) -> None:
 
 
 def test_curves_without_extra_records_reads_none(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch
+    set_block: SetBlock, psd: PSDImage
 ) -> None:
     layer = psd[6]
     assert isinstance(layer, adjustments.Curves)
-    monkeypatch.setattr(layer, "_data", CurvesData(version=4))
+    set_block(layer, CurvesData(version=4))
     assert layer.extra is None
 
 
@@ -141,7 +174,7 @@ def test_black_and_white(psd: PSDImage) -> None:
 
 
 def test_an_unreadable_adjustment_value_degrades_to_the_default(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch
+    set_block: SetBlock, psd: PSDImage
 ) -> None:
     layer = psd[11]
     assert isinstance(layer, adjustments.BlackAndWhite)
@@ -152,46 +185,46 @@ def test_an_unreadable_adjustment_value_degrades_to_the_default(
             b"Yllw": Integer(5),
         }
     )
-    monkeypatch.setattr(layer, "_data", data)
+    set_block(layer, data)
     assert layer.red == 40
     assert layer.use_tint is False
     assert layer.yellow == 5
 
 
 def test_a_layer_without_data_reads_defaults(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch
+    set_block: SetBlock, psd: PSDImage
 ) -> None:
     vibrance = psd[8]
     assert isinstance(vibrance, adjustments.Vibrance)
-    monkeypatch.setattr(vibrance, "_data", None)
+    set_block(vibrance, None)
     assert vibrance.vibrance == 0
     contrast = psd[4]
     assert isinstance(contrast, adjustments.BrightnessContrast)
-    monkeypatch.setattr(contrast, "_data", None)
+    set_block(contrast, None)
     assert contrast.brightness == 0
     assert contrast.vrsn == 1
     assert contrast.automatic is False
 
 
 def test_an_unreadable_preset_file_name_is_empty(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch
+    set_block: SetBlock, psd: PSDImage
 ) -> None:
     layer = psd[11]
     assert isinstance(layer, adjustments.BlackAndWhite)
     data = Descriptor(
         items={b"blackAndWhitePresetFileName": Integer(1)}  # type: ignore[arg-type]
     )
-    monkeypatch.setattr(layer, "_data", data)
+    set_block(layer, data)
     assert layer.preset_file_name == ""
 
 
 @pytest.mark.parametrize("items", [{}, {b"Angl": String("x")}])
 def test_a_missing_or_unreadable_gradient_angle_is_none(
-    monkeypatch: pytest.MonkeyPatch, items: dict
+    set_block: SetBlock, items: dict
 ) -> None:
     layer = PSDImage.open(full_name("layers/gradient-fill.psd"))[0]
     assert isinstance(layer, GradientFill)
-    monkeypatch.setattr(layer, "_data", Descriptor(items=items))
+    set_block(layer, Descriptor(items=items))
     assert layer.angle is None
 
 
@@ -206,7 +239,7 @@ _DESCRIPTOR_GETTERS = [
 @pytest.mark.parametrize("filename, index, attr, key", _DESCRIPTOR_GETTERS)
 @pytest.mark.parametrize("block", [None, Descriptor()])
 def test_a_missing_descriptor_reads_none(
-    monkeypatch: pytest.MonkeyPatch,
+    set_block: SetBlock,
     filename: str,
     index: int,
     attr: str,
@@ -214,16 +247,16 @@ def test_a_missing_descriptor_reads_none(
     block: Descriptor | None,
 ) -> None:
     layer = PSDImage.open(full_name(filename))[index]
-    monkeypatch.setattr(layer, "_data", block)
+    set_block(layer, block)
     assert getattr(layer, attr) is None
 
 
 @pytest.mark.parametrize("filename, index, attr, key", _DESCRIPTOR_GETTERS)
 def test_a_non_descriptor_value_reads_none(
-    monkeypatch: pytest.MonkeyPatch, filename: str, index: int, attr: str, key: bytes
+    set_block: SetBlock, filename: str, index: int, attr: str, key: bytes
 ) -> None:
     layer = PSDImage.open(full_name(filename))[index]
-    monkeypatch.setattr(layer, "_data", Descriptor(items={key: Integer(1)}))  # type: ignore[arg-type]
+    set_block(layer, Descriptor(items={key: Integer(1)}))  # type: ignore[arg-type]
     assert getattr(layer, attr) is None
 
 
@@ -368,21 +401,21 @@ _STRUCT_GETTERS = [
 
 @pytest.mark.parametrize("index, attrs", _STRUCT_GETTERS)
 def test_an_absent_adjustment_block_reads_none(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch, index: int, attrs: tuple[str, ...]
+    set_block: SetBlock, psd: PSDImage, index: int, attrs: tuple[str, ...]
 ) -> None:
     layer = psd[index]
     for attr in attrs:
         if attr != "xyz":  # the fixture is a version 2 record
             assert getattr(layer, attr) is not None, attr
-    monkeypatch.setattr(layer, "_data", None)
+    set_block(layer, None)
     for attr in attrs:
         assert getattr(layer, attr) is None, attr
 
 
 def test_levels_without_records_reads_no_master(
-    psd: PSDImage, monkeypatch: pytest.MonkeyPatch
+    set_block: SetBlock, psd: PSDImage
 ) -> None:
     layer = psd[5]
     assert isinstance(layer, adjustments.Levels)
-    monkeypatch.setattr(layer, "_data", LevelsData(version=2))
+    set_block(layer, LevelsData(version=2))
     assert layer.master is None

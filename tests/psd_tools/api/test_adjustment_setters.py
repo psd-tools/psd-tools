@@ -1,0 +1,183 @@
+"""Setters on adjustment and fill layers write the block, and the block alone."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from psd_tools.api import adjustments
+from psd_tools.api._descriptor import set_scalar
+from psd_tools.api.psd_image import PSDImage
+from psd_tools.psd.descriptor import Double, Integer, String, UnitFloat
+
+from ..utils import full_name
+
+_FILE = "fill_adjustments.psd"
+_EXPOSURE = 7
+_VIBRANCE = 8
+
+
+def _open() -> PSDImage:
+    return PSDImage.open(full_name(_FILE))
+
+
+def _at(psd: PSDImage, index: int) -> Any:
+    return psd[index]
+
+
+def _reopen(psd: PSDImage) -> PSDImage:
+    with io.BytesIO() as f:
+        psd.save(f)
+        f.seek(0)
+        return PSDImage.open(f)
+
+
+def _block_bytes(layer: Any) -> bytes:
+    key = type(layer)._KEY
+    return layer.tagged_blocks[key].data.tobytes()
+
+
+def _other_bytes(psd: PSDImage, skip: int) -> list[bytes]:
+    """Return every other layer's tagged blocks as bytes."""
+    return [
+        layer.low_level.tagged_blocks.tobytes()
+        for i, layer in enumerate(psd)
+        if i != skip
+    ]
+
+
+def assert_round_trip(
+    index: int, edit: Callable[[Any], None], expected: dict[str, Any]
+) -> Any:
+    """Edit one layer, save, reopen; the edit reads back and nothing else moves."""
+    psd = _open()
+    untouched = _other_bytes(psd, index)
+    edit(_at(psd, index))
+    reopened = _reopen(psd)
+    layer = _at(reopened, index)
+    for name, value in expected.items():
+        assert getattr(layer, name) == pytest.approx(value)
+    assert _other_bytes(reopened, index) == untouched
+    return layer
+
+
+def test_vibrance_round_trips() -> None:
+    def edit(layer: adjustments.Vibrance) -> None:
+        layer.vibrance = -30
+        layer.saturation = 12
+
+    layer = assert_round_trip(_VIBRANCE, edit, {"vibrance": -30, "saturation": 12})
+    assert type(layer.tagged_blocks[type(layer)._KEY].data.get(b"vibrance")) is Integer
+
+
+def test_exposure_round_trips() -> None:
+    def edit(layer: adjustments.Exposure) -> None:
+        layer.exposure = 1.5
+        layer.exposure_offset = -0.25
+        layer.gamma = 2.0
+
+    assert_round_trip(
+        _EXPOSURE, edit, {"exposure": 1.5, "exposure_offset": -0.25, "gamma": 2.0}
+    )
+
+
+def test_a_setter_changes_only_its_own_field() -> None:
+    psd = _open()
+    layer = _at(psd, _VIBRANCE)
+    saturation = layer.saturation
+    layer.vibrance = 77
+    assert layer.saturation == saturation
+    exposure = _at(psd, _EXPOSURE)
+    offset, gamma = exposure.exposure_offset, exposure.gamma
+    exposure.exposure = 2.0
+    assert (exposure.exposure_offset, exposure.gamma) == (offset, gamma)
+
+
+def test_a_setter_marks_the_preview_stale() -> None:
+    psd = _open()
+    assert not psd.is_updated()
+    _at(psd, _VIBRANCE).vibrance = 5
+    assert psd.is_updated()
+
+
+def test_assigning_the_current_value_leaves_the_preview_fresh() -> None:
+    psd = _open()
+    layer = _at(psd, _VIBRANCE)
+    layer.vibrance = layer.vibrance
+    assert not psd.is_updated()
+
+
+def test_the_wrapper_reads_the_block_live() -> None:
+    psd = _open()
+    layer = _at(psd, _VIBRANCE)
+    layer.tagged_blocks[type(layer)._KEY].data[b"vibrance"].value = 91
+    assert layer.vibrance == 91
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), "1", None])
+def test_an_invalid_value_raises_before_anything_is_marked(value: Any) -> None:
+    psd = _open()
+    revision = psd.revision
+    before = psd.low_level.tobytes()
+    for layer, name in (
+        (_at(psd, _VIBRANCE), "vibrance"),
+        (_at(psd, _EXPOSURE), "gamma"),
+    ):
+        with pytest.raises(ValueError):
+            setattr(layer, name, value)
+    assert psd.revision == revision
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before
+
+
+def test_a_missing_block_raises() -> None:
+    psd = _open()
+    for layer in (_at(psd, _VIBRANCE), _at(psd, _EXPOSURE)):
+        del layer.tagged_blocks[type(layer)._KEY]
+    with pytest.raises(ValueError):
+        _at(psd, _VIBRANCE).vibrance = 1
+    with pytest.raises(ValueError):
+        _at(psd, _EXPOSURE).exposure = 1.0
+    assert not psd.is_updated()
+
+
+def test_legacy_brightness_contrast_reads_live() -> None:
+    layer = _at(_open(), 4)
+    assert isinstance(layer, adjustments.BrightnessContrast)
+    before = layer.brightness
+    layer.tagged_blocks[type(layer)._KEY].data[b"Brgh"].value = before + 1
+    assert layer.brightness == before + 1
+
+
+def test_set_scalar_keeps_the_element_type() -> None:
+    items: dict[bytes, Any] = {
+        b"int": Integer(1),
+        b"dbl": Double(1.0),
+        b"unit": UnitFloat(1.0, b"#Prc"),
+    }
+    set_scalar(items, b"int", 3.9, int)
+    set_scalar(items, b"dbl", 2, float)
+    set_scalar(items, b"unit", 7, float)
+    assert (type(items[b"int"]), items[b"int"].value) == (Integer, 3)
+    assert (type(items[b"dbl"]), items[b"dbl"].value) == (Double, 2.0)
+    assert (type(items[b"unit"]), items[b"unit"].value) == (UnitFloat, 7.0)
+    assert items[b"unit"].unit == UnitFloat(0, b"#Prc").unit
+
+
+@pytest.mark.parametrize(
+    "items, value",
+    [
+        ({}, 1),
+        ({b"k": Integer(1)}, float("nan")),
+        ({b"k": Integer(1)}, "x"),
+        ({b"k": String("x")}, 1),
+    ],
+)
+def test_set_scalar_rejects_what_it_cannot_write(items: dict, value: Any) -> None:
+    before = {k: getattr(v, "value", v) for k, v in items.items()}
+    with pytest.raises(ValueError):
+        set_scalar(items, b"k", value, int)
+    assert {k: getattr(v, "value", v) for k, v in items.items()} == before

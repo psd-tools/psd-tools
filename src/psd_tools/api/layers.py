@@ -3594,24 +3594,26 @@ class AdjustmentLayer(Layer):
     """Layer that applies specified image adjustment effect."""
 
     _kind = "adjustment"
+    _KEY: ClassVar[bytes]
 
-    def __init__(self, *args: Any):
-        super().__init__(*args)
-        self._data = None
-        if hasattr(self.__class__, "_KEY"):
-            self._data = self.tagged_blocks.get_data(self.__class__._KEY)
+    @property
+    def _data(self) -> Any:
+        """The settings block, read live so a getter and a setter see the same one."""
+        key = getattr(self.__class__, "_KEY", None)
+        return None if key is None else self.tagged_blocks.get_data(key)
 
 
 class FillLayer(Layer):
     """Layer that fills the canvas region."""
 
     _kind = "fill"
+    _KEY: ClassVar[bytes]
 
-    def __init__(self, *args: Any):
-        super().__init__(*args)
-        self._data = None
-        if hasattr(self.__class__, "_KEY"):
-            self._data = self.tagged_blocks.get_data(self.__class__._KEY)
+    @property
+    def _data(self) -> Any:
+        """The settings block, read live so a getter and a setter see the same one."""
+        key = getattr(self.__class__, "_KEY", None)
+        return None if key is None else self.tagged_blocks.get_data(key)
 
     @property
     def right(self) -> int:
