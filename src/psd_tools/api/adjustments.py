@@ -30,11 +30,16 @@ logger = logging.getLogger(__name__)
 TYPES, register = new_registry(attribute="_KEY")
 
 
+_FLOAT32_MAX = 3.4028234663852886e38
+
+
 def _set_exposure_field(data: Any, field: str, value: float) -> None:
     if data is None:
         raise ValueError("The layer has no exposure block")
-    if not isinstance(value, Real) or not math.isfinite(value):
-        raise ValueError(f"Cannot write {value!r} as a float")
+    if not isinstance(value, Real) or isinstance(value, bool):
+        raise TypeError(f"Cannot write {value!r} as a float")
+    if not math.isfinite(value) or abs(value) > _FLOAT32_MAX:
+        raise ValueError(f"Cannot write {value!r} as a 32-bit float")
     setattr(data, field, float(value))
 
 
@@ -180,7 +185,10 @@ class Curves(AdjustmentLayer):
 
 @register(Tag.EXPOSURE)
 class Exposure(AdjustmentLayer):
-    """Exposure adjustment."""
+    """Exposure adjustment.
+
+    :py:attr:`exposure`, :py:attr:`exposure_offset` and :py:attr:`gamma` are settable.
+    """
 
     _kind = "exposure"
 
@@ -253,7 +261,10 @@ class Levels(AdjustmentLayer):
 
 @register(Tag.VIBRANCE)
 class Vibrance(AdjustmentLayer):
-    """Vibrance adjustment."""
+    """Vibrance adjustment.
+
+    :py:attr:`vibrance` and :py:attr:`saturation` are settable.
+    """
 
     _kind = "vibrance"
 

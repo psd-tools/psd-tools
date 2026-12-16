@@ -11,7 +11,7 @@ from typing import Any, TypeVar, overload
 
 from psd_tools.constants import BlendMode
 from psd_tools.psd.base import DictElement
-from psd_tools.psd.descriptor import Descriptor
+from psd_tools.psd.descriptor import Descriptor, Integer
 from psd_tools.terminology import Enum as Term
 
 logger = logging.getLogger(__name__)
@@ -80,16 +80,25 @@ def coerce_scalar(
 def set_scalar(data: _Data, key: _Key, value: Any, type_: type[_S]) -> None:
     """Write *value*, as a plain *type_*, into the existing element at *key*.
 
-    The element keeps its OSType, so the value is written back as the type it
-    was read as. Raises ``ValueError`` when *key* holds no number to update or
-    *value* is not a finite number of *type_*; nothing is written then.
+    The element keeps its OSType. Raises ``TypeError`` when *value* is not a
+    number of *type_* (a ``bool`` is not an ``int``, and a fractional float is not
+    an ``int``) and ``ValueError`` when it is not finite or does not fit a 32-bit
+    ``Integer`` element, or when *key* holds no number to update. Nothing is
+    written then.
     """
     raw = _lookup(data, key)
     if raw is None or not isinstance(getattr(raw, "value", None), Real):
         raise ValueError(f"No value to update at {key!r}")
-    if not isinstance(value, Real) or (type_ is not bool and not math.isfinite(value)):
+    if not isinstance(value, Real) or (isinstance(value, bool) and type_ is not bool):
+        raise TypeError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
+    if type_ is not bool and not math.isfinite(value):
         raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
-    raw.value = type_(value)  # type: ignore[call-overload]
+    if type_ is int and value != int(value):  # type: ignore[call-overload]
+        raise TypeError(f"Cannot write {value!r} as int at {key!r}")
+    coerced: Any = type_(value)  # type: ignore[call-overload]
+    if isinstance(raw, Integer) and not -(2**31) <= coerced < 2**31:
+        raise ValueError(f"{value!r} does not fit a 32-bit integer at {key!r}")
+    raw.value = coerced
 
 
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:

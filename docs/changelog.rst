@@ -17,7 +17,8 @@ Changelog
 
 - [api] ``Vibrance.vibrance`` and ``saturation`` and ``Exposure.exposure``, ``exposure_offset`` and
   ``gamma`` are now settable. Adjustment and fill layers read their settings live, so an
-  edit to the underlying block shows through the getters. (#1270, #1273)
+  edit to the underlying block shows through the getters. ``_data`` on these layers is now
+  read-only; assigning it raises. (#1270, #1273)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``

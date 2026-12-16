@@ -117,18 +117,47 @@ def test_the_wrapper_reads_the_block_live() -> None:
     assert layer.vibrance == 91
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), "1", None])
-def test_an_invalid_value_raises_before_anything_is_marked(value: Any) -> None:
+@pytest.mark.parametrize(
+    "value, error",
+    [
+        (float("nan"), ValueError),
+        (float("inf"), ValueError),
+        (2**40, ValueError),
+        ("1", TypeError),
+        (None, TypeError),
+        (True, TypeError),
+        (3.5, TypeError),
+    ],
+)
+def test_an_invalid_value_raises_before_anything_is_marked(
+    value: Any, error: type[Exception]
+) -> None:
     psd = _open()
     revision = psd.revision
     before = psd.low_level.tobytes()
-    for layer, name in (
-        (_at(psd, _VIBRANCE), "vibrance"),
-        (_at(psd, _EXPOSURE), "gamma"),
-    ):
-        with pytest.raises(ValueError):
-            setattr(layer, name, value)
+    with pytest.raises(error):
+        _at(psd, _VIBRANCE).vibrance = value
     assert psd.revision == revision
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before
+
+
+@pytest.mark.parametrize(
+    "value, error",
+    [
+        (float("nan"), ValueError),
+        (1e39, ValueError),
+        ("1", TypeError),
+        (True, TypeError),
+    ],
+)
+def test_an_invalid_exposure_raises_before_anything_is_marked(
+    value: Any, error: type[Exception]
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises(error):
+        _at(psd, _EXPOSURE).gamma = value
     assert not psd.is_updated()
     assert psd.low_level.tobytes() == before
 
@@ -158,7 +187,7 @@ def test_set_scalar_keeps_the_element_type() -> None:
         b"dbl": Double(1.0),
         b"unit": UnitFloat(1.0, b"#Prc"),
     }
-    set_scalar(items, b"int", 3.9, int)
+    set_scalar(items, b"int", 3.0, int)
     set_scalar(items, b"dbl", 2, float)
     set_scalar(items, b"unit", 7, float)
     assert (type(items[b"int"]), items[b"int"].value) == (Integer, 3)
@@ -168,16 +197,19 @@ def test_set_scalar_keeps_the_element_type() -> None:
 
 
 @pytest.mark.parametrize(
-    "items, value",
+    "items, value, error",
     [
-        ({}, 1),
-        ({b"k": Integer(1)}, float("nan")),
-        ({b"k": Integer(1)}, "x"),
-        ({b"k": String("x")}, 1),
+        ({}, 1, ValueError),
+        ({b"k": Integer(1)}, float("nan"), ValueError),
+        ({b"k": Integer(1)}, 2**31, ValueError),
+        ({b"k": Integer(1)}, "x", TypeError),
+        ({b"k": String("x")}, 1, ValueError),
     ],
 )
-def test_set_scalar_rejects_what_it_cannot_write(items: dict, value: Any) -> None:
+def test_set_scalar_rejects_what_it_cannot_write(
+    items: dict, value: Any, error: type[Exception]
+) -> None:
     before = {k: getattr(v, "value", v) for k, v in items.items()}
-    with pytest.raises(ValueError):
+    with pytest.raises(error):
         set_scalar(items, b"k", value, int)
     assert {k: getattr(v, "value", v) for k, v in items.items()} == before
