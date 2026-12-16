@@ -185,8 +185,8 @@ def test_mask_beyond_the_canvas_does_not_clamp_its_feather_away() -> None:
     layer = next(layer for layer in psd.descendants() if layer.mask is not None)
     mask = layer.mask
     assert mask is not None
-    mask._data.left, mask._data.right = -30, -10
-    mask._data.top, mask._data.bottom = 100, 120
+    mask.low_level.left, mask.low_level.right = -30, -10
+    mask.low_level.top, mask.low_level.bottom = 100, 120
     rendered = psd.composite(force=True, ignore_preview=True).convert("RGB")
     red = np.asarray(rendered, dtype=float)[:, :, 0]
     assert red[110, 0] > 0

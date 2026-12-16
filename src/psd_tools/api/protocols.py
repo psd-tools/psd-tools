@@ -99,9 +99,11 @@ class MaskProtocol(Protocol):
     @disabled.setter
     def disabled(self, value: bool) -> None: ...
 
+    low_level: MaskData
+
     @property
     def data(self) -> MaskData:
-        """Return raw mask data, or None if no data."""
+        """Deprecated alias of ``low_level``."""
         ...
 
 

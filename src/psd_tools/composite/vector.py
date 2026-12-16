@@ -121,7 +121,7 @@ def draw_stroke(
     """
     if layer.stroke is None:
         raise ValueError("Layer stroke is required to draw a stroke.")
-    desc = layer.stroke._data
+    desc = layer.stroke.low_level
     # _CAP = {
     #     'strokeStyleButtCap': 0,
     #     'strokeStyleSquareCap': 1,

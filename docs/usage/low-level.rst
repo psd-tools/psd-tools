@@ -30,6 +30,8 @@ The sections that carry metadata have public accessors::
     psd.tagged_blocks           # document-level tagged blocks, or None
     layer.tagged_blocks         # tagged blocks of one layer
     layer.low_level             # the layer's LayerRecord
+    layer.mask.low_level        # MaskData; likewise vector_mask, stroke,
+                                # effects and smart_object
 
 A :py:class:`~psd_tools.psd.PSD` can also be read and written without
 building the layer tree::

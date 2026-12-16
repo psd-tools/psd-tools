@@ -472,7 +472,7 @@ def test_mark_updated_after_an_out_of_contract_edit() -> None:
     matches its layers (#831).
     """
     psd = PSDImage.open(full_name("layer_effects.psd"))
-    psd[6].effects[0].descriptor[Key.Color][Key.Red] = Double(255.0)
+    psd[6].effects[0].low_level[Key.Color][Key.Red] = Double(255.0)
     assert not psd.is_updated()
 
     psd.mark_updated()

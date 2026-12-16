@@ -124,7 +124,7 @@ def feather_domain(layer: Layer) -> tuple[int, int, int, int] | None:
 def stored_geometry(layer: Layer) -> tuple[tuple[int, int, int, int], float]:
     """The box and background of the stored user mask channel, not the real one."""
     assert layer.mask is not None
-    data = layer.mask._data
+    data = layer.mask.low_level
     return (data.left, data.top, data.right, data.bottom), (
         data.background_color / 255.0
     )

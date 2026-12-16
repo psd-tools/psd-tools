@@ -98,6 +98,6 @@ def test_mask_with_real_flags_present_is_applied() -> None:
     psd = PSDImage.open(full_name("clipping-mask2.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Polygon 1")
     assert layer.mask is not None
-    layer.mask._data.real_flags = MaskFlags()
+    layer.mask.low_level.real_flags = MaskFlags()
     assert not layer.mask.has_real()
     assert not _blank_compositor(psd)._mask_repeats_shape(layer)

@@ -189,7 +189,7 @@ def test_undrawn_effects_do_not_change_clipping_order(
     effect[b"present"] = effect[Key.Enabled] = Bool(True)
     data[b"extra"] = effect
     psd[index].tagged_blocks.set_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO, data)
-    assert any(item.descriptor.classID == effect_id for item in psd[index].effects)
+    assert any(item.low_level.classID == effect_id for item in psd[index].effects)
     np.testing.assert_array_equal(render(psd, force), expected)
 
 
@@ -460,7 +460,7 @@ def test_additional_effects(psd: PSDImage, force: bool, index: int) -> None:
 @pytest.mark.parametrize("key", [Key.Mode, Key.Opacity, Key.Color])
 def test_overlay_defaults(psd: PSDImage, force: bool, key: Key) -> None:
     expected = render(psd, force)
-    del psd[0].effects[0].descriptor[key]
+    del psd[0].effects[0].low_level[key]
     np.testing.assert_array_equal(render(psd, force), expected)
 
 

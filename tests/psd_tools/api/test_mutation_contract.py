@@ -576,6 +576,8 @@ _UNSUPPORTED: dict[str, tuple[Act, str]] = {
 # queries, and constructors that build a document of their own.
 _NOT_MUTATORS = {
     "Layer._record",
+    "Mask._data",
+    "VectorMask._data",
     "PSDImage._record",
     "Layer.is_visible",
     "Layer.next_sibling",
@@ -848,7 +850,7 @@ def test_vector_mask_fill_rule_raises_before_marking() -> None:
 def test_vector_mask_fill_rule_is_created_when_the_path_has_none() -> None:
     psd = PSDImage.open(full_name("stroke.psd"))
     layer = _vector_layer(psd)
-    path = layer.vector_mask._data.path
+    path = layer.vector_mask.low_level.path
     path[:] = [x for x in path if not isinstance(x, InitialFillRule)]
     del layer._vector_mask
     mask = layer.vector_mask
@@ -857,5 +859,5 @@ def test_vector_mask_fill_rule_is_created_when_the_path_has_none() -> None:
 
     assert mask.initial_fill_rule == 1
     assert psd.is_updated()
-    assert sum(isinstance(x, InitialFillRule) for x in mask._data.path) == 1
+    assert sum(isinstance(x, InitialFillRule) for x in mask.low_level.path) == 1
     assert layer.vector_mask.initial_fill_rule == 1

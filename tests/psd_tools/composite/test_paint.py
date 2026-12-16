@@ -1175,7 +1175,7 @@ def test_cmyk_stroke_on_an_rgb_document_is_the_ink_it_asks_for() -> None:
     layer = next(layer for layer in psd.descendants() if layer.kind == "shape")
     assert psd.color_mode == ColorMode.RGB
     assert layer.stroke is not None
-    content = layer.stroke._data.get("strokeStyleContent")
+    content = layer.stroke.low_level.get("strokeStyleContent")
     assert content.get(Key.Color).classID == Klass.CMYKColor.value
 
     color, _shape = paint.create_fill_desc(layer, content, layer.bbox)

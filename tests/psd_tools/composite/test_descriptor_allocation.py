@@ -136,8 +136,8 @@ def _stroke_desc(size: float) -> tuple[PSDImage, Layer, Descriptor]:
     psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
     layer = psd[0]
     (effect,) = layer.effects.of_type(Stroke, active=True)
-    effect.descriptor[Key.SizeKey] = Double(size)
-    return psd, layer, effect.descriptor
+    effect.low_level[Key.SizeKey] = Double(size)
+    return psd, layer, effect.low_level
 
 
 @pytest.mark.parametrize("size", [251.0, 1e5, HUGE, 1e300])
@@ -205,7 +205,7 @@ def test_a_stroke_over_budget_is_dropped_from_the_reach_and_the_render(
 
     off = PSDImage.open(full_name("effects/outside-stroke.psd"))
     for effect in off[0].effects.of_type(Stroke, active=True):
-        effect.descriptor[Key.Enabled] = False
+        effect.low_level[Key.Enabled] = False
     plain = np.asarray(off.composite(ignore_preview=True).convert("RGBA"))
     assert np.array_equal(forged, plain)
 
@@ -214,7 +214,7 @@ def _vector_stroke() -> tuple[PSDImage, Layer, Descriptor]:
     psd = PSDImage.open(full_name("effects/stroke-composite.psd"))
     layer = next(x for x in psd.descendants() if x.name == "Plain")
     assert layer.stroke is not None and layer.has_vector_mask()
-    return psd, layer, layer.stroke._data
+    return psd, layer, layer.stroke.low_level
 
 
 @pytest.mark.parametrize(
@@ -407,7 +407,7 @@ def test_a_gradient_fill_wider_than_the_format_allows_is_rejected(
 def test_a_vertical_gradient_overlay_is_checked_at_its_layer_box() -> None:
     psd = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = psd[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     assert paint._vertical_overlay_geometry(layer, desc) is not None
     fill = layer.width * layer.height * paint.GRADIENT_FILL_BYTES
 
@@ -432,7 +432,7 @@ def test_a_stroke_gradient_on_a_one_pixel_high_box_is_bounded_along_its_width() 
     psd = PSDImage.open(full_name("stroke.psd"))
     layer = next(x for x in psd if x.name == "Shape 1")
     assert layer.stroke is not None
-    content = layer.stroke._data[b"strokeStyleContent"]
+    content = layer.stroke.low_level[b"strokeStyleContent"]
     assert content.classID == b"gradientLayer"
     with pytest.raises(ValueError, match="per axis"):
         paint.create_fill_desc(layer, content, (0, 0, 10**8, 0))

@@ -55,7 +55,7 @@ def test_vertical_overlay_matches_photoshop(
     preview = doc.topil(apply_icc=False)
     assert preview is not None
     reference = np.asarray(preview.convert("RGBA"))
-    desc = next(iter(doc[0].effects)).descriptor
+    desc = next(iter(doc[0].effects)).low_level
     encoded = desc.tobytes()
     actual = _render(doc, force)
     visible = (actual[..., 3] > 0) | (reference[..., 3] > 0)
@@ -96,7 +96,7 @@ def test_viewport_keeps_layer_gradient_anchor(name: str, force: bool) -> None:
 def test_vertical_overlay_uses_pixel_coordinates(angle: int, reverse: bool) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-shift.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     desc[b"Angl"] = Double(angle)
     desc[b"Rvrs"] = Bool(reverse)
     color, _ = paint.draw_gradient_overlay(layer, desc)
@@ -118,7 +118,7 @@ def test_smooth_vertical_overlay_keeps_geometry(
 ) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     expected_geometry = paint._vertical_overlay_geometry(layer, desc)
     assert expected_geometry is not None
     expected_alpha = _render(doc, force)[..., 3]
@@ -154,7 +154,7 @@ def test_smooth_overlay_offset_keeps_existing_paint(
 ) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     desc[b"gs99"] = Enumerated(enum=method)
     desc[b"Grad"][b"Intr"] = Double(smoothness)
     desc[b"Ofst"][key] = Double(25)
@@ -196,7 +196,7 @@ def test_unsupported_overlays_keep_existing_paint(
 ) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     target = desc
     for key in path[:-1]:
         target = target[key]
@@ -217,7 +217,7 @@ def test_unsupported_overlays_delegate(
 ) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     if excluded == "noise":
         desc[b"Grad"][b"GrdF"] = Enumerated(enum=b"ClNs")
     elif excluded == "depth":
@@ -255,7 +255,7 @@ def test_fill_and_stroke_do_not_use_overlay_geometry(
 def _shape_overlay() -> tuple[PSDImage, Layer, Descriptor]:
     doc = PSDImage.open(full_name("gradient-geometry/shape--90-odd.psd"))
     layer = doc[0]
-    return doc, layer, next(iter(layer.effects)).descriptor
+    return doc, layer, next(iter(layer.effects)).low_level
 
 
 def _set_path_rows(layer: Layer, rows: tuple[float, float], height: int) -> None:
@@ -263,8 +263,8 @@ def _set_path_rows(layer: Layer, rows: tuple[float, float], height: int) -> None
     top, bottom = (np.floor(row / height * 2**24) / 2**24 for row in rows)
     mask = layer.vector_mask
     assert mask is not None
-    assert mask._data.path is not None
-    knots = mask._data.path[2]
+    assert mask.low_level.path is not None
+    knots = mask.low_level.path[2]
     for knot, y in zip(knots, (top, top, bottom, bottom), strict=False):
         knot.anchor = (y, knot.anchor[1])
         knot.preceding = (y, knot.preceding[1])
@@ -277,7 +277,7 @@ def test_disabled_vector_mask_keeps_layer_bbox() -> None:
     assert enabled is not None
     assert layer.bbox == (30, 20, 95, 39)
     assert layer.vector_mask is not None
-    layer.vector_mask._data.flags |= 4
+    layer.vector_mask.low_level.flags |= 4
     _set_path_rows(layer, (60, 100), doc.height)
     assert enabled != (20, 19, False)
     assert paint._vertical_overlay_geometry(layer, desc) == (20, 19, False)
@@ -288,8 +288,8 @@ def test_empty_vector_mask_keeps_layer_bbox() -> None:
     assert layer.bbox == (30, 20, 95, 39)
     mask = layer.vector_mask
     assert mask is not None
-    assert mask._data.path is not None
-    del mask._data.path[2]
+    assert mask.low_level.path is not None
+    del mask.low_level.path[2]
     mask._build()
     assert not any(len(path) for path in mask.paths)
     assert paint._vertical_overlay_geometry(layer, desc) == (20, 19, False)
@@ -299,7 +299,7 @@ def test_pixel_layer_vector_mask_keeps_layer_bbox() -> None:
     _, shape, _ = _shape_overlay()
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     expected = paint._vertical_overlay_geometry(layer, desc)
     assert expected is not None
     layer._vector_mask = shape.vector_mask
@@ -335,7 +335,7 @@ def test_malformed_overlay_descriptor_falls_back(
 ) -> None:
     doc = PSDImage.open(full_name("gradient-geometry/pixel-90-base.psd"))
     layer = doc[0]
-    desc = next(iter(layer.effects)).descriptor
+    desc = next(iter(layer.effects)).low_level
     target = desc
     for key in path[:-1]:
         target = target[key]

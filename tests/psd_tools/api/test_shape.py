@@ -265,7 +265,7 @@ def test_origination_resolution_missing_is_none() -> None:
 )
 def test_stroke_blend_mode(code: bytes, expected: BlendMode | None) -> None:
     stroke = Stroke(VectorStrokeContentSetting(classID=b"strokeStyle"))
-    stroke._data[b"strokeStyleBlendMode"] = Enumerated(b"BlnM", code)
+    stroke.low_level[b"strokeStyleBlendMode"] = Enumerated(b"BlnM", code)
     assert stroke.blend_mode is expected
 
 
@@ -280,7 +280,7 @@ def test_stroke_blend_mode(code: bytes, expected: BlendMode | None) -> None:
 )
 def test_stroke_line_alignment(code: bytes, expected: StrokeAlignment | None) -> None:
     stroke = Stroke(VectorStrokeContentSetting(classID=b"strokeStyle"))
-    stroke._data[b"strokeStyleLineAlignment"] = Enumerated(
+    stroke.low_level[b"strokeStyleLineAlignment"] = Enumerated(
         b"strokeStyleLineAlignment", code
     )
     assert stroke.line_alignment is expected

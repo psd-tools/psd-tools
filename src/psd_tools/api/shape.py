@@ -12,6 +12,7 @@ import math
 from itertools import pairwise
 from typing import TYPE_CHECKING, ClassVar, Literal
 
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api._descriptor import get_blend_mode, get_descriptor, get_scalar
 from psd_tools.constants import BlendMode, StrokeAlignment
 from psd_tools.psd.descriptor import Descriptor, DescriptorBlock2
@@ -43,8 +44,11 @@ class VectorMask:
     property for how to deal with path objects.
     """
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(self, data: VectorMaskSetting, psd: "PSDProtocol | None" = None):
-        self._data = data
+        #: The underlying structure; mutating it is outside the API contract.
+        self.low_level = data
         self._psd = psd
         self._build()
 
@@ -52,8 +56,8 @@ class VectorMask:
         self._paths = []
         self._clipboard_record = None
         self._initial_fill_rule = None
-        if self._data.path:
-            for x in self._data.path:
+        if self.low_level.path:
+            for x in self.low_level.path:
                 if isinstance(x, InitialFillRule):
                     self._initial_fill_rule = x
                 elif isinstance(x, ClipboardRecord):
@@ -64,17 +68,17 @@ class VectorMask:
     @property
     def inverted(self) -> bool:
         """Invert the mask."""
-        return self._data.invert
+        return self.low_level.invert
 
     @property
     def not_linked(self) -> bool:
         """If the knots are not linked."""
-        return self._data.not_link
+        return self.low_level.not_link
 
     @property
     def disabled(self) -> bool:
         """If the mask is disabled."""
-        return self._data.disable
+        return self.low_level.disable
 
     @property
     def paths(self) -> list[Subpath]:
@@ -121,14 +125,15 @@ class VectorMask:
             return
         if self._initial_fill_rule is None:
             record = InitialFillRule(value)
-            if self._data.path is None:
-                self._data.path = Path()
+            if self.low_level.path is None:
+                self.low_level.path = Path()
             at = (
                 1
-                if self._data.path and isinstance(self._data.path[0], PathFillRule)
+                if self.low_level.path
+                and isinstance(self.low_level.path[0], PathFillRule)
                 else 0
             )
-            self._data.path.insert(at, record)
+            self.low_level.path.insert(at, record)
             self._initial_fill_rule = record
         else:
             self._initial_fill_rule.value = value
@@ -237,7 +242,7 @@ class Stroke:
 
     This is a thin wrapper around
     :py:class:`~psd_tools.psd.descriptor.Descriptor` structure.
-    Check `_data` attribute to get the raw data.
+    Check `low_level` attribute to get the raw data.
     """
 
     STROKE_STYLE_LINE_CAP_TYPES: ClassVar[dict[bytes, str]] = {
@@ -258,20 +263,23 @@ class Stroke:
         b"strokeStyleAlignCenter": StrokeAlignment.CENTER,
     }
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(self, data: VectorStrokeContentSetting):
-        self._data = data
-        if self._data.classID not in (b"strokeStyle", Event.Stroke):
-            logger.warning(f"Unknown class ID found: {self._data.classID!r}")
+        #: The underlying structure; mutating it is outside the API contract.
+        self.low_level = data
+        if self.low_level.classID not in (b"strokeStyle", Event.Stroke):
+            logger.warning(f"Unknown class ID found: {self.low_level.classID!r}")
 
     @property
     def enabled(self) -> bool:
         """If the stroke is enabled."""
-        return bool(self._data.get(b"strokeEnabled"))
+        return bool(self.low_level.get(b"strokeEnabled"))
 
     @property
     def fill_enabled(self) -> bool:
         """If the stroke fill is enabled."""
-        return bool(self._data.get(b"fillEnabled"))
+        return bool(self.low_level.get(b"fillEnabled"))
 
     @property
     def line_width(self) -> float:
@@ -280,7 +288,7 @@ class Stroke:
         Photoshop records points for a width set in points, so this is not
         always pixels; 1.0 if the file does not record a readable one.
         """
-        return get_scalar(self._data, b"strokeStyleLineWidth", float, 1.0)
+        return get_scalar(self.low_level, b"strokeStyleLineWidth", float, 1.0)
 
     @property
     def line_dash_set(self) -> list:
@@ -289,7 +297,7 @@ class Stroke:
 
         :return: list
         """
-        return self._data.get(b"strokeStyleLineDashSet")
+        return self.low_level.get(b"strokeStyleLineDashSet")
 
     @property
     def line_dash_offset(self) -> float:
@@ -298,29 +306,31 @@ class Stroke:
 
         :return: float
         """
-        return get_scalar(self._data, b"strokeStyleLineDashOffset", float, 0.0)
+        return get_scalar(self.low_level, b"strokeStyleLineDashOffset", float, 0.0)
 
     @property
     def miter_limit(self) -> float | None:
         """Miter limit, or `None` if the file does not record one."""
-        return get_scalar(self._data, b"strokeStyleMiterLimit", float, None)
+        return get_scalar(self.low_level, b"strokeStyleMiterLimit", float, None)
 
     @property
     def line_cap_type(self) -> str:
         """Cap type, one of `butt`, `round`, `square`; `butt` if not recorded."""
-        key: bytes = getattr(self._data.get(b"strokeStyleLineCapType"), "enum", b"")
+        key: bytes = getattr(self.low_level.get(b"strokeStyleLineCapType"), "enum", b"")
         return self.STROKE_STYLE_LINE_CAP_TYPES.get(key, str(key) if key else "butt")
 
     @property
     def line_join_type(self) -> str:
         """Join type, one of `miter`, `round`, `bevel`; `miter` if not recorded."""
-        key: bytes = getattr(self._data.get(b"strokeStyleLineJoinType"), "enum", b"")
+        key: bytes = getattr(
+            self.low_level.get(b"strokeStyleLineJoinType"), "enum", b""
+        )
         return self.STROKE_STYLE_LINE_JOIN_TYPES.get(key, str(key) if key else "miter")
 
     @property
     def line_alignment(self) -> StrokeAlignment | None:
         """Alignment, or `None` if the file does not record a readable one."""
-        raw = self._data.get(b"strokeStyleLineAlignment")
+        raw = self.low_level.get(b"strokeStyleLineAlignment")
         key = getattr(raw, "enum", b"")
         alignment = self.STROKE_STYLE_LINE_ALIGNMENTS.get(key)
         if alignment is None and raw is not None:
@@ -330,27 +340,27 @@ class Stroke:
     @property
     def scale_lock(self) -> bool | None:
         """Scale lock, or `None` if the file does not record one."""
-        return get_scalar(self._data, b"strokeStyleScaleLock", bool, None)
+        return get_scalar(self.low_level, b"strokeStyleScaleLock", bool, None)
 
     @property
     def stroke_adjust(self) -> bool | None:
         """Stroke adjust, or `None` if the file does not record one."""
-        return get_scalar(self._data, b"strokeStyleStrokeAdjust", bool, None)
+        return get_scalar(self.low_level, b"strokeStyleStrokeAdjust", bool, None)
 
     @property
     def blend_mode(self) -> BlendMode | None:
         """Blend mode, or `None` if the file does not record a readable one."""
-        return get_blend_mode(self._data, b"strokeStyleBlendMode")
+        return get_blend_mode(self.low_level, b"strokeStyleBlendMode")
 
     @property
     def opacity(self) -> float | None:
         """Opacity in percent, or `None` if the file does not record one."""
-        return get_scalar(self._data, b"strokeStyleOpacity", float, None)
+        return get_scalar(self.low_level, b"strokeStyleOpacity", float, None)
 
     @property
     def content(self) -> Descriptor | None:
         """Fill effect."""
-        return self._data.get(b"strokeStyleContent")
+        return self.low_level.get(b"strokeStyleContent")
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(width={self.line_width:g})"
@@ -375,8 +385,11 @@ class Origination:
         types = {1: Rectangle, 2: RoundedRectangle, 4: Line, 5: Ellipse}
         return types.get(origin_type, kls)(data)  # type: ignore
 
+    _data = deprecated_alias("_data", "low_level")
+
     def __init__(self, data: Descriptor) -> None:
-        self._data = data
+        #: The underlying structure; mutating it is outside the API contract.
+        self.low_level = data
 
     @property
     def origin_type(self) -> int:
@@ -390,7 +403,7 @@ class Origination:
 
         :return: `int`
         """
-        return get_scalar(self._data, b"keyOriginType", int, 0)
+        return get_scalar(self.low_level, b"keyOriginType", int, 0)
 
     @property
     def resolution(self) -> float | None:
@@ -398,7 +411,7 @@ class Origination:
 
         :return: `float` or `None`
         """
-        return get_scalar(self._data, b"keyOriginResolution", float, None)
+        return get_scalar(self.low_level, b"keyOriginResolution", float, None)
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
@@ -411,7 +424,7 @@ class Origination:
         return self._read_bbox() or (0.0, 0.0, 0.0, 0.0)
 
     def _read_bbox(self) -> tuple[float, float, float, float] | None:
-        rect = get_descriptor(self._data, b"keyOriginShapeBBox")
+        rect = get_descriptor(self.low_level, b"keyOriginShapeBBox")
         sides = [
             get_scalar(rect, key, float, None)
             for key in (b"Left", b"Top ", b"Rght", b"Btom")
@@ -427,7 +440,7 @@ class Origination:
 
         :return: `int`
         """
-        return get_scalar(self._data, b"keyOriginIndex", int, 0)
+        return get_scalar(self.low_level, b"keyOriginIndex", int, 0)
 
     @property
     def invalidated(self) -> bool:
@@ -481,7 +494,7 @@ class RoundedRectangle(Origination):
 
         :return: :py:class:`~psd_tools.psd.descriptor.Descriptor`
         """
-        return self._data.get(b"keyOriginRRectRadii")
+        return self.low_level.get(b"keyOriginRRectRadii")
 
 
 class Line(Origination):
@@ -494,7 +507,7 @@ class Line(Origination):
 
         :return: :py:class:`~psd_tools.psd.descriptor.Descriptor`
         """
-        return self._data.get(b"keyOriginLineEnd")
+        return self.low_level.get(b"keyOriginLineEnd")
 
     @property
     def line_start(self) -> Descriptor:
@@ -503,7 +516,7 @@ class Line(Origination):
 
         :return: :py:class:`~psd_tools.psd.descriptor.Descriptor`
         """
-        return self._data.get(b"keyOriginLineStart")
+        return self.low_level.get(b"keyOriginLineStart")
 
     @property
     def line_weight(self) -> float:
@@ -512,7 +525,7 @@ class Line(Origination):
 
         :return: `float`
         """
-        return get_scalar(self._data, b"keyOriginLineWeight", float, 0.0)
+        return get_scalar(self.low_level, b"keyOriginLineWeight", float, 0.0)
 
     @property
     def arrow_start(self) -> bool:
@@ -520,7 +533,7 @@ class Line(Origination):
 
         :return: `bool`
         """
-        return bool(self._data.get(b"keyOriginLineArrowSt"))
+        return bool(self.low_level.get(b"keyOriginLineArrowSt"))
 
     @property
     def arrow_end(self) -> bool:
@@ -529,7 +542,7 @@ class Line(Origination):
 
         :return: `bool`
         """
-        return bool(self._data.get(b"keyOriginLineArrowEnd"))
+        return bool(self.low_level.get(b"keyOriginLineArrowEnd"))
 
     @property
     def arrow_width(self) -> float:
@@ -537,7 +550,7 @@ class Line(Origination):
 
         :return: `float`
         """
-        return get_scalar(self._data, b"keyOriginLineArrWdth", float, 0.0)
+        return get_scalar(self.low_level, b"keyOriginLineArrWdth", float, 0.0)
 
     @property
     def arrow_length(self) -> float:
@@ -545,7 +558,7 @@ class Line(Origination):
 
         :return: `float`
         """
-        return get_scalar(self._data, b"keyOriginLineArrLngth", float, 0.0)
+        return get_scalar(self.low_level, b"keyOriginLineArrLngth", float, 0.0)
 
     @property
     def arrow_conc(self) -> int:
@@ -554,4 +567,4 @@ class Line(Origination):
 
         :return: `int`
         """
-        return get_scalar(self._data, b"keyOriginLineArrConc", int, 0)
+        return get_scalar(self.low_level, b"keyOriginLineArrConc", int, 0)

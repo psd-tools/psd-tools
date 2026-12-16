@@ -1457,10 +1457,10 @@ def test_a_partly_opaque_stroke_fades_into_the_fill() -> None:
         psd = PSDImage.open(full_name("layers/shape-layer.psd"))
         layer = next(x for x in psd.descendants() if x.name == "Polygon 1")
         assert layer.stroke is not None
-        stored = cast(UnitFloat, layer.stroke._data["strokeStyleOpacity"])
+        stored = cast(UnitFloat, layer.stroke.low_level["strokeStyleOpacity"])
         assert float(stored) == 100.0, "the fixture's own value, forged below"
         if opacity is not None:
-            layer.stroke._data["strokeStyleOpacity"] = UnitFloat(
+            layer.stroke.low_level["strokeStyleOpacity"] = UnitFloat(
                 unit=stored.unit, value=opacity
             )
         color, _, _ = composite(psd, force=True)
@@ -1843,7 +1843,7 @@ def test_an_outer_effect_keeps_its_own_blend_mode_over_the_backdrop() -> None:
     y, x = (layer.bbox[1] + layer.bbox[3]) // 2, layer.bbox[0] - 4
     stroke = next(iter(layer.effects.of_type(Stroke, active=True)))
     color, _ = paint.draw_solid_color_fill(
-        (0, 0, 1, 1), psd.color_mode, stroke.descriptor
+        (0, 0, 1, 1), psd.color_mode, stroke.low_level
     )
     assert color is not None
     assert np.allclose(result[y, x], color[0, 0], atol=1 / 255.0)
@@ -1925,8 +1925,8 @@ def test_a_knockout_punches_with_the_layer_and_not_with_its_stroke() -> None:
     layer.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, ByteElement(1))
     layer.tagged_blocks.set_data(Tag.BLEND_FILL_OPACITY, ByteElement(0))
     stroke = next(iter(layer.effects.of_type(Stroke, active=True)))
-    opacity = stroke.descriptor[Key.Opacity]
-    stroke.descriptor[Key.Opacity] = UnitFloat(unit=opacity.unit, value=50.0)
+    opacity = stroke.low_level[Key.Opacity]
+    stroke.low_level[Key.Opacity] = UnitFloat(unit=opacity.unit, value=50.0)
 
     _, _, alpha = composite(psd)
     # A row through the square, out where the band paints and the layer does
@@ -2000,7 +2000,7 @@ def test_composite_stroke_effect_over_a_layer_without_a_mask() -> None:
     )
     viewport = (-4, -4, psd.width, psd.height)
     for effect in layer.effects.of_type(Stroke, active=True):
-        bbox = stroke_bbox(layer.bbox, effect.descriptor)
+        bbox = stroke_bbox(layer.bbox, effect.low_level)
         assert viewport[0] <= bbox[0] and viewport[1] <= bbox[1]
         assert bbox[2] <= viewport[2] and bbox[3] <= viewport[3]
 

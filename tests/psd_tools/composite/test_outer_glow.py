@@ -54,7 +54,7 @@ def test_an_outer_glow_matches_photoshops_preview(name: str, bound: float) -> No
     drawn = _error(psd)
 
     for glow in _glow_layer(psd).effects.of_type(OuterGlow, active=True):
-        glow.descriptor[Key.Enabled] = Bool(False)
+        glow.low_level[Key.Enabled] = Bool(False)
     undrawn = _error(psd)
 
     assert drawn < bound
@@ -168,7 +168,7 @@ def test_an_unreadable_glow_is_skipped_rather_than_raised() -> None:
     psd = PSDImage.open(full_name("effects/outer-glow-softer.psd"))
     expected = _error(psd)
     glow = next(iter(_glow_layer(psd).effects.of_type(OuterGlow, active=True)))
-    glow.descriptor[Key.Blur].value = float("nan")
+    glow.low_level[Key.Blur].value = float("nan")
 
     assert np.isfinite(_error(psd))
     assert _error(psd) > expected

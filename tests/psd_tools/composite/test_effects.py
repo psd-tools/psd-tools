@@ -105,7 +105,7 @@ def test_a_forced_outside_stroke_is_as_wide_as_the_stroke(force: bool) -> None:
     psd = PSDImage.open(full_name("effects/shape-stroke-raster-mask.psd"))
     layer = next(sub for sub in psd.descendants() if sub.has_mask())
     effect = next(iter(readable(layer, Stroke)))
-    size = int(effect.descriptor[b"Sz  "].value)
+    size = int(effect.low_level[b"Sz  "].value)
     assert layer.vector_mask is not None
     right = round(layer.vector_mask.bbox[2] * psd.width)
 
@@ -573,7 +573,7 @@ def _stroke_paint(psd: PSDImage, layer: Any) -> np.ndarray:
     """The colour the layer's one stroke effect paints, from its descriptor."""
     effect = next(iter(layer.effects.of_type(Stroke, active=True)))
     color, _ = paint.draw_solid_color_fill(
-        (0, 0, 1, 1), psd.color_mode, effect.descriptor
+        (0, 0, 1, 1), psd.color_mode, effect.low_level
     )
     assert color is not None
     return color[0, 0]
@@ -1404,7 +1404,7 @@ def _rendered(
     for layer in psd.descendants():
         for index, effect in enumerate(list(layer.effects.of_type(kind, active=True))):
             if mutate is not None and (nth is None or index == nth):
-                mutate(effect.descriptor)
+                mutate(effect.low_level)
     return np.asarray(psd.composite(ignore_preview=True).convert("RGBA"))
 
 
@@ -1734,7 +1734,7 @@ def _with_unknown_class(filename: str, key: bytes, index: int = 0) -> np.ndarray
     """
     psd = PSDImage.open(full_name(filename))
     for layer in psd.descendants():
-        data = layer.effects._data
+        data = layer.effects.low_level
         if data is None or key not in data:
             continue
         item = data[key]
@@ -1805,7 +1805,7 @@ def test_mark_updated_refreshes_a_preview_the_api_could_not_see(
         "the fixture has to be answering from its stored preview"
     )
 
-    psd[6].effects[0].descriptor[Key.Color][Key.Red] = Double(255.0)
+    psd[6].effects[0].low_level[Key.Color][Key.Red] = Double(255.0)
     assert np.array_equal(pixels(psd.composite()), stale), (
         "an edit through the escape hatch is invisible to the document"
     )

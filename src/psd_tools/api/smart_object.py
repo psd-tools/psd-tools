@@ -7,6 +7,7 @@ import os
 from collections.abc import Iterator
 from typing import IO
 
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api._descriptor import get_scalar
 from psd_tools.api.protocols import LayerProtocol
 from psd_tools.constants import Tag
@@ -61,11 +62,14 @@ class SmartObject:
     :py:class:`~psd_tools.api.layers.SmartObjectLayer`.
     """
 
+    _config = deprecated_alias("_config", "low_level")
+
     def __init__(self, layer: LayerProtocol):
-        self._config = None
+        #: The placed-layer descriptor, or None.
+        self.low_level = None
         for key in (Tag.SMART_OBJECT_LAYER_DATA1, Tag.SMART_OBJECT_LAYER_DATA2):
-            self._config = layer.tagged_blocks.get_data(key)
-            if self._config is not None:
+            self.low_level = layer.tagged_blocks.get_data(key)
+            if self.low_level is not None:
                 break
 
         self._placed_layer = None
@@ -218,15 +222,15 @@ class SmartObject:
                 return f.read()
 
     def _read_unique_id(self) -> str | None:
-        if self._config is None:
+        if self.low_level is None:
             return None
-        value = get_scalar(self._config.data, b"Idnt", str, None)
+        value = get_scalar(self.low_level.data, b"Idnt", str, None)
         return None if value is None else value.strip("\x00")
 
     @property
     def unique_id(self) -> str:
         """UUID of the object."""
-        if self._config is None:
+        if self.low_level is None:
             raise ValueError("Smart object config not found")
         unique_id = self._read_unique_id()
         if unique_id is None:
@@ -312,16 +316,16 @@ class SmartObject:
     @property
     def warp(self) -> object | None:
         """Warp parameters."""
-        if self._config is None:
+        if self.low_level is None:
             raise ValueError("Smart object config not found")
-        return self._config.data.get(b"warp")
+        return self.low_level.data.get(b"warp")
 
     @property
     def resolution(self) -> float | None:
         """Resolution in pixels per inch, or `None` if the file does not record one."""
-        if self._config is None:
+        if self.low_level is None:
             raise ValueError("Smart object config not found")
-        return get_scalar(self._config.data, b"Rslt", float, None)
+        return get_scalar(self.low_level.data, b"Rslt", float, None)
 
     @property
     def transform_box(
