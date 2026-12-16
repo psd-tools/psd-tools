@@ -218,7 +218,7 @@ def _image_data_peak_bytes(
     # Rounded up per row, as the format pads a 1-bit row to a byte boundary.
     source = ((psd.width * depth + 7) // 8) * psd.height * psd.channels
     conversion = _CONVERSION_TRANSIENT if depth in (16, 32) else 0
-    codec = psd._record.image_data.compression
+    codec = psd.low_level.image_data.compression
     # One pass decodes every channel: `height * channels` rows of the table.
     decompress = _DECOMPRESS_PEAK[codec] * source + decompress_row_peak_bytes(
         codec, psd.height * psd.channels
@@ -310,7 +310,7 @@ def convert_image_data_to_pil(
 
     alpha = None
     icc = None
-    channel_data = psd._record.image_data.get_data(psd._record.header)
+    channel_data = psd.low_level.image_data.get_data(psd.low_level.header)
     size = (psd.width, psd.height)
     if channel is None:
         if not isinstance(channel_data, list):
@@ -324,7 +324,7 @@ def convert_image_data_to_pil(
 
         if psd.color_mode == ColorMode.INDEXED:
             image = channels[0]
-            image.putpalette(psd._record.color_mode_data.interleave())
+            image.putpalette(psd.low_level.color_mode_data.interleave())
         elif psd.color_mode == ColorMode.MULTICHANNEL:
             image = channels[0]  # Multi-channel mode is a collection of alpha.
         else:
@@ -365,11 +365,11 @@ def _layer_peak_bytes(
     # decoded once per repeat. An empty resolved entry decodes nothing.
     resolved: dict[int, ChannelData] = {
         i.id: c
-        for i, c in zip(layer._record.channel_info, layer._channels, strict=False)
+        for i, c in zip(layer.low_level.channel_info, layer._channels, strict=False)
     }
     wanted: list[int]
     if channel is None:
-        wanted = [i.id for i in layer._record.channel_info if i.id >= 0]
+        wanted = [i.id for i in layer.low_level.channel_info if i.id >= 0]
         wanted.append(ChannelID.TRANSPARENCY_MASK)
     else:
         wanted = [channel]
@@ -616,7 +616,7 @@ def _merge_channels(layer: "LayerProtocol") -> Image.Image | None:
     mode = get_pil_mode(layer._psd.color_mode)
     channel_images = [
         _get_channel(layer, info.id)
-        for info in layer._record.channel_info
+        for info in layer.low_level.channel_info
         if info.id >= 0
     ]
     if any(image is None for image in channel_images):
@@ -643,7 +643,7 @@ def _get_channel(layer: "LayerProtocol", channel: int) -> Image.Image | None:
     else:
         width, height = layer.width, layer.height
 
-    index = {info.id: i for i, info in enumerate(layer._record.channel_info)}
+    index = {info.id: i for i, info in enumerate(layer.low_level.channel_info)}
     if channel not in index:
         return None
     depth = layer._psd.depth

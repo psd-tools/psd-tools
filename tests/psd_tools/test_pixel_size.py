@@ -1068,8 +1068,8 @@ def test_numpy_guard_estimate_covers_the_shipped_bitmap_fixture() -> None:
     count the array's width.
     """
     psd = _colormode("4x4_1bit_bitmap.psd")
-    assert psd._record.image_data.compression == Compression.RAW
-    assert len(psd._record.image_data.data) == 4  # packed: one byte per row
+    assert psd.low_level.image_data.compression == Compression.RAW
+    assert len(psd.low_level.image_data.data) == 4  # packed: one byte per row
     assert psd.channels == 1
     assert _image_data_planes(psd) == 1
     assert psd.numpy().nbytes == 4 * 4 * 1 * 4
@@ -1128,7 +1128,7 @@ def test_a_short_1bit_body_still_cannot_be_shaped() -> None:
     check, and the alternative would be inventing rows.
     """
     psd = _forge_1bit(20, 3, 1, ColorMode.BITMAP, Compression.RAW, "packed")
-    psd._record.image_data.data = psd._record.image_data.data[:5]  # under two rows
+    psd.low_level.image_data.data = psd.low_level.image_data.data[:5]  # under two rows
     assert _image_data_planes(psd) == 1  # the estimate is the header's, and holds
     with pytest.raises(ValueError, match="reshape"):
         psd.numpy()
@@ -1149,7 +1149,7 @@ def test_a_zip_stream_one_byte_over_length_is_refused() -> None:
     being what makes a 1-bit fill expressible (#768).
     """
     psd = _forge_1bit(8, 1, 1, ColorMode.BITMAP, Compression.ZIP, "packed")
-    psd._record.image_data.data = zlib.compress(bytes(1 + 1))  # `length` + 1
+    psd.low_level.image_data.data = zlib.compress(bytes(1 + 1))  # `length` + 1
     with pytest.warns(_compression.PSDDecompressionWarning, match="exceeds expected"):
         array = psd.numpy()
     assert array.shape == (1, 8, 1)
@@ -1179,8 +1179,8 @@ def test_16bit_degraded_image_data_keeps_its_declared_width() -> None:
 
     def open_doc(budget: int | None = None) -> PSDImage:
         psd = _forge(4, 4, 3, 16, ColorMode.RGB, budget)
-        psd._record.image_data.compression = Compression.ZIP
-        psd._record.image_data.data = corrupt
+        psd.low_level.image_data.compression = Compression.ZIP
+        psd.low_level.image_data.data = corrupt
         return psd
 
     with pytest.warns(_compression.PSDDecompressionWarning):
@@ -1536,7 +1536,7 @@ def test_pil_peak_model_adds_up_to_a_fixed_number(
     plain byte count, but invisible to any instrument cheap enough for CI.
     """
     psd = _forge(4, 4, channels, depth, color_mode, compression=compression, icc=icc)
-    assert psd._record.image_data.compression == compression
+    assert psd.low_level.image_data.compression == compression
     assert (Resource.ICC_PROFILE in psd.image_resources) is icc
     assert _pil_peak_bytes(psd, channel, icc) == expected, (
         f"the phase that binds here is {binding}"

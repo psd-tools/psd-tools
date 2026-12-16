@@ -188,7 +188,7 @@ def _image_data_peak_bytes(psdimage: "PSDProtocol", flat: bool = False) -> int:
         if _background_index(psdimage) >= 0
         else 0
     )
-    compression = psdimage._record.image_data.compression
+    compression = psdimage.low_level.image_data.compression
     # One pass decodes every channel: `height * channels` rows of the table.
     row_objects = decompress_row_peak_bytes(
         compression, psdimage.height * psdimage.channels
@@ -232,9 +232,11 @@ def get_image_data(psdimage: "PSDProtocol", channel: str | None) -> np.ndarray:
     lut: np.ndarray | None = None
     if psdimage.color_mode == ColorMode.INDEXED:
         lut = np.frombuffer(
-            psdimage._record.color_mode_data.interleave(), np.uint8
+            psdimage.low_level.color_mode_data.interleave(), np.uint8
         ).reshape((-1, 3))
-    image_bytes = psdimage._record.image_data.get_data(psdimage._record.header, False)
+    image_bytes = psdimage.low_level.image_data.get_data(
+        psdimage.low_level.header, False
+    )
     if not isinstance(image_bytes, bytes):
         raise TypeError(f"Expected bytes, got {type(image_bytes).__name__}")
     array = _parse_array(
@@ -315,7 +317,9 @@ def _guard_channel_read(
     """Check one :func:`get_layer_data` channel read against the budget."""
     selected = [
         data
-        for info, data in zip(layer._record.channel_info, layer._channels, strict=False)
+        for info, data in zip(
+            layer.low_level.channel_info, layer._channels, strict=False
+        )
         if condition(info) and len(data.data) > 0
     ]
     # An empty box allocates nothing, and check_pixel_size() rejects it.
@@ -372,7 +376,7 @@ def get_layer_data(
     ) -> np.ndarray | None:
         depth, version = layer._psd.depth, layer._psd.version
         _guard_channel_read(layer, width, height, condition, held)
-        iterator = zip(layer._record.channel_info, layer._channels, strict=False)
+        iterator = zip(layer.low_level.channel_info, layer._channels, strict=False)
         channels = [
             _parse_array(
                 data.get_data(width, height, depth, version),
@@ -769,12 +773,12 @@ def _stored_planes(
     """
     if not wanted:
         return {}
-    header = psdimage._record.header
+    header = psdimage.low_level.header
     plane_length = _row_size(header.width, header.depth) * header.height
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", PSDDecompressionWarning)
-            planes = psdimage._record.image_data.get_data(header)
+            planes = psdimage.low_level.image_data.get_data(header)
     except (PSDDecompressionWarning, ValueError, TypeError, OSError) as e:
         # Narrow on purpose. A blanket `except` would turn any unrelated
         # warning into a silently dropped channel wherever the caller runs
@@ -811,7 +815,7 @@ def _to_indices(color: np.ndarray, psdimage: "PSDProtocol") -> np.ndarray | None
     """
     from PIL import Image  # noqa: PLC0415
 
-    table = psdimage._record.color_mode_data.value
+    table = psdimage.low_level.color_mode_data.value
     if len(table) < _COLOR_TABLE_SIZE:
         logger.warning(
             "Indexed document has a %d-byte color table, not %d; keeping the "
@@ -821,7 +825,7 @@ def _to_indices(color: np.ndarray, psdimage: "PSDProtocol") -> np.ndarray | None
         )
         return None
     palette = Image.new("P", (1, 1))
-    palette.putpalette(psdimage._record.color_mode_data.interleave())
+    palette.putpalette(psdimage.low_level.color_mode_data.interleave())
     rgb = np.rint(np.clip(color[:, :, :3], 0.0, 1.0) * 255.0).astype(np.uint8)
     indexed = Image.fromarray(rgb, "RGB").quantize(
         palette=palette, dither=Image.Dither.NONE
@@ -855,7 +859,7 @@ def encode_image_data(
     :param alpha: ``(height, width, 1)`` in [0, 1].
     :return: one ``bytes`` per channel the header declares.
     """
-    header = psdimage._record.header
+    header = psdimage.low_level.header
     depth = cast(Literal[1, 8, 16, 32], header.depth)
     height, width, channels = header.height, header.width, header.channels
 
@@ -915,7 +919,7 @@ def _stored_or_empty(psdimage: "PSDProtocol", indices: Collection[int]) -> list[
     the document's channels at all. Leaving the stored preview as it stands
     beats aborting the save or writing a section in the wrong encoding.
     """
-    header = psdimage._record.header
+    header = psdimage.low_level.header
     carried = _stored_planes(psdimage, indices)
     empty = b"\x00" * (_row_size(header.width, header.depth) * header.height)
     return [carried.get(index, empty) for index in indices]

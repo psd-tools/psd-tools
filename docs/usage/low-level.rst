@@ -17,11 +17,11 @@ expose a field.
 Reaching the structures
 -----------------------
 
-The document's low-level record is ``psdimage._record``, a
+The document's low-level structure is ``psdimage.low_level``, a
 :py:class:`~psd_tools.psd.PSD` whose sections are attributes::
 
     psd = PSDImage.open('example.psd')
-    record = psd._record
+    record = psd.low_level
     print(record.header.version, record.header.width, record.header.depth)
 
 The sections that carry metadata have public accessors::
@@ -29,6 +29,7 @@ The sections that carry metadata have public accessors::
     psd.image_resources         # document-level resources
     psd.tagged_blocks           # document-level tagged blocks, or None
     layer.tagged_blocks         # tagged blocks of one layer
+    layer.low_level             # the layer's LayerRecord
 
 A :py:class:`~psd_tools.psd.PSD` can also be read and written without
 building the layer tree::

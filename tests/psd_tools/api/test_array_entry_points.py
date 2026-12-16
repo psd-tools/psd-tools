@@ -153,7 +153,7 @@ def test_psdimage_fromarray_bitmap_defaults_to_depth_one() -> None:
 
 def test_psdimage_fromarray_32bit_carries_hdrt_block() -> None:
     psd = PSDImage.fromarray(FINE[:, :, :3])
-    assert psd._record.color_mode_data.value
+    assert psd.low_level.color_mode_data.value
 
 
 def test_psdimage_fromarray_rejects_oversized_width() -> None:

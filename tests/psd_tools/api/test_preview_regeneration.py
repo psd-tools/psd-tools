@@ -80,7 +80,7 @@ _TOLERANCE = {1: 0.0, 8: 4.0 / 255.0, 16: 2.0 / 65535.0, 32: 1e-5}
 
 
 def _declared_length(psd: PSDImage) -> int:
-    header = psd._record.header
+    header = psd.low_level.header
     return _row_size(header.width, header.depth) * header.height * header.channels
 
 
@@ -115,7 +115,9 @@ def test_a_regenerated_preview_reads_back_as_what_was_composited(
     color, _, alpha = composite(psd)
     reopened = _resaved(psd)
 
-    stored = reopened._record.image_data.get_data(reopened._record.header, split=False)
+    stored = reopened.low_level.image_data.get_data(
+        reopened.low_level.header, split=False
+    )
     assert isinstance(stored, bytes)
     assert len(stored) == _declared_length(reopened)
 
@@ -160,7 +162,9 @@ def test_a_layerless_document_survives_a_save_at_every_depth(
     psd = PSDImage.new("RGB", (8, 8), color=1.0, depth=depth)
     assert not np.isnan(psd.numpy()).any()
     reopened = _resaved(psd)
-    stored = reopened._record.image_data.get_data(reopened._record.header, split=False)
+    stored = reopened.low_level.image_data.get_data(
+        reopened.low_level.header, split=False
+    )
     assert isinstance(stored, bytes)
     assert len(stored) == _declared_length(reopened)
     assert np.array_equal(reopened.numpy(), np.ones((8, 8, 3), dtype=np.float32))
@@ -177,7 +181,9 @@ def test_a_deep_preview_carries_more_than_eight_bits() -> None:
     psd = PSDImage.open(full_name("16bit5x5.psd"))
     psd[0].visible = False
     reopened = _resaved(psd)
-    stored = reopened._record.image_data.get_data(reopened._record.header, split=False)
+    stored = reopened.low_level.image_data.get_data(
+        reopened.low_level.header, split=False
+    )
     assert isinstance(stored, bytes)
     values = np.frombuffer(stored, ">u2")
     assert (values % 257 != 0).any()
@@ -215,7 +221,9 @@ def test_an_indexed_preview_is_quantized_onto_the_documents_own_palette() -> Non
     psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
     before = psd.numpy()
     reopened = _resaved(psd)
-    assert reopened._record.color_mode_data.value == psd._record.color_mode_data.value
+    assert (
+        reopened.low_level.color_mode_data.value == psd.low_level.color_mode_data.value
+    )
     assert np.abs(reopened.numpy() - before).max() <= 4.0 / 255.0
 
 
@@ -246,7 +254,7 @@ def test_a_transparent_preview_is_stored_composited_over_white() -> None:
     psd = PSDImage.open(full_name("transparency/fill-opacity.psd"))
     color, _, alpha = composite(psd)
     reopened = _resaved(psd)
-    planes = reopened._record.image_data.get_data(reopened._record.header)
+    planes = reopened.low_level.image_data.get_data(reopened.low_level.header)
     assert isinstance(planes, list)
     stored = np.stack(
         [
@@ -284,9 +292,9 @@ def test_the_channels_nothing_regenerates_are_carried_over(
     a section that measures the right length holds an image that is not there.
     """
     psd = PSDImage.open(full_name(filename))
-    before = psd._record.image_data.get_data(psd._record.header)
+    before = psd.low_level.image_data.get_data(psd.low_level.header)
     assert isinstance(before, list)
-    after = _resaved(psd)._record.image_data.get_data(psd._record.header)
+    after = _resaved(psd).low_level.image_data.get_data(psd.low_level.header)
     assert isinstance(after, list)
     for index in carried:
         assert after[index] == before[index], f"channel {index} was not carried over"
@@ -303,15 +311,15 @@ def test_an_undecodable_preview_is_not_carried_forward() -> None:
     "writes a bad preview" into "cannot save at all".
     """
     psd = PSDImage.open(full_name("effects/stroke-without-vector-mask.psd"))
-    psd._record.image_data.compression = Compression.ZIP
-    psd._record.image_data.data = b"\x78\x9c" + b"\xff" * 32  # garbage deflate
+    psd.low_level.image_data.compression = Compression.ZIP
+    psd.low_level.image_data.data = b"\x78\x9c" + b"\xff" * 32  # garbage deflate
 
     with warnings.catch_warnings(record=True) as recorded:
         warnings.simplefilter("always")
         reopened = _resaved(psd)
     assert not [w for w in recorded if "channel replaced with black" in str(w.message)]
 
-    planes = reopened._record.image_data.get_data(reopened._record.header)
+    planes = reopened.low_level.image_data.get_data(reopened.low_level.header)
     assert isinstance(planes, list)
     assert not any(planes[4]), "the unreadable spot channel was carried forward"
     assert any(planes[0]), "the color planes still came from the render"
@@ -334,10 +342,10 @@ def test_a_short_color_table_keeps_the_stored_index_plane(
     """
     psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
     color, _, alpha = composite(psd)
-    before = psd._record.image_data.get_data(psd._record.header)
+    before = psd.low_level.image_data.get_data(psd.low_level.header)
     assert isinstance(before, list)
 
-    psd._record.color_mode_data.value = psd._record.color_mode_data.value[:12]
+    psd.low_level.color_mode_data.value = psd.low_level.color_mode_data.value[:12]
     with caplog.at_level(logging.WARNING, logger="psd_tools.api.numpy_io"):
         planes = encode_image_data(psd, color, alpha)
     assert "color table" in caplog.text
@@ -399,16 +407,16 @@ def _rgb_with_extra_channels(
     """
     psd = PSDImage.new("RGB", (1, 1), color=0.0)
     psd.create_pixel_layer(Image.new("RGB", (1, 1), color), name="L")
-    header = psd._record.header
+    header = psd.low_level.header
     header.channels = len(planes)
     # A registered resource holds its *parsed* element rather than bytes, which
     # is what `ImageResources.get_data()` hands back; `ImageResource.data` is
     # annotated `bytes` and has not caught up with that.
-    psd._record.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
+    psd.low_level.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
         key=Resource.ALPHA_IDENTIFIERS,
         data=AlphaIdentifiers(alpha_identifiers),  # type: ignore[arg-type]
     )
-    psd._record.image_data.set_data(planes, header)
+    psd.low_level.image_data.set_data(planes, header)
     return psd
 
 
@@ -429,7 +437,7 @@ def test_a_spot_channel_at_plane_three_does_not_matte_the_color() -> None:
     assert not has_transparency(psd), "the fixture has to have no transparency"
 
     reopened = _resaved(psd)
-    planes = reopened._record.image_data.get_data(reopened._record.header)
+    planes = reopened.low_level.image_data.get_data(reopened.low_level.header)
     assert isinstance(planes, list)
     assert [p[0] for p in planes[:3]] == [51, 102, 153]
     assert planes[3] == b"\x80", "the spot channel has to be carried over"
@@ -450,15 +458,15 @@ def test_transparency_past_plane_three_is_what_mattes_the_color() -> None:
     :func:`test_the_read_divides_out_the_transparency_past_plane_three` below.
     """
     psd = PSDImage.new("RGB", (1, 1), color=0.0)
-    header = psd._record.header
+    header = psd.low_level.header
     header.channels = 5
-    psd._record.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
+    psd.low_level.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
         key=Resource.ALPHA_IDENTIFIERS,
         data=AlphaIdentifiers([1, 0]),  # type: ignore[arg-type,list-item]
     )
     # The spot plane is deliberately far from the alpha below: at 0x80 the two
     # mattes both round to 153 and the test proves nothing.
-    psd._record.image_data.set_data(
+    psd.low_level.image_data.set_data(
         [b"\x00", b"\x00", b"\x00", b"\x40", b"\xcc"], header
     )
     assert has_transparency(psd)
@@ -520,7 +528,9 @@ def test_a_built_deep_document_round_trips_through_a_file(tmp_path: Path) -> Non
     assert reopened.depth == 16
     assert len(reopened) == 1
     assert reopened[0].name == "Layer"
-    stored = reopened._record.image_data.get_data(reopened._record.header, split=False)
+    stored = reopened.low_level.image_data.get_data(
+        reopened.low_level.header, split=False
+    )
     assert isinstance(stored, bytes)
     assert len(stored) == _declared_length(reopened)
     # The backdrop `new()` was given, which the regenerated preview has to
@@ -537,13 +547,13 @@ def test_the_read_divides_out_the_transparency_past_plane_three() -> None:
     the stored colour.
     """
     psd = PSDImage.new("RGB", (1, 1), color=0.0)
-    header = psd._record.header
+    header = psd.low_level.header
     header.channels = 5
-    psd._record.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
+    psd.low_level.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
         key=Resource.ALPHA_IDENTIFIERS,
         data=AlphaIdentifiers([1, 0]),  # type: ignore[arg-type,list-item]
     )
-    psd._record.image_data.set_data(
+    psd.low_level.image_data.set_data(
         [b"\x99", b"\x99", b"\x99", b"\x40", b"\x80"], header
     )
     assert get_transparency_index(psd) == 4
@@ -576,8 +586,8 @@ def test_a_grayscale_preview_is_stored_over_white_like_an_rgb_one() -> None:
     buf.seek(0)
     reopened = PSDImage.open(buf)
 
-    header = reopened._record.header
-    stored = reopened._record.image_data.get_data(header, split=False)
+    header = reopened.low_level.header
+    stored = reopened.low_level.image_data.get_data(header, split=False)
     assert isinstance(stored, bytes)
     plane = np.frombuffer(stored, ">u1").reshape(2, header.height, header.width)[0]
     color, _, alpha = composite(reopened)

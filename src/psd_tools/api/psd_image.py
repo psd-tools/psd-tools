@@ -61,6 +61,7 @@ import numpy as np
 from PIL import Image
 
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
+from psd_tools.api._deprecation import deprecated_alias
 from psd_tools.api.protocols import PSDProtocol
 from psd_tools.api.utils import (
     AllocBudget,
@@ -103,7 +104,10 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
     """
     Photoshop PSD/PSB document.
 
-    The low-level data structure is accessible at ``PSDImage._record``.
+    The underlying :py:class:`~psd_tools.psd.PSD` structure is available as
+    ``low_level``. It is for inspection: mutating it is outside the API contract,
+    and nothing is invalidated automatically. Call :py:meth:`mark_updated` after
+    changing it.
 
     Example::
 
@@ -116,10 +120,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             layer_image = layer.composite()
     """
 
+    _record = deprecated_alias("PSDImage", "_record", "low_level")
+
     def __init__(self, data: PSD):
         if not isinstance(data, PSD):
             raise TypeError(f"Expected PSD instance, got {type(data).__name__}")
-        self._record = data
+        self.low_level = data
         self._layers: list[layers.Layer] = []
         self._compatibility_mode = CompatibilityMode.DEFAULT
         self._background_color: float | tuple[float, ...] | None = None
@@ -304,7 +310,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                 f"Expected {header.channels} channels for mode {mode}, got {channels}"
             )
         psdimage = cls(PSD(header=header, image_resources=ImageResources.new()))
-        psdimage._record.color_mode_data = ColorModeData(
+        psdimage.low_level.color_mode_data = ColorModeData(
             HDRT_DEFAULT if header.depth == 32 else b""
         )
         planes_count = get_color_channels(psdimage)
@@ -315,7 +321,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             compression=layers._compression_for(compression, header.depth)
         )
         image_data.set_data(planes, header)
-        psdimage._record.image_data = image_data
+        psdimage.low_level.image_data = image_data
         if color is not None:
             psdimage.background_color = color
         return psdimage
@@ -404,9 +410,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         if isinstance(fp, (str, bytes, os.PathLike)):
             with open(fp, mode) as f:
-                self._record.write(f, **kwargs)  # type: ignore[arg-type]
+                self.low_level.write(f, **kwargs)  # type: ignore[arg-type]
         else:
-            self._record.write(fp, **kwargs)  # type: ignore[arg-type]
+            self.low_level.write(fp, **kwargs)  # type: ignore[arg-type]
 
     def _update_preview(self) -> None:
         """Regenerate the merged image data section from the layers.
@@ -436,9 +442,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             alpha = np.ones_like(alpha)
         else:
             color, _, alpha = composite(self)
-        self._record.image_data.set_data(
+        self.low_level.image_data.set_data(
             numpy_io.encode_image_data(self, color, alpha),
-            self._record.header,
+            self.low_level.header,
         )
 
     def topil(
@@ -725,7 +731,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `int`
         """
-        return self._record.header.width
+        return self.low_level.header.width
 
     @property
     def height(self) -> int:
@@ -734,7 +740,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `int`
         """
-        return self._record.header.height
+        return self.low_level.header.height
 
     @property
     def size(self) -> tuple[int, int]:
@@ -788,7 +794,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: :py:class:`~psd_tools.constants.ColorMode`
         """
-        return self._record.header.color_mode
+        return self.low_level.header.color_mode
 
     @property
     def channels(self) -> int:
@@ -797,7 +803,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `int`
         """
-        return self._record.header.channels
+        return self.low_level.header.channels
 
     @property
     def depth(self) -> int:
@@ -806,7 +812,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `int`
         """
-        return self._record.header.depth
+        return self.low_level.header.depth
 
     @property
     def version(self) -> int:
@@ -815,7 +821,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :return: `int`
         """
-        return self._record.header.version
+        return self.low_level.header.version
 
     @property
     def image_resources(self) -> ImageResources:
@@ -841,7 +847,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             image = psd.composite(apply_icc=False)
             image.save('output.tif', icc_profile=icc_profile)
         """
-        return self._record.image_resources
+        return self.low_level.image_resources
 
     @property
     def tagged_blocks(self) -> TaggedBlocks | None:
@@ -859,7 +865,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             from psd_tools.constants import Tag
             patterns = psd.tagged_blocks.get_data(Tag.PATTERNS1)
         """
-        return self._record.layer_and_mask_information.tagged_blocks
+        return self.low_level.layer_and_mask_information.tagged_blocks
 
     @property
     def compatibility_mode(self) -> CompatibilityMode:
@@ -920,7 +926,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         if value is not None:
             value = normalize_color(
                 value,
-                self._record.header.depth,
+                self.low_level.header.depth,
                 self.color_mode,
                 get_color_channels(self),
             )
@@ -974,8 +980,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             self.color_mode,
             self.width,
             self.height,
-            self._record.header.depth,
-            self._record.header.channels,
+            self.low_level.header.depth,
+            self.low_level.header.channels,
         )
 
     def _repr_pretty_(self, p: Any, cycle: bool) -> None:
@@ -1074,7 +1080,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
     def _init(self) -> None:
         """Initialize layer structure."""
         group_stack: list[layers.Group | PSDImage] = [self]
-        records = list(self._record._iter_layers())
+        records = list(self.low_level._iter_layers())
         unmatched = self._unmatched_dividers(records)
 
         for index, (record, channels) in enumerate(records):
@@ -1114,7 +1120,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                             f"Expected Group layer, got {type(layer).__name__}"
                         )
                     # Set the record and channels now.
-                    layer._record = record
+                    layer.low_level = record
                     layer._channels = channels
 
                     # If the group is an artboard, convert it.
@@ -1175,22 +1181,22 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         info section itself otherwise.
         """
         # Initialize the layer structure information if not present.
-        if self._record.layer_and_mask_information.layer_info is None:
-            self._record.layer_and_mask_information.layer_info = LayerInfo()
-        if self._record.layer_and_mask_information.global_layer_mask_info is None:
-            self._record.layer_and_mask_information.global_layer_mask_info = (
+        if self.low_level.layer_and_mask_information.layer_info is None:
+            self.low_level.layer_and_mask_information.layer_info = LayerInfo()
+        if self.low_level.layer_and_mask_information.global_layer_mask_info is None:
+            self.low_level.layer_and_mask_information.global_layer_mask_info = (
                 GlobalLayerMaskInfo()
             )
-        if self._record.layer_and_mask_information.tagged_blocks is None:
-            self._record.layer_and_mask_information.tagged_blocks = TaggedBlocks()
+        if self.low_level.layer_and_mask_information.tagged_blocks is None:
+            self.low_level.layer_and_mask_information.tagged_blocks = TaggedBlocks()
 
         # Set layer records and channel image data. A Photoshop-written 16- or
         # 32-bit document carries them in an Lr16/Lr32 tagged block and leaves
         # the layer info section empty, so rebuild whichever of the two the
         # reader consults rather than assuming it is the section.
         layer_records, channel_image_data = _build_record_tree(self)
-        shadowed = self._record.layer_and_mask_information.layer_info
-        layer_info = self._record._get_layer_info()
+        shadowed = self.low_level.layer_and_mask_information.layer_info
+        layer_info = self.low_level._get_layer_info()
         # Either the tagged block, or the section initialized just above.
         assert layer_info is not None
         # A negative count means the first alpha channel of the merged image
@@ -1234,7 +1240,7 @@ def _build_record_tree(
             layer_records.extend(tmp_layer_records)
             channel_image_data.extend(tmp_channel_image_data)
 
-        layer_records.append(layer._record)
+        layer_records.append(layer.low_level)
         channel_image_data.append(layer._channels)
 
     return (layer_records, channel_image_data)

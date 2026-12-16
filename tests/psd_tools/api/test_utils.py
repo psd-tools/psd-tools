@@ -60,7 +60,7 @@ def test_get_color_channels_reads_the_header_only_for_multichannel() -> None:
     assert get_color_channels(psd) == psd.channels == 3
 
     # A retagged document follows its header rather than the table.
-    psd._record.header.channels = 5
+    psd.low_level.header.channels = 5
     assert get_color_channels(psd) == 5
 
 
@@ -79,7 +79,7 @@ def test_color_channels_matches_the_document_form() -> None:
         "colormodes/4x4_16bit_multichannel.psd",
     ):
         psd = PSDImage.open(full_name(filename))
-        header = psd._record.header
+        header = psd.low_level.header
         assert color_channels(header.color_mode, header.channels) == get_color_channels(
             psd
         ), filename

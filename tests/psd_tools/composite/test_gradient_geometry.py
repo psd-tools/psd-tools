@@ -221,9 +221,9 @@ def test_unsupported_overlays_delegate(
     if excluded == "noise":
         desc[b"Grad"][b"GrdF"] = Enumerated(enum=b"ClNs")
     elif excluded == "depth":
-        doc._record.header.depth = 16
+        doc.low_level.header.depth = 16
     elif excluded == "mode":
-        doc._record.header.color_mode = ColorMode.GRAYSCALE
+        doc.low_level.header.color_mode = ColorMode.GRAYSCALE
     else:
         desc[b"Scl "] = Double(0)
     assert paint._vertical_overlay_geometry(layer, desc) is None
@@ -308,7 +308,7 @@ def test_pixel_layer_vector_mask_keeps_layer_bbox() -> None:
 
 def test_integer_shape_bounds_on_large_document() -> None:
     doc, layer, desc = _shape_overlay()
-    doc._record.header.height = 10000
+    doc.low_level.header.height = 10000
     _set_path_rows(layer, (48, 80), 10000)
     geometry = paint._vertical_overlay_geometry(layer, desc)
     assert geometry is not None
@@ -317,7 +317,7 @@ def test_integer_shape_bounds_on_large_document() -> None:
 
 def test_fractional_shape_bounds_on_large_document_are_excluded() -> None:
     doc, layer, desc = _shape_overlay()
-    doc._record.header.height = 10000
+    doc.low_level.header.height = 10000
     _set_path_rows(layer, (48.5, 80), 10000)
     assert paint._vertical_overlay_geometry(layer, desc) is None
 

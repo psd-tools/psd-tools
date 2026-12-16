@@ -226,7 +226,7 @@ def forge(tmp_path: Path, source: Path, edit: Any) -> Path:
     """Save a copy of ``source`` with its first effects descriptor edited by ``edit``."""
     psd = PSDImage.open(source)
     for layer in psd.descendants():
-        blocks = layer._record.tagged_blocks
+        blocks = layer.low_level.tagged_blocks
         if Tag.OBJECT_BASED_EFFECTS_LAYER_INFO in blocks:
             edit(blocks.get_data(Tag.OBJECT_BASED_EFFECTS_LAYER_INFO))
             break
@@ -431,10 +431,10 @@ class _Blocks(dict):  # type: ignore[type-arg]
 def test_an_unparsed_effects_block_falls_through_to_the_next_tag() -> None:
     first, _, last = verify_module.EFFECT_TAGS
     layer = SimpleNamespace(
-        _record=SimpleNamespace(tagged_blocks=_Blocks({first: None, last: {"a": 1}}))
+        low_level=SimpleNamespace(tagged_blocks=_Blocks({first: None, last: {"a": 1}}))
     )
     assert _effects_descriptor(layer) == {"a": 1}
-    layer._record.tagged_blocks = _Blocks({first: None})
+    layer.low_level.tagged_blocks = _Blocks({first: None})
     assert _enabled_effects(_effects_descriptor(layer)) == []
 
 

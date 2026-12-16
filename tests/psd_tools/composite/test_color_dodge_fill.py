@@ -187,7 +187,7 @@ def test_synthetic_roundtrip(tmp_path: Path) -> None:
 def test_empty_blending_ranges_use_color_dodge_fill() -> None:
     doc = make_document()
     expected = doc.composite(ignore_preview=True, apply_icc=False)
-    doc[-1]._record.blending_ranges = LayerBlendingRanges.read(
+    doc[-1].low_level.blending_ranges = LayerBlendingRanges.read(
         io.BytesIO(b"\x00\x00\x00\x00")
     )
     actual = doc.composite(ignore_preview=True, apply_icc=False)
@@ -200,10 +200,10 @@ def test_clipping_base_without_transparency_uses_color_dodge_fill() -> None:
     base = doc[0]
     channels = [
         (info, data)
-        for info, data in zip(base._record.channel_info, base._channels, strict=True)
+        for info, data in zip(base.low_level.channel_info, base._channels, strict=True)
         if info.id != ChannelID.TRANSPARENCY_MASK
     ]
-    base._record.channel_info = type(base._record.channel_info)(
+    base.low_level.channel_info = type(base.low_level.channel_info)(
         info for info, _ in channels
     )
     base._channels = type(base._channels)(data for _, data in channels)

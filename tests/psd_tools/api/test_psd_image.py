@@ -131,9 +131,11 @@ def _plane(value: int) -> bytes:
 def test_layerless_spot_channel_before_transparency_survives_first_layer() -> None:
     """Identifiers [1, 0] put transparency after a spot plane the layer count cannot name."""
     psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
-    header = psd._record.header
+    header = psd.low_level.header
     header.channels = 5
-    psd._record.image_data.set_data([_plane(0)] * 3 + [_plane(77), _plane(200)], header)
+    psd.low_level.image_data.set_data(
+        [_plane(0)] * 3 + [_plane(77), _plane(200)], header
+    )
     psd.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
         key=Resource.ALPHA_IDENTIFIERS,
         data=AlphaIdentifiers([1, 0]),  # type: ignore[arg-type,list-item]
@@ -156,9 +158,11 @@ def test_layerless_spot_channel_before_transparency_survives_first_layer() -> No
 def test_layerless_unnamed_extra_channels_survive_first_layer() -> None:
     """Two extra planes without identifiers name no transparency for a layer count."""
     psd = PSDImage.new("RGBA", (6, 4), color=(0, 0, 0, 200))
-    header = psd._record.header
+    header = psd.low_level.header
     header.channels = 5
-    psd._record.image_data.set_data([_plane(0)] * 3 + [_plane(77), _plane(200)], header)
+    psd.low_level.image_data.set_data(
+        [_plane(0)] * 3 + [_plane(77), _plane(200)], header
+    )
     psd.image_resources.pop(Resource.ALPHA_IDENTIFIERS, None)
     buffer = io.BytesIO()
     psd.save(buffer)
@@ -178,7 +182,7 @@ def test_lab_scalar_background_widens_to_neutral_chroma_on_save() -> None:
     """A scalar background is one lightness component, as it is when compositing."""
     pytest.importorskip("scipy")
     psd = PSDImage.new("RGB", (4, 2))
-    psd._record.header.color_mode = ColorMode.LAB
+    psd.low_level.header.color_mode = ColorMode.LAB
     psd.background_color = 1.0
     psd.create_pixel_layer(Image.new("RGBA", (2, 2), (0, 0, 0, 255)))
     buffer = io.BytesIO()
@@ -217,8 +221,8 @@ def test_pilio(fixture: PSDImage) -> None:
         fixture.topil(channel=i)
     assert image is not None
     psd = PSDImage.frompil(image, compression=Compression.RAW)
-    assert psd._record.header == fixture._record.header
-    assert psd._record.image_data == fixture._record.image_data
+    assert psd.low_level.header == fixture.low_level.header
+    assert psd.low_level.image_data == fixture.low_level.image_data
 
 
 def test_properties(fixture: PSDImage) -> None:
@@ -361,21 +365,21 @@ def test_update_record(fixture: PSDImage) -> None:
 
     group_layer.extend([pixel_layer, fill_layer, shape_layer, smart_layer, type_layer])
     fixture.append(group_layer)
-    layer_info = fixture._record.layer_and_mask_information.layer_info
+    layer_info = fixture.low_level.layer_and_mask_information.layer_info
     assert layer_info is not None
 
     assert layer_info.layer_count == 9
 
-    assert layer_info.layer_records[0] is fixture[0]._record
-    assert layer_info.layer_records[1] is fixture[1]._record
+    assert layer_info.layer_records[0] is fixture[0].low_level
+    assert layer_info.layer_records[1] is fixture[1].low_level
 
     assert layer_info.layer_records[2] is group_layer._bounding_record
-    assert layer_info.layer_records[3] is pixel_layer._record
-    assert layer_info.layer_records[4] is fill_layer._record
-    assert layer_info.layer_records[5] is shape_layer._record
-    assert layer_info.layer_records[6] is smart_layer._record
-    assert layer_info.layer_records[7] is type_layer._record
-    assert layer_info.layer_records[8] is group_layer._record
+    assert layer_info.layer_records[3] is pixel_layer.low_level
+    assert layer_info.layer_records[4] is fill_layer.low_level
+    assert layer_info.layer_records[5] is shape_layer.low_level
+    assert layer_info.layer_records[6] is smart_layer.low_level
+    assert layer_info.layer_records[7] is type_layer.low_level
+    assert layer_info.layer_records[8] is group_layer.low_level
 
     assert layer_info.channel_image_data[0] is fixture[0]._channels
     assert layer_info.channel_image_data[1] is fixture[1]._channels
@@ -520,7 +524,7 @@ def test_save_rgba_pixel_layer(tmp_path: Path):
     psd.save(tmp_path / "tmp.psd")
 
     # check that the updated preview image has the expected number of channels
-    assert len(psd._record.image_data.get_data(psd._record.header)) == 4
+    assert len(psd.low_level.image_data.get_data(psd.low_level.header)) == 4
 
 
 # --- background_color tests ---
@@ -629,7 +633,7 @@ def test_new_with_float_color() -> None:
     """new() with float color fills ImageData and sets background_color."""
     psdimage = PSDImage.new("RGB", (4, 4), color=1.0)
     assert psdimage.background_color == 1.0
-    channels = psdimage._record.image_data.get_data(psdimage._record.header)
+    channels = psdimage.low_level.image_data.get_data(psdimage.low_level.header)
     assert isinstance(channels, list)
     # All 3 RGB channels should be filled with 255 (white)
     for ch in channels:
@@ -640,7 +644,7 @@ def test_new_with_float_color_tuple() -> None:
     """new() with float tuple color fills per-channel and sets background_color."""
     psdimage = PSDImage.new("RGB", (4, 4), color=(1.0, 0.0, 0.0))
     assert psdimage.background_color == (1.0, 0.0, 0.0)
-    channels = psdimage._record.image_data.get_data(psdimage._record.header)
+    channels = psdimage.low_level.image_data.get_data(psdimage.low_level.header)
     assert isinstance(channels, list)
     assert all(b == 255 for b in channels[0])  # R = 255
     assert all(b == 0 for b in channels[1])  # G = 0
@@ -651,7 +655,7 @@ def test_new_with_int_color() -> None:
     """new() with int color sets background_color (normalized to float)."""
     psdimage = PSDImage.new("RGB", (4, 4), color=128)
     assert abs(psdimage.background_color - 128 / 255) < 1e-9  # type: ignore[operator]
-    channels = psdimage._record.image_data.get_data(psdimage._record.header)
+    channels = psdimage.low_level.image_data.get_data(psdimage.low_level.header)
     assert isinstance(channels, list)
     for ch in channels:
         assert all(b == 128 for b in ch)
@@ -669,7 +673,7 @@ def test_frompil_with_color(tmp_path: Path) -> None:
     output = tmp_path / "frompil_bg.psd"
     psdimage.save(str(output))
     reloaded = PSDImage.open(output)
-    channels = reloaded._record.image_data.get_data(reloaded._record.header)
+    channels = reloaded.low_level.image_data.get_data(reloaded.low_level.header)
     assert len(channels) == 4  # RGBA
     # Transparent pixels blended over white backdrop -> all white, fully opaque.
     for ch in channels:
@@ -690,7 +694,7 @@ def test_save_with_float_color_rgb(tmp_path: Path) -> None:
 
     loaded = PSDImage.open(output)
     assert loaded.channels == 3
-    channels = loaded._record.image_data.get_data(loaded._record.header)
+    channels = loaded.low_level.image_data.get_data(loaded.low_level.header)
     assert isinstance(channels, list)
     assert len(channels) == 3
     # Corner pixel (31,31) is outside the 16x16 layer → pure white background
@@ -713,7 +717,7 @@ def test_save_with_float_color_grayscale(tmp_path: Path) -> None:
 
     loaded = PSDImage.open(output)
     assert loaded.channels == 1
-    channels = loaded._record.image_data.get_data(loaded._record.header)
+    channels = loaded.low_level.image_data.get_data(loaded.low_level.header)
     assert isinstance(channels, list)
     assert len(channels) == 1
     # Corner pixel (31,31) is outside the 16x16 layer → pure white background
@@ -743,7 +747,7 @@ def test_save_with_float_color_cmyk(tmp_path: Path) -> None:
     loaded = PSDImage.open(output)
     assert loaded.channels == 4
     assert loaded.color_mode == ColorMode.CMYK
-    channels = loaded._record.image_data.get_data(loaded._record.header)
+    channels = loaded.low_level.image_data.get_data(loaded.low_level.header)
     assert isinstance(channels, list)
     assert len(channels) == 4
     # Corner pixel (31,31) is outside the 16x16 layer → white backdrop.
@@ -767,7 +771,7 @@ def test_save_with_float_color_rgba(tmp_path: Path) -> None:
 
     loaded = PSDImage.open(output)
     assert loaded.channels == 4
-    channels = loaded._record.image_data.get_data(loaded._record.header)
+    channels = loaded.low_level.image_data.get_data(loaded.low_level.header)
     assert isinstance(channels, list)
     assert len(channels) == 4
     # Alpha channel (index 3) should be all 255 (fully opaque)
@@ -812,7 +816,7 @@ def _save_psd_with_negative_layer_count(
     psd = PSDImage.new("RGBA", size)
     layer_img = Image.new("RGBA", (8, 8), (255, 0, 0, 128))
     psd.create_pixel_layer(layer_img, name="partial", top=4, left=4)
-    li = psd._record.layer_and_mask_information.layer_info
+    li = psd.low_level.layer_and_mask_information.layer_info
     assert li is not None
     li.layer_count = -abs(li.layer_count)
     output = tmp_path / "negative_layer_count.psd"
@@ -831,14 +835,14 @@ def test_has_transparency_positive_layer_count(tmp_path: Path) -> None:
     """has_transparency() returns False for a normal PSD without transparency tags."""
     psd = PSDImage.new("RGBA", (16, 16))
     psd.create_pixel_layer(Image.new("RGBA", (16, 16), (255, 0, 0, 255)), name="opaque")
-    li = psd._record.layer_and_mask_information.layer_info
+    li = psd.low_level.layer_and_mask_information.layer_info
     assert li is not None
     li.layer_count = abs(li.layer_count)
     output = tmp_path / "positive_layer_count.psd"
     psd.save(str(output))
 
     loaded = PSDImage.open(output)
-    li = loaded._record.layer_and_mask_information.layer_info
+    li = loaded.low_level.layer_and_mask_information.layer_info
     assert li is not None and li.layer_count > 0
     assert has_transparency(loaded) is False
 
@@ -887,7 +891,7 @@ def test_a_structural_edit_keeps_the_negative_layer_count(tmp_path: Path) -> Non
     alpha survived the round trip, not that the preview was regenerated.
     """
     psd = PSDImage.open(full_name("transparency/fill-opacity.psd"))
-    layer_info = psd._record.layer_and_mask_information.layer_info
+    layer_info = psd.low_level.layer_and_mask_information.layer_info
     assert layer_info is not None and layer_info.layer_count == -1
 
     psd.create_group()
@@ -897,7 +901,7 @@ def test_a_structural_edit_keeps_the_negative_layer_count(tmp_path: Path) -> Non
     psd.save(output)
     reopened = PSDImage.open(output)
 
-    reloaded = reopened._record.layer_and_mask_information.layer_info
+    reloaded = reopened.low_level.layer_and_mask_information.layer_info
     assert reloaded is not None and reloaded.layer_count == -3
     assert has_transparency(reopened) is True
     preview = reopened.topil()
@@ -928,7 +932,7 @@ def test_the_transparency_flag_survives_an_empty_tree(
     """
     name = "layers/group.psd" if route == "reorder" else "transparency/fill-opacity.psd"
     psd = PSDImage.open(full_name(name))
-    layer_info = psd._record.layer_and_mask_information.layer_info
+    layer_info = psd.low_level.layer_and_mask_information.layer_info
     assert layer_info is not None and layer_info.layer_count < 0
 
     if route == "reorder":
@@ -947,7 +951,7 @@ def test_the_transparency_flag_survives_an_empty_tree(
     psd.save(output)
     reopened = PSDImage.open(output)
 
-    reloaded = reopened._record.layer_and_mask_information.layer_info
+    reloaded = reopened.low_level.layer_and_mask_information.layer_info
     assert reloaded is not None and reloaded.layer_count < 0
     assert has_transparency(reopened) is True
     preview = reopened.topil()
@@ -971,7 +975,7 @@ def test_a_structural_edit_empties_the_shadowed_layer_info(tmp_path: Path) -> No
     subsequent edit, at a cost proportional to the layer data.
     """
     psd = PSDImage.open(full_name("16bit5x5.psd"))
-    lmi = psd._record.layer_and_mask_information
+    lmi = psd.low_level.layer_and_mask_information
     assert lmi.tagged_blocks is not None
     block = lmi.tagged_blocks.get_data(Tag.LAYER_16)
     lmi.layer_info = LayerInfo(
@@ -984,7 +988,7 @@ def test_a_structural_edit_empties_the_shadowed_layer_info(tmp_path: Path) -> No
 
     # The premise: the forged file really does carry the list twice.
     stale = PSDImage.open(legacy)
-    stale_info = stale._record.layer_and_mask_information.layer_info
+    stale_info = stale.low_level.layer_and_mask_information.layer_info
     assert stale_info is not None and len(stale_info.layer_records) == 3
 
     stale.pop(0)
@@ -996,7 +1000,7 @@ def test_a_structural_edit_empties_the_shadowed_layer_info(tmp_path: Path) -> No
         "Background copy",
         "Background copy 2",
     ]
-    cleaned = reopened._record.layer_and_mask_information.layer_info
+    cleaned = reopened.low_level.layer_and_mask_information.layer_info
     assert cleaned is not None
     assert cleaned.layer_count == 0
     assert len(cleaned.layer_records) == 0
@@ -1006,7 +1010,7 @@ def test_composite_preview_rgb_with_positive_layer_count(tmp_path: Path) -> None
     """Default composite() returns RGB for a normal PSD without transparency."""
     psd = PSDImage.new("RGBA", (16, 16))
     psd.create_pixel_layer(Image.new("RGBA", (16, 16), (255, 0, 0, 255)), name="opaque")
-    li = psd._record.layer_and_mask_information.layer_info
+    li = psd.low_level.layer_and_mask_information.layer_info
     assert li is not None
     li.layer_count = abs(li.layer_count)
     output = tmp_path / "positive_layer_count.psd"
@@ -1063,17 +1067,17 @@ def test_new_writes_hdrt_only_at_depth_32(
     depth: Literal[8, 16, 32], hdrt: bool
 ) -> None:
     psdimage = PSDImage.new("RGB", (8, 8), depth=depth)
-    value = psdimage._record.color_mode_data.value
+    value = psdimage.low_level.color_mode_data.value
     if hdrt:
         reference = PSDImage.open(full_name("32bit5x5.psd"))
-        assert value == reference._record.color_mode_data.value
+        assert value == reference.low_level.color_mode_data.value
     else:
         assert value == b""
     buffer = io.BytesIO()
     psdimage.save(buffer)
     buffer.seek(0)
     reopened = PSDImage.open(buffer)
-    assert reopened._record.color_mode_data.value == value
+    assert reopened.low_level.color_mode_data.value == value
 
 
 @pytest.mark.parametrize(

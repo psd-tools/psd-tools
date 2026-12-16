@@ -43,7 +43,7 @@ def test_mask_topil_layer_sized_background_color() -> None:
     layer.create_mask(Image.new("L", (40, 30), 0))
 
     # Simulate inverted mask: bbox at (10, 20)–(50, 50), background=255
-    mask_data = layer._record.mask_data
+    mask_data = layer.low_level.mask_data
     assert isinstance(mask_data, MaskData)
     mask_data.top = 20
     mask_data.left = 10
@@ -125,9 +125,9 @@ def test_update_mask_drops_real_mask(
     assert updated.bbox == (4, 3, 13, 10)
     assert not updated.has_real()
     assert ChannelID.REAL_USER_LAYER_MASK not in [
-        c.id for c in layer._record.channel_info
+        c.id for c in layer.low_level.channel_info
     ]
-    assert len(layer._channels) == len(layer._record.channel_info)
+    assert len(layer._channels) == len(layer.low_level.channel_info)
     topil = updated.topil()
     assert topil is not None and topil.size == (9, 7)
     assert set(topil.tobytes()) == {128}

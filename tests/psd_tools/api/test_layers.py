@@ -112,10 +112,10 @@ def test_pixel_layer_writable_properties(pixel_layer: PixelLayer) -> None:
     layer = pixel_layer
     layer.name = "foo"
     assert layer.name == "foo"
-    layer._record.tobytes()
+    layer.low_level.tobytes()
     layer.name = "👽"
     assert layer.name == "👽"
-    layer._record.tobytes()
+    layer.low_level.tobytes()
 
     layer.visible = False
     assert layer.visible is False
@@ -236,7 +236,7 @@ def test_topil(topil_args: tuple[Any, bool]) -> None:
     fixture, is_image = topil_args
     image = fixture.topil()
 
-    channel_ids = [c.id for c in fixture._record.channel_info if c.id >= -1]
+    channel_ids = [c.id for c in fixture.low_level.channel_info if c.id >= -1]
     for channel in channel_ids:
         fixture.topil(channel)
 
@@ -432,7 +432,7 @@ def test_new_group(group: Group) -> None:
     test_group = Group.new(group, "Test Group")
     assert test_group._parent is group
     assert (
-        test_group._record.tagged_blocks.get_data(Tag.SECTION_DIVIDER_SETTING).kind
+        test_group.low_level.tagged_blocks.get_data(Tag.SECTION_DIVIDER_SETTING).kind
         is SectionDivider.OPEN_FOLDER
     )
     assert test_group._bounding_record is not None
@@ -443,7 +443,7 @@ def test_new_group(group: Group) -> None:
         is SectionDivider.BOUNDING_SECTION_DIVIDER
     )
     assert (
-        test_group._record.tagged_blocks.get_data(Tag.UNICODE_LAYER_NAME)
+        test_group.low_level.tagged_blocks.get_data(Tag.UNICODE_LAYER_NAME)
         == "Test Group"
     )
     assert (
@@ -499,7 +499,7 @@ def test_pixel_layer_frompil(mode: str) -> None:
     expected_channels = (
         get_pil_channels(image.mode.rstrip("A")) + 1 + (1 if has_alpha else 0)
     )
-    assert len(layer._record.channel_info) == expected_channels
+    assert len(layer.low_level.channel_info) == expected_channels
     assert len(layer._channels) == expected_channels
     assert layer.has_mask() == has_alpha
 
@@ -898,7 +898,7 @@ def test_group_extend_adds_a_repeated_layer_once(
 def test_group_extend_does_not_write_a_repeated_layer_twice(tmp_path: Any) -> None:
     """A duplicate would reach the saved file, not just the in-memory list."""
     psd = PSDImage.open(full_name("clipping-mask.psd"))
-    layer_info = psd._record.layer_and_mask_information.layer_info
+    layer_info = psd.low_level.layer_and_mask_information.layer_info
     assert layer_info is not None
     before = len(layer_info.layer_records)
     layer = psd[0]
@@ -909,7 +909,7 @@ def test_group_extend_does_not_write_a_repeated_layer_twice(tmp_path: Any) -> No
     psd.save(str(path))
     reopened = PSDImage.open(str(path))
 
-    saved_info = reopened._record.layer_and_mask_information.layer_info
+    saved_info = reopened.low_level.layer_and_mask_information.layer_info
     assert saved_info is not None
     # The moved layer keeps its record; the group adds its own and the
     # bounding one that closes it. A second copy of the layer would be a
@@ -1290,7 +1290,7 @@ def test_artboard_move(group: Group) -> None:
     artboard = Artboard._move(group)
 
     assert artboard._channels is group._channels
-    assert artboard._record is group._record
+    assert artboard.low_level is group.low_level
     assert artboard._bounding_channels is group._bounding_channels
     assert artboard._bounding_record is group._bounding_record
 
@@ -1401,11 +1401,11 @@ def test_a_structural_edit_to_a_deep_document_survives_a_save(
     assert [layer.name for layer in reopened.descendants()] == expected
 
     # The defect itself: which of the two lists the rebuild landed in.
-    lmi = reopened._record.layer_and_mask_information
+    lmi = reopened.low_level.layer_and_mask_information
     assert lmi.layer_info is not None
     assert lmi.layer_info.layer_count == 0
     assert len(lmi.layer_info.layer_records) == 0
-    authoritative = reopened._record._get_layer_info()
+    authoritative = reopened.low_level._get_layer_info()
     assert authoritative is not None
     assert authoritative is not lmi.layer_info
     assert authoritative.layer_count == len(authoritative.layer_records)
@@ -1471,7 +1471,7 @@ def test_artboard_background_is_canvas_space_on_a_cmyk_document(
             artboard.tagged_blocks.get_data(key)[b"artboardBackgroundType"] = Integer(
                 bg_type
             )
-    psd._record.header.color_mode = ColorMode.CMYK
+    psd.low_level.header.color_mode = ColorMode.CMYK
     assert psd.color_mode == ColorMode.CMYK
 
     color, alpha = artboard._artboard_background_defaults()
@@ -1511,7 +1511,7 @@ def test_artboard_background_chroma_is_offset_encoded_on_a_lab_document(
             artboard.tagged_blocks.get_data(key)[b"artboardBackgroundType"] = Integer(
                 bg_type
             )
-    psd._record.header.color_mode = ColorMode.LAB
+    psd.low_level.header.color_mode = ColorMode.LAB
     assert psd.color_mode == ColorMode.LAB
 
     color, alpha = artboard._artboard_background_defaults()

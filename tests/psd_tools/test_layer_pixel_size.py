@@ -159,7 +159,7 @@ def test_shape_read_is_sized_with_the_color_array_held(monkeypatch):
         if x.width * x.height > 0
         and any(
             i.id == ChannelID.TRANSPARENCY_MASK and len(c.data) > 0
-            for i, c in zip(x._record.channel_info, x._channels, strict=True)
+            for i, c in zip(x.low_level.channel_info, x._channels, strict=True)
         )
     )
     layer.numpy()
@@ -176,7 +176,9 @@ def test_pil_decompress_phase_holds_earlier_planes():
 
 def test_pil_widening_only_charged_with_a_stored_alpha():
     layer = _rgb_layer()
-    assert all(i.id != ChannelID.TRANSPARENCY_MASK for i in layer._record.channel_info)
+    assert all(
+        i.id != ChannelID.TRANSPARENCY_MASK for i in layer.low_level.channel_info
+    )
     _, _, _, peak = _layer_peak_bytes(layer, None, False)
     # Merge phase: three retained bands, the slack plane and the merged image.
     assert peak == layer.width * layer.height * 7
@@ -191,10 +193,10 @@ def test_backing_bytes_charges_the_owner_of_a_truncated_view():
 def test_repeated_channel_ids_are_charged_once_per_decode():
     layer = _rgb_layer()
     _, _, planes, peak = _layer_peak_bytes(layer, None, False)
-    info, data = layer._record.channel_info[0], layer._channels[0]
+    info, data = layer.low_level.channel_info[0], layer._channels[0]
     empty = type(data)(compression=data.compression, data=b"")
     for _ in range(50):
-        layer._record.channel_info.insert(0, info)
+        layer.low_level.channel_info.insert(0, info)
         layer._channels.insert(0, empty)
     _, _, repeated, repeated_peak = _layer_peak_bytes(layer, None, False)
     assert repeated == planes + 50

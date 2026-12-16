@@ -221,7 +221,7 @@ def _decode_mask_channels(
     is the thing under test, and not from ``get_layer_data``, which reads one
     of the two and picks which by ``has_real()``.
     """
-    mask = layer._record.mask_data
+    mask = layer.low_level.mask_data
     rectangles = {
         ChannelID.USER_LAYER_MASK: (mask.left, mask.top, mask.right, mask.bottom),
         ChannelID.REAL_USER_LAYER_MASK: (
@@ -232,7 +232,9 @@ def _decode_mask_channels(
         ),
     }
     decoded = {}
-    for info, channel in zip(layer._record.channel_info, layer._channels, strict=True):
+    for info, channel in zip(
+        layer.low_level.channel_info, layer._channels, strict=True
+    ):
         if info.id not in rectangles:
             continue
         left, top, right, bottom = rectangles[info.id]
@@ -254,7 +256,7 @@ def test_a_depth_only_move_re_encodes_a_real_mask_channel() -> None:
     """
     psd = PSDImage.open(full_name("mask-density-layervectormask.psd"))
     layer = next(item for item in psd.descendants() if item.name == "Layer 1")
-    mask = layer._record.mask_data
+    mask = layer.low_level.mask_data
     assert mask is not None
     real = (mask.real_left, mask.real_top, mask.real_right, mask.real_bottom)
     assert None not in real
@@ -333,7 +335,7 @@ def test_a_cross_mode_move_keeps_the_layer_record(dest_depth: Literal[8, 16]) ->
     assert layer.opacity == 77
     assert layer.blend_mode == BlendMode.MULTIPLY
     assert layer.has_mask()
-    ids = [info.id for info in layer._record.channel_info]
+    ids = [info.id for info in layer.low_level.channel_info]
     assert ids == [-1, 0, 1, 2, 3, -2]
     assert layer.mask is not None
     mask = layer.mask.topil()
@@ -352,20 +354,20 @@ def test_a_mask_read_before_a_move_still_edits_the_record(mode: str) -> None:
     assert layer.mask is not None
     layer.mask.disabled = True
 
-    assert layer._record.mask_data is not None
-    assert layer._record.mask_data.flags.mask_disabled
+    assert layer.low_level.mask_data is not None
+    assert layer.low_level.mask_data.flags.mask_disabled
 
 
 def test_reencoded_leaves_its_arguments_alone() -> None:
     source = PSDImage.new("RGB", (16, 16), depth=8)
     layer = source.create_pixel_layer(_image(), name="L")
     layer.create_mask(Image.fromarray(MASK, "L"))
-    record, channels = layer._record, layer._channels
+    record, channels = layer.low_level, layer._channels
     before = (record.channel_info[:], [c.data for c in channels])
-    dest = PSDImage.new("CMYK", (16, 16), depth=16)._record.header
+    dest = PSDImage.new("CMYK", (16, 16), depth=16).low_level.header
 
     new_record, new_channels = _reencoded(
-        record, channels, source._record.header, dest, _image().convert("CMYK")
+        record, channels, source.low_level.header, dest, _image().convert("CMYK")
     )
 
     assert new_record is not record
@@ -383,7 +385,9 @@ def test_a_cross_mode_move_into_a_deep_document_uses_that_depth() -> None:
     layer = layer.copy_to(PSDImage.new("CMYK", (16, 16), depth=16))
 
     expected = _row_size(layer.width, 16) * layer.height
-    for info, channel in zip(layer._record.channel_info, layer._channels, strict=True):
+    for info, channel in zip(
+        layer.low_level.channel_info, layer._channels, strict=True
+    ):
         assert len(channel.get_data(layer.width, layer.height, 16)) == expected, info.id
     array = layer.numpy()
     assert array is not None
@@ -507,7 +511,7 @@ def test_a_palette_image_carrying_transparency_info_is_not_indexed_for_alpha() -
     psd = PSDImage.new("RGB", (16, 16))
     layer = psd.create_pixel_layer(palettized, name="L")
 
-    assert next(info.id for info in layer._record.channel_info) == (
+    assert next(info.id for info in layer.low_level.channel_info) == (
         ChannelID.TRANSPARENCY_MASK
     )
     array = layer.numpy()
@@ -576,7 +580,7 @@ def test_a_non_pixel_layer_move_re_encodes_its_channels(
     dest = PSDImage.new(mode, (source.width, source.height), depth=depth)
     layer = layer.copy_to(dest)
 
-    ids = [info.id for info in layer._record.channel_info]
+    ids = [info.id for info in layer.low_level.channel_info]
     assert [i for i in ids if i >= 0] == list(range(count))
     assert (layer.opacity, layer.blend_mode) == (opacity, blend)
     assert len(layer.tagged_blocks) == tags

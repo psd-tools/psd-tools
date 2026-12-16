@@ -26,7 +26,7 @@ Architecture:
 - :py:mod:`psd_tools.compression`: Image compression codecs (RLE, ZIP)
 
 For most users, the :py:class:`PSDImage` class provides all necessary functionality.
-Advanced users can access low-level structures via the ``_record`` attribute.
+Advanced users can access low-level structures via the ``low_level`` property.
 """
 
 from psd_tools.api.psd_image import PSDImage
