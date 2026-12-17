@@ -324,7 +324,9 @@ def _mutates(
     """Count the edit, mark the preview stale and drop the bbox caches it invalidates.
 
     With ``visual`` false the edit leaves the rendered pixels alone, so it counts
-    toward the revision without marking the preview.
+    toward the revision without marking the preview. So does an edit to a layer
+    whose ``_rendered`` is false: the compositor cannot draw it, and a regenerated
+    preview would drop the effect the stored one carries.
 
     With ``on_change``, the decorated property setter acts only when the
     property reads differently afterwards. ``bbox`` names the direction:
@@ -339,7 +341,7 @@ def _mutates(
             result = fn(self, *args, **kwargs)
             if on_change and getattr(self, fn.__name__) == before:
                 return result
-            if visual:
+            if visual and getattr(self, "_rendered", True):
                 self._psd.mark_updated()
             else:
                 self._psd._mark_edited()
@@ -3595,6 +3597,7 @@ class AdjustmentLayer(Layer):
 
     _kind = "adjustment"
     _KEY: ClassVar[bytes]
+    _rendered: ClassVar[bool] = True
 
     @property
     def _data(self) -> Any:

@@ -11,7 +11,9 @@ import pytest
 
 from psd_tools.api import adjustments
 from psd_tools.api._descriptor import set_scalar
+from psd_tools.api.layers import AdjustmentLayer
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
 from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import (
     Bool,
@@ -27,6 +29,8 @@ from ..utils import full_name
 _FILE = "fill_adjustments.psd"
 _EXPOSURE = 7
 _VIBRANCE = 8
+_BRIGHTNESS = 4
+_BLACK_AND_WHITE = 11
 
 
 def _open() -> PSDImage:
@@ -108,8 +112,37 @@ def test_a_setter_changes_only_its_own_field() -> None:
 def test_a_setter_marks_the_preview_stale() -> None:
     psd = _open()
     assert not psd.is_updated()
-    _at(psd, _VIBRANCE).vibrance = 5
+    _at(psd, _EXPOSURE).exposure = 5
     assert psd.is_updated()
+
+
+@pytest.mark.parametrize(
+    "index, attribute, value",
+    [(_VIBRANCE, "vibrance", 5), (_BLACK_AND_WHITE, "red", 5)],
+)
+def test_an_edit_the_compositor_cannot_draw_counts_without_staling_the_preview(
+    index: int, attribute: str, value: int
+) -> None:
+    psd = _open()
+    revision = psd.revision
+    setattr(_at(psd, index), attribute, value)
+    assert psd.revision > revision
+    assert not psd.is_updated()
+
+
+def test_every_adjustment_class_is_rendered_exactly_when_the_compositor_draws_it() -> (
+    None
+):
+    kinds = {
+        cls._kind: cls
+        for cls in vars(adjustments).values()
+        if isinstance(cls, type)
+        and issubclass(cls, AdjustmentLayer)
+        and cls.__module__ == adjustments.__name__
+    }
+    assert {kind for kind, cls in kinds.items() if cls._rendered} == set(
+        ADJUSTMENT_FUNC
+    )
 
 
 def test_assigning_the_current_value_leaves_the_preview_fresh() -> None:
@@ -193,7 +226,7 @@ def test_an_out_of_range_value_is_clamped_with_a_warning(
         setattr(layer, attribute, value)
     assert caught[0].filename == __file__
     assert getattr(layer, attribute) == pytest.approx(stored)
-    assert psd.is_updated()
+    assert psd.is_updated() is layer._rendered
     assert_round_trip(
         layer_index,
         lambda target: setattr(target, attribute, stored),
@@ -310,8 +343,6 @@ def test_assigning_a_limit_back_after_a_reopen_is_a_no_op(
     assert not reopened.is_updated()
 
 
-_BRIGHTNESS = 4
-_BLACK_AND_WHITE = 11
 _LEGACY_FILE = "adjustments/brightnesscontrast_legacy_rgb.psd"
 _SLIDERS = ["red", "yellow", "green", "cyan", "blue", "magenta"]
 

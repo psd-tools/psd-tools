@@ -17,7 +17,8 @@ Changelog
 
 - [api] ``Vibrance``, ``Exposure``, ``BlackAndWhite`` (all but ``tint_color``) and
   ``BrightnessContrast`` (``brightness``, ``contrast``, ``lab``) are now settable; a value
-  outside Photoshop's range is clamped with a ``UserWarning``. Adjustment and fill layers read their settings live, so an
+  outside Photoshop's range is clamped with a ``UserWarning``. An edit to an adjustment the
+  compositor cannot draw keeps the stored preview. Adjustment and fill layers read their settings live, so an
   edit to the underlying block shows through the getters. ``_data`` on these layers is now
   read-only; assigning it raises. (#1270, #1273, #1274)
 

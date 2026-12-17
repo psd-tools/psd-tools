@@ -354,6 +354,7 @@ class Vibrance(AdjustmentLayer):
     """
 
     _kind = "vibrance"
+    _rendered = False
 
     @property
     def vibrance(self) -> int:
@@ -431,6 +432,7 @@ class ColorBalance(AdjustmentLayer):
     """Color balance adjustment."""
 
     _kind = "colorbalance"
+    _rendered = False
 
     @property
     def shadows(self) -> tuple | None:
@@ -474,6 +476,7 @@ class BlackAndWhite(AdjustmentLayer):
     """
 
     _kind = "blackandwhite"
+    _rendered = False
 
     @property
     def red(self) -> int:
@@ -577,6 +580,7 @@ class PhotoFilter(AdjustmentLayer):
     """Photo filter adjustment."""
 
     _kind = "photofilter"
+    _rendered = False
 
     @property
     def xyz(self) -> tuple[int, ...] | None:
@@ -615,6 +619,7 @@ class ChannelMixer(AdjustmentLayer):
     """Channel mixer adjustment."""
 
     _kind = "channelmixer"
+    _rendered = False
 
     @property
     def monochrome(self) -> int | None:
@@ -632,6 +637,7 @@ class ColorLookup(AdjustmentLayer):
     """Color lookup adjustment."""
 
     _kind = "colorlookup"
+    _rendered = False
 
 
 @register(Tag.INVERT)
@@ -676,6 +682,7 @@ class SelectiveColor(AdjustmentLayer):
     """Selective color adjustment."""
 
     _kind = "selectivecolor"
+    _rendered = False
 
     @property
     def method(self) -> int | None:
@@ -693,6 +700,7 @@ class GradientMap(AdjustmentLayer):
     """Gradient map adjustment."""
 
     _kind = "gradientmap"
+    _rendered = False
 
     @property
     def reversed(self) -> int | None:

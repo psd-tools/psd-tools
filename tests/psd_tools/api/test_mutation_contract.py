@@ -585,16 +585,16 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         [("adjustment", lambda p: setattr(p[7], "gamma", 1.25), _ADJUSTMENTS)],
     ),
     "Vibrance.vibrance": (
-        True,
+        False,
         [("adjustment", lambda p: setattr(p[8], "vibrance", 40), _ADJUSTMENTS)],
     ),
     "Vibrance.saturation": (
-        True,
+        False,
         [("adjustment", lambda p: setattr(p[8], "saturation", 40), _ADJUSTMENTS)],
     ),
     **{
         f"{cls}.{name}": (
-            True,
+            cls == "BrightnessContrast",
             [
                 (
                     "adjustment",
