@@ -1095,6 +1095,9 @@ def test_levels_round_trip_and_keep_the_other_records_byte_identical() -> None:
     untouched = _other_bytes(psd, _LEVELS)
     layer = _at(psd, _LEVELS)
     before = layer.levels
+    data = layer._data
+    tail = [r.tobytes() for r in list(data)[4:]]
+    version, extra_version, count = data.version, data.extra_version, len(data)
     layer.levels = {
         0: {"input_floor": 10, "gamma": 1.5},
         2: {"output_ceiling": 200, "input_ceiling": 240},
@@ -1102,16 +1105,15 @@ def test_levels_round_trip_and_keep_the_other_records_byte_identical() -> None:
     expected = {ch: dict(fields) for ch, fields in before.items()}
     expected[0].update(input_floor=10, gamma=1.5)
     expected[2].update(output_ceiling=200, input_ceiling=240)
-    data = layer._data
-    tail = [r.tobytes() for r in list(data)[4:]]
+    assert [r.tobytes() for r in list(data)[4:]] == tail
     reopened = _reopen(psd)
     layer = _at(reopened, _LEVELS)
     assert layer.levels == expected
     assert _other_bytes(reopened, _LEVELS) == untouched
     assert [r.tobytes() for r in list(layer._data)[4:]] == tail
-    assert layer._data.version == data.version
-    assert layer._data.extra_version == data.extra_version
-    assert len(layer._data) == len(data)
+    assert layer._data.version == version
+    assert layer._data.extra_version == extra_version
+    assert len(layer._data) == count
 
 
 def test_levels_gamma_is_a_float_stored_in_hundredths() -> None:
