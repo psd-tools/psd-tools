@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``composite()`` and a regenerated preview now draw ``BlackAndWhite`` adjustment layers in RGB.
+  Tint is approximate; CMYK and grayscale are left as they are. (#1290)
 - [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
