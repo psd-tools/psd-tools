@@ -320,7 +320,7 @@ def apply_levels(
     layer: Levels,
 ) -> np.ndarray:
     """Apply a levels adjustment to an image."""
-    levels_data = layer.data
+    levels_data = layer._data
     if not levels_data:
         return img
 

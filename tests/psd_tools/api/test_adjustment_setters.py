@@ -1085,3 +1085,126 @@ def test_assigning_the_same_points_to_an_extra_less_block_changes_nothing() -> N
     assert psd.low_level.tobytes() == before
     assert psd.revision == revision
     assert not psd.is_updated()
+
+
+_LEVELS = 5
+
+
+def test_levels_round_trip_and_keep_the_other_records_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _LEVELS)
+    layer = _at(psd, _LEVELS)
+    before = layer.levels
+    layer.levels = {
+        0: {"input_floor": 10, "gamma": 1.5},
+        2: {"output_ceiling": 200, "input_ceiling": 240},
+    }
+    expected = {ch: dict(fields) for ch, fields in before.items()}
+    expected[0].update(input_floor=10, gamma=1.5)
+    expected[2].update(output_ceiling=200, input_ceiling=240)
+    data = layer._data
+    tail = [r.tobytes() for r in list(data)[4:]]
+    reopened = _reopen(psd)
+    layer = _at(reopened, _LEVELS)
+    assert layer.levels == expected
+    assert _other_bytes(reopened, _LEVELS) == untouched
+    assert [r.tobytes() for r in list(layer._data)[4:]] == tail
+    assert layer._data.version == data.version
+    assert layer._data.extra_version == data.extra_version
+    assert len(layer._data) == len(data)
+
+
+def test_levels_gamma_is_a_float_stored_in_hundredths() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer.levels = {0: {"gamma": 2.55}}
+    assert layer._data[0].gamma == 255
+    assert layer.levels[0]["gamma"] == pytest.approx(2.55)  # type: ignore[index]
+
+
+def test_levels_clamp_with_a_warning() -> None:
+    layer = _at(_open(), _LEVELS)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.levels = {0: {"gamma": 50, "input_floor": -3, "output_ceiling": 999}}
+    assert caught[0].filename == __file__
+    record = layer.levels[0]  # type: ignore[index]
+    assert (record["gamma"], record["input_floor"], record["output_ceiling"]) == (
+        9.99,
+        0,
+        255,
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {0: {"input_floor": 200, "input_ceiling": 100}},
+        {0: {"input_floor": 100, "input_ceiling": 100}},
+        {0: {"bogus": 1}},
+        {0: {"gamma": True}},
+        {0: {"gamma": float("nan")}},
+        {0: {"input_floor": 1.5}},
+        {0: {"input_floor": 9}, 7: {"input_floor": 9}},
+        {0: 5},
+        {"a": {"input_floor": 9}},
+        [(0, 1)],
+        None,
+    ],
+)
+def test_invalid_levels_leave_the_document_unchanged(value: Any) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises((TypeError, ValueError)):
+        _at(psd, _LEVELS).levels = value
+    assert psd.low_level.tobytes() == before
+    assert not psd.is_updated()
+
+
+def test_a_levels_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
+    psd = _open()
+    layer = _at(psd, _LEVELS)
+    layer.levels = layer.levels
+    assert not psd.is_updated()
+    layer.levels = {0: {"input_floor": 9}}
+    assert psd.is_updated()
+
+
+def test_levels_are_a_copy() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer.levels[0]["input_floor"] = 99  # type: ignore[index]
+    layer.levels[9] = {}  # type: ignore[index]
+    assert layer.levels[0]["input_floor"] != 99  # type: ignore[index]
+    assert 9 not in layer.levels  # type: ignore[operator]
+
+
+def test_levels_without_a_block_read_none_and_refuse_writes() -> None:
+    layer = _at(_open(), _LEVELS)
+    del layer.tagged_blocks[adjustments.Levels._KEY]
+    assert layer.levels is None
+    with pytest.raises(ValueError, match="no levels block"):
+        layer.levels = {0: {"input_floor": 9}}
+
+
+def test_a_levels_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _LEVELS).levels = {0: {"output_floor": 255, "output_ceiling": 0}}
+    assert psd.composite(force=True).tobytes() != before
+
+
+@pytest.mark.parametrize("name", ["data", "master"])
+def test_the_raw_levels_accessors_warn(name: str) -> None:
+    layer = _at(_open(), _LEVELS)
+    with pytest.warns(DeprecationWarning, match=f"Levels.{name} is deprecated") as w:
+        getattr(layer, name)
+    assert w[0].filename == __file__
+
+
+def test_grayscale_levels_take_channel_one_only() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer._psd.low_level.header.color_mode = ColorMode.GRAYSCALE
+    assert list(layer.levels) == [1]  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="channel 0"):
+        layer.levels = {0: {"input_floor": 9}}
+    layer.levels = {1: {"input_floor": 9}}
+    assert layer.levels[1]["input_floor"] == 9  # type: ignore[index]

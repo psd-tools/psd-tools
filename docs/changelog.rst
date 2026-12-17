@@ -18,11 +18,11 @@ Changelog
   ``_config`` holders still work but warn. (#1226)
 
 - [api] ``Vibrance``, ``Exposure``, ``BlackAndWhite``, ``BrightnessContrast``, ``ColorBalance``,
-  ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold`` and ``Curves`` (via the new ``points``) settings are now settable, except colors, stops and
+  ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold``, ``Curves`` (via the new ``points``) and ``Levels`` (via the new ``levels``) settings are now settable, except colors, stops and
   ``tint_color``; a value outside Photoshop's range is clamped with a ``UserWarning``. Editing an
   adjustment the compositor cannot draw keeps the stored preview. Adjustment and fill layers read
   their block live, and assigning ``_data`` raises. ``luminosity``, ``reversed`` and the other
-  ``GradientMap`` flags now read as ``bool``. ``Curves.data`` and ``Curves.extra`` still work but warn. (#1270, #1273, #1274, #1275, #1276, #1277)
+  ``GradientMap`` flags now read as ``bool``. ``Curves.data``, ``Curves.extra``, ``Levels.data`` and ``Levels.master`` still work but warn. ``Levels.levels`` reads ``gamma`` as a ``float``. (#1270, #1273, #1274, #1275, #1276, #1277, #1278)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``
