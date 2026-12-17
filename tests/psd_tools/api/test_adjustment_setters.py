@@ -1056,3 +1056,25 @@ def test_the_raw_curves_accessors_warn(name: str) -> None:
     with pytest.warns(DeprecationWarning, match=f"Curves.{name} is deprecated") as w:
         getattr(layer, name)
     assert w[0].filename == __file__
+
+
+def test_grayscale_curves_take_channel_one_only() -> None:
+    psd = PSDImage.open(full_name("adjustments/curves_grayscale.psd"))
+    layer: Any = next(x for x in psd.descendants() if x.kind == "curves")
+    with pytest.raises(ValueError, match="channel 0"):
+        layer.points = {0: [(0, 255), (255, 0)]}
+    layer.points = {1: [(0, 255), (255, 0)]}
+    assert layer.points == {1: [(0, 255), (255, 0)]}
+
+
+def test_version_one_points_without_extra_records_read_edit_and_reopen() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.extra = None
+    layer._data.count_map = 0b1010
+    layer._data.data[:] = [[(0, 0), (9, 9)], [(3, 1), (200, 250)]]
+    assert layer.points == {1: [(0, 0), (9, 9)], 3: [(1, 3), (250, 200)]}
+    layer.points = {1: [(0, 0), (9, 9)], 3: [(1, 4), (250, 200)]}
+    reopened = _at(_reopen(psd), _CURVES)
+    assert reopened.points == {1: [(0, 0), (9, 9)], 3: [(1, 4), (250, 200)]}
+    assert [x.channel_id for x in reopened._data.extra] == [1, 3]

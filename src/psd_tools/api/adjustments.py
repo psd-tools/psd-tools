@@ -150,10 +150,13 @@ def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
         raise ValueError("Only version 1 point curves can be written")
     if not isinstance(value, Mapping):
         raise TypeError(f"Cannot write {value!r} as curves per channel")
+    channels_allowed = (
+        range(1, 2) if layer._psd.color_mode == ColorMode.GRAYSCALE else _CURVE_CHANNELS
+    )
     staged: dict[int, list[tuple[int, int]]] = {}
     for key, curve in value.items():
         channel = _as_int(key, "curves channel")
-        if channel not in _CURVE_CHANNELS:
+        if channel not in channels_allowed:
             raise ValueError(f"Cannot write curves for channel {key!r}")
         try:
             pairs = [tuple(point) for point in curve]
@@ -382,16 +385,27 @@ class Curves(AdjustmentLayer):
     def points(self) -> dict[int, list[tuple[int, int]]] | None:
         """Curve points per channel, as (input, output) pairs from 0 to 255.
 
-        Channel 0 is the composite curve and the rest follow the channel order.
+        Channel 0 is the composite curve and the rest follow the channel order; a
+        grayscale document has only channel 1.
 
         :return: `dict` of channel to points, or `None` if the block is absent or
             does not store points
         """
         data = self._data
-        if data is None or data.is_map or not isinstance(data.extra, CurvesExtraMarker):
+        if data is None or data.is_map:
+            return None
+        if isinstance(data.extra, CurvesExtraMarker):
+            return {
+                item.channel_id: [(x, y) for y, x in item.points] for item in data.extra
+            }
+        if data.version != 1:
+            return None
+        channels = [c for c in range(32) if data.count_map >> c & 1]
+        if len(channels) != len(data.data):
             return None
         return {
-            item.channel_id: [(x, y) for y, x in item.points] for item in data.extra
+            channel: [(x, y) for y, x in curve]
+            for channel, curve in zip(channels, data.data, strict=True)
         }
 
     @points.setter
