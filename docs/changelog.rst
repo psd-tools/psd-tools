@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``repr(PSDImage)`` names the colour mode, ``mode=RGB``, rather than printing its number.
+
 - [fix] ``composite()`` and a regenerated preview now draw ``BlackAndWhite`` adjustment layers in RGB.
   Tint is approximate; CMYK and grayscale are left as they are. (#1290)
 - [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
