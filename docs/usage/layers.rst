@@ -76,8 +76,9 @@ setter, as :py:class:`~psd_tools.api.adjustments.Vibrance`,
 :py:class:`~psd_tools.api.adjustments.PhotoFilter`,
 :py:class:`~psd_tools.api.adjustments.GradientMap`,
 :py:class:`~psd_tools.api.adjustments.Posterize`,
-:py:class:`~psd_tools.api.adjustments.Threshold` and
-:py:class:`~psd_tools.api.adjustments.Curves` do. A setter marks the stored preview
+:py:class:`~psd_tools.api.adjustments.Threshold`,
+:py:class:`~psd_tools.api.adjustments.Curves` and
+:py:class:`~psd_tools.api.adjustments.Levels` do. A setter marks the stored preview
 stale, so ``save()`` regenerates it, except on an adjustment the compositor cannot draw, where
 the stored preview is kept. A value outside the range Photoshop accepts is
 clamped to it with a ``UserWarning``.

@@ -61,6 +61,13 @@ _THRESHOLD_RANGE = (1, 255)
 _CURVE_COORDINATE_RANGE = (0, 255)
 _CURVE_POINT_COUNT = (2, 16)  # Photoshop rejects a curve outside this
 _CURVE_CHANNELS = range(5)  # 0 is the composite curve, then one per channel
+_LEVEL_RANGES = {
+    "input_floor": (0, 253),
+    "input_ceiling": (2, 255),
+    "output_floor": (0, 255),
+    "output_ceiling": (0, 255),
+}
+_LEVEL_GAMMA_RANGE = (0.1, 9.99)
 
 
 _FLOAT32_MAX = 3.4e38
@@ -191,6 +198,51 @@ def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
         CurvesExtraItem(channel, points)  # type: ignore[call-arg, arg-type]
         for channel, points in zip(channels, stored, strict=True)
     ]
+
+
+def _level_channels(layer: AdjustmentLayer) -> range:
+    """Channels whose record Photoshop reads: 0 is the master, then one per channel."""
+    mode = layer._psd.color_mode
+    if mode == ColorMode.GRAYSCALE:
+        return range(1, 2)
+    return range(ColorMode.channels(mode) + 1)
+
+
+def _set_levels(layer: AdjustmentLayer, value: Any) -> None:
+    """Merge the given fields into the channel records, validating all first."""
+    data = _require(layer._data, "levels")
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Cannot write {value!r} as levels per channel")
+    allowed = _level_channels(layer)
+    staged: dict[int, dict[str, int]] = {}
+    for key, fields in value.items():
+        channel = _as_int(key, "levels channel")
+        if channel not in allowed or channel >= len(data):
+            raise ValueError(f"Cannot write levels for channel {key!r}")
+        if not isinstance(fields, Mapping):
+            raise TypeError(f"Cannot write {fields!r} as the levels of a channel")
+        record = data[channel]
+        merged = {name: getattr(record, name) for name in (*_LEVEL_RANGES, "gamma")}
+        for name, item in fields.items():
+            if name == "gamma":
+                if isinstance(item, bool) or not isinstance(item, Real):
+                    raise TypeError(f"Cannot write {item!r} as a float to gamma")
+                if not is_finite(item):
+                    raise ValueError(f"Cannot write {item!r} to gamma")
+                gamma = clamp(item, _LEVEL_GAMMA_RANGE, "gamma")
+                merged["gamma"] = round(gamma * 100)
+            elif name in _LEVEL_RANGES:
+                number = _as_int(item, name)
+                merged[name] = int(clamp(number, _LEVEL_RANGES[name], name))
+            else:
+                raise ValueError(f"Unknown levels field {name!r}")
+        if merged["input_floor"] >= merged["input_ceiling"]:
+            raise ValueError("input_floor must be below input_ceiling")
+        staged[channel] = merged
+
+    for channel, merged in staged.items():
+        for name, number in merged.items():
+            setattr(data[channel], name, number)
 
 
 def _set_interpolation(data: Any, value: Any) -> None:
@@ -489,16 +541,49 @@ class Exposure(AdjustmentLayer):
 
 @register(Tag.LEVELS)
 class Levels(AdjustmentLayer):
-    """
-    Levels adjustment.
+    """Levels adjustment.
 
-    Levels contain a list of
-    :py:class:`~psd_tools.psd.adjustments.LevelRecord`.
+    :py:attr:`levels` is settable. A value outside its range is limited to it with a
+    ``UserWarning``; an ``input_floor`` that is not below ``input_ceiling``, an unknown
+    channel or an unknown field raises ``ValueError``.
     """
 
     _kind = "levels"
 
     @property
+    def levels(self) -> dict[int, dict[str, int | float]] | None:
+        """Levels per channel.
+
+        Channel 0 is the master and the rest follow the channel order; a grayscale
+        document has only channel 1. Each channel has ``input_floor`` (0 to 253),
+        ``input_ceiling`` (2 to 255), ``output_floor`` and ``output_ceiling`` (0 to 255)
+        and ``gamma`` as a `float` (0.1 to 9.99). Assigning a mapping updates only the
+        channels and fields it names.
+
+        :return: `dict` of channel to settings, or `None` if the block is absent
+        """
+        data = self._data
+        if data is None:
+            return None
+        return {
+            channel: {
+                "input_floor": data[channel].input_floor,
+                "input_ceiling": data[channel].input_ceiling,
+                "output_floor": data[channel].output_floor,
+                "output_ceiling": data[channel].output_ceiling,
+                "gamma": data[channel].gamma / 100,
+            }
+            for channel in _level_channels(self)
+            if channel < len(data)
+        }
+
+    @levels.setter
+    @_mutates(settings=True)
+    def levels(self, value: Mapping[int, Any]) -> None:
+        _set_levels(self, value)
+
+    @property
+    @deprecated_getter("levels")
     def data(self) -> LevelsData | None:
         """
         List of level records. The first record is the master.
@@ -509,6 +594,7 @@ class Levels(AdjustmentLayer):
         return self._data
 
     @property
+    @deprecated_getter("levels")
     def master(self) -> LevelRecord | None:
         """Master record, or `None` if the block is absent or empty."""
         return self._data[0] if self._data else None

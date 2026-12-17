@@ -617,6 +617,16 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
             )
         ],
     ),
+    "Levels.levels": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[5], "levels", {0: {"input_floor": 9}}),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
     "Posterize.posterize": (
         True,
         [("adjustment", lambda p: setattr(p[16], "posterize", 9), _ADJUSTMENTS)],

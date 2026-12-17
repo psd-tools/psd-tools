@@ -105,7 +105,9 @@ def test_legacy_brightness_contrast(
 def test_levels(psd: PSDImage) -> None:
     layer = psd[5]
     assert isinstance(layer, adjustments.Levels)
-    assert layer.master
+    assert layer.levels
+    with pytest.deprecated_call(match="Levels.master"):
+        assert layer.master
 
 
 def test_curves(psd: PSDImage) -> None:
@@ -418,4 +420,6 @@ def test_levels_without_records_reads_no_master(
     layer = psd[5]
     assert isinstance(layer, adjustments.Levels)
     set_block(layer, LevelsData(version=2))
-    assert layer.master is None
+    with pytest.deprecated_call(match="Levels.master"):
+        assert layer.master is None
+    assert layer.levels == {}
