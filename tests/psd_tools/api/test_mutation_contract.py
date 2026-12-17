@@ -607,6 +607,14 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         True,
         [("adjustment", lambda p: setattr(p[7], "gamma", 1.25), _ADJUSTMENTS)],
     ),
+    "Posterize.posterize": (
+        True,
+        [("adjustment", lambda p: setattr(p[16], "posterize", 9), _ADJUSTMENTS)],
+    ),
+    "Threshold.threshold": (
+        True,
+        [("adjustment", lambda p: setattr(p[17], "threshold", 9), _ADJUSTMENTS)],
+    ),
     "Vibrance.vibrance": (
         False,
         [("adjustment", lambda p: setattr(p[8], "vibrance", 40), _ADJUSTMENTS)],

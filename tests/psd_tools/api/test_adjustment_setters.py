@@ -844,3 +844,92 @@ def test_assigning_a_name_with_several_terminators_is_not_an_edit() -> None:
     assert before != patched
     gradient.gradient_name = "z"
     assert gradient._data.name == "z\x00\x00"
+
+
+_POSTERIZE = 16
+_THRESHOLD = 17
+
+
+@pytest.mark.parametrize(
+    "index, attribute, value",
+    [(_POSTERIZE, "posterize", 7), (_THRESHOLD, "threshold", 200)],
+)
+def test_a_short_integer_adjustment_round_trips(
+    index: int, attribute: str, value: int
+) -> None:
+    assert_round_trip(
+        index, lambda layer: setattr(layer, attribute, value), {attribute: value}
+    )
+
+
+@pytest.mark.parametrize(
+    "index, attribute, value, stored",
+    [
+        (_POSTERIZE, "posterize", 1, 2),
+        (_POSTERIZE, "posterize", 0, 2),
+        (_POSTERIZE, "posterize", -5, 2),
+        (_POSTERIZE, "posterize", 256, 255),
+        (_POSTERIZE, "posterize", 2**1400, 255),
+        (_THRESHOLD, "threshold", 0, 1),
+        (_THRESHOLD, "threshold", -1, 1),
+        (_THRESHOLD, "threshold", 256, 255),
+        (_THRESHOLD, "threshold", 2**1400, 255),
+    ],
+)
+def test_a_short_integer_adjustment_clamps_with_a_warning(
+    index: int, attribute: str, value: int, stored: int
+) -> None:
+    layer = _at(_open(), index)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        setattr(layer, attribute, value)
+    assert caught[0].filename == __file__
+    assert getattr(layer, attribute) == stored
+
+
+@pytest.mark.parametrize(
+    "index, attribute, value",
+    [
+        (_POSTERIZE, "posterize", 4.5),
+        (_POSTERIZE, "posterize", True),
+        (_POSTERIZE, "posterize", "4"),
+        (_POSTERIZE, "posterize", float("nan")),
+        (_THRESHOLD, "threshold", None),
+        (_THRESHOLD, "threshold", float("inf")),
+    ],
+)
+def test_an_invalid_short_integer_leaves_the_document_unchanged(
+    index: int, attribute: str, value: Any
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises((TypeError, ValueError)):
+        setattr(_at(psd, index), attribute, value)
+    assert psd.low_level.tobytes() == before
+    assert not psd.is_updated()
+
+
+@pytest.mark.parametrize(
+    "index, attribute", [(_POSTERIZE, "posterize"), (_THRESHOLD, "threshold")]
+)
+def test_a_short_integer_edit_marks_the_preview_stale_and_a_no_op_does_not(
+    index: int, attribute: str
+) -> None:
+    psd = _open()
+    layer = _at(psd, index)
+    setattr(layer, attribute, getattr(layer, attribute))
+    assert not psd.is_updated()
+    setattr(layer, attribute, 9)
+    assert psd.is_updated()
+
+
+@pytest.mark.parametrize(
+    "index, attribute", [(_POSTERIZE, "posterize"), (_THRESHOLD, "threshold")]
+)
+def test_a_short_integer_adjustment_without_its_block_refuses(
+    index: int, attribute: str
+) -> None:
+    psd = _open()
+    layer = _at(psd, index)
+    del layer.tagged_blocks[type(layer)._KEY]
+    with pytest.raises(ValueError, match="no .* block"):
+        setattr(layer, attribute, 3)

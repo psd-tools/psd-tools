@@ -54,6 +54,8 @@ _PHOTO_FILTER_DENSITY_RANGE = (0, 100)  # the dialog's 1 to 100; the field is un
 _GRADIENT_MAP_ROUGHNESS_RANGE = (0, 4096)
 _GRADIENT_MAP_INTERPOLATION_RANGE = (0.0, 1.0)
 _GRADIENT_MAP_SEED_RANGE = (0, 2**32 - 1)  # the field's storage; Photoshop has no limit
+_POSTERIZE_RANGE = (2, 255)
+_THRESHOLD_RANGE = (1, 255)
 
 
 _FLOAT32_MAX = 3.4e38
@@ -99,6 +101,15 @@ def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) 
     _require(data, field)
     number = _as_int(value, field)
     setattr(data, field, int(clamp(number, bounds, field)))
+
+
+def _set_short(layer: AdjustmentLayer, value: Any, bounds: tuple[int, int]) -> None:
+    """Write a bare short-integer block in place; the element keeps its framing."""
+    kind = type(layer)._kind
+    _require(layer._data, kind)
+    element = layer.tagged_blocks[type(layer)._KEY].data
+    number = _as_int(value, kind)
+    element.value = int(clamp(number, bounds, kind))
 
 
 def _set_struct_flag(data: Any, field: str, value: Any) -> None:
@@ -752,7 +763,11 @@ class Invert(AdjustmentLayer):
 
 @register(Tag.POSTERIZE)
 class Posterize(AdjustmentLayer):
-    """Posterize adjustment."""
+    """Posterize adjustment.
+
+    :py:attr:`posterize` is settable. A value outside 2 to 255 is limited to it with
+    a ``UserWarning``.
+    """
 
     _kind = "posterize"
 
@@ -764,10 +779,19 @@ class Posterize(AdjustmentLayer):
         """
         return self._data
 
+    @posterize.setter
+    @_mutates(settings=True)
+    def posterize(self, value: int) -> None:
+        _set_short(self, value, _POSTERIZE_RANGE)
+
 
 @register(Tag.THRESHOLD)
 class Threshold(AdjustmentLayer):
-    """Threshold adjustment."""
+    """Threshold adjustment.
+
+    :py:attr:`threshold` is settable. A value outside 1 to 255 is limited to it with
+    a ``UserWarning``.
+    """
 
     _kind = "threshold"
 
@@ -778,6 +802,11 @@ class Threshold(AdjustmentLayer):
         :return: `int`, or `None` if the block is absent
         """
         return self._data
+
+    @threshold.setter
+    @_mutates(settings=True)
+    def threshold(self, value: int) -> None:
+        _set_short(self, value, _THRESHOLD_RANGE)
 
 
 @register(Tag.SELECTIVE_COLOR)
