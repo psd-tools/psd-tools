@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -122,7 +123,6 @@ def test_the_wrapper_reads_the_block_live() -> None:
     [
         (float("nan"), ValueError),
         (float("inf"), ValueError),
-        (2**40, ValueError),
         ("1", TypeError),
         (None, TypeError),
         (True, TypeError),
@@ -146,7 +146,6 @@ def test_an_invalid_value_raises_before_anything_is_marked(
     "value, error",
     [
         (float("nan"), ValueError),
-        (1e39, ValueError),
         ("1", TypeError),
         (True, TypeError),
     ],
@@ -160,6 +159,57 @@ def test_an_invalid_exposure_raises_before_anything_is_marked(
         _at(psd, _EXPOSURE).gamma = value
     assert not psd.is_updated()
     assert psd.low_level.tobytes() == before
+
+
+@pytest.mark.parametrize(
+    "layer_index, attribute, value, stored",
+    [
+        (_VIBRANCE, "vibrance", 101, 100),
+        (_VIBRANCE, "vibrance", -(2**40), -100),
+        (_VIBRANCE, "saturation", 500, 100),
+        (_EXPOSURE, "exposure", 25.0, 20.0),
+        (_EXPOSURE, "exposure", -1e39, -20.0),
+        (_EXPOSURE, "exposure_offset", 0.6, 0.5),
+        (_EXPOSURE, "exposure_offset", -2, -0.5),
+        (_EXPOSURE, "gamma", 0, 0.01),
+        (_EXPOSURE, "gamma", -1, 0.01),
+        (_EXPOSURE, "gamma", 100, 9.99),
+    ],
+)
+def test_an_out_of_range_value_is_clamped_with_a_warning(
+    layer_index: int, attribute: str, value: float, stored: float
+) -> None:
+    psd = _open()
+    layer = _at(psd, layer_index)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        setattr(layer, attribute, value)
+    assert caught[0].filename == __file__
+    assert getattr(layer, attribute) == pytest.approx(stored)
+    assert psd.is_updated()
+    assert_round_trip(
+        layer_index,
+        lambda target: setattr(target, attribute, stored),
+        {attribute: stored},
+    )
+
+
+@pytest.mark.parametrize(
+    "layer_index, attribute, value",
+    [
+        (_VIBRANCE, "vibrance", 100),
+        (_VIBRANCE, "saturation", -100),
+        (_EXPOSURE, "exposure", 20.0),
+        (_EXPOSURE, "exposure_offset", -0.5),
+        (_EXPOSURE, "gamma", 9.99),
+    ],
+)
+def test_a_value_on_the_limit_does_not_warn(
+    layer_index: int, attribute: str, value: float
+) -> None:
+    layer = _at(_open(), layer_index)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        setattr(layer, attribute, value)
 
 
 def test_a_missing_block_raises() -> None:

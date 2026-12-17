@@ -70,7 +70,8 @@ adjustment applied to the composed image. See :ref:`adjustment-layers`.
 Settings of an adjustment or fill layer are read-only unless the class documents a
 setter, as :py:class:`~psd_tools.api.adjustments.Vibrance` and
 :py:class:`~psd_tools.api.adjustments.Exposure` do. A setter marks the stored preview
-stale, so ``save()`` regenerates it.
+stale, so ``save()`` regenerates it. A value outside the range Photoshop accepts is
+clamped to it with a ``UserWarning``.
 
 :py:attr:`~psd_tools.PSDImage.artboards` lists the top-level
 :py:class:`~psd_tools.api.layers.Artboard` layers. The document composite and

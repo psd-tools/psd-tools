@@ -15,7 +15,13 @@ import math
 from numbers import Real
 from typing import Any
 
-from psd_tools.api._descriptor import get_descriptor, get_enum, get_scalar, set_scalar
+from psd_tools.api._descriptor import (
+    clamp,
+    get_descriptor,
+    get_enum,
+    get_scalar,
+    set_scalar,
+)
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
@@ -30,17 +36,23 @@ logger = logging.getLogger(__name__)
 TYPES, register = new_registry(attribute="_KEY")
 
 
-_FLOAT32_MAX = 3.4028234663852886e38
+# The ranges Photoshop clamps to.
+_EXPOSURE_RANGE = (-20.0, 20.0)
+_EXPOSURE_OFFSET_RANGE = (-0.5, 0.5)
+_GAMMA_RANGE = (0.01, 9.99)
+_VIBRANCE_RANGE = (-100, 100)
 
 
-def _set_exposure_field(data: Any, field: str, value: float) -> None:
+def _set_exposure_field(
+    data: Any, field: str, value: float, bounds: tuple[float, float]
+) -> None:
     if data is None:
         raise ValueError("The layer has no exposure block")
     if not isinstance(value, Real) or isinstance(value, bool):
         raise TypeError(f"Cannot write {value!r} as a float")
-    if not math.isfinite(value) or abs(value) > _FLOAT32_MAX:
-        raise ValueError(f"Cannot write {value!r} as a 32-bit float")
-    setattr(data, field, float(value))
+    if not math.isfinite(value):
+        raise ValueError(f"Cannot write {value!r} as a float")
+    setattr(data, field, float(clamp(value, bounds, field)))
 
 
 @register(Tag.SOLID_COLOR_SHEET_SETTING)
@@ -188,6 +200,8 @@ class Exposure(AdjustmentLayer):
     """Exposure adjustment.
 
     :py:attr:`exposure`, :py:attr:`exposure_offset` and :py:attr:`gamma` are settable.
+    A value outside Photoshop's range (-20 to 20, -0.5 to 0.5 and 0.01 to 9.99) is
+    limited to it with a ``UserWarning``.
     """
 
     _kind = "exposure"
@@ -203,7 +217,7 @@ class Exposure(AdjustmentLayer):
     @exposure.setter
     @_mutates()
     def exposure(self, value: float) -> None:
-        _set_exposure_field(self._data, "exposure", value)
+        _set_exposure_field(self._data, "exposure", value, _EXPOSURE_RANGE)
 
     @property
     def exposure_offset(self) -> float | None:
@@ -216,7 +230,7 @@ class Exposure(AdjustmentLayer):
     @exposure_offset.setter
     @_mutates()
     def exposure_offset(self, value: float) -> None:
-        _set_exposure_field(self._data, "offset", value)
+        _set_exposure_field(self._data, "offset", value, _EXPOSURE_OFFSET_RANGE)
 
     @property
     def gamma(self) -> float | None:
@@ -229,7 +243,7 @@ class Exposure(AdjustmentLayer):
     @gamma.setter
     @_mutates()
     def gamma(self, value: float) -> None:
-        _set_exposure_field(self._data, "gamma", value)
+        _set_exposure_field(self._data, "gamma", value, _GAMMA_RANGE)
 
 
 @register(Tag.LEVELS)
@@ -263,7 +277,8 @@ class Levels(AdjustmentLayer):
 class Vibrance(AdjustmentLayer):
     """Vibrance adjustment.
 
-    :py:attr:`vibrance` and :py:attr:`saturation` are settable.
+    :py:attr:`vibrance` and :py:attr:`saturation` are settable. A value outside
+    -100 to 100 is limited to it with a ``UserWarning``.
     """
 
     _kind = "vibrance"
@@ -279,7 +294,7 @@ class Vibrance(AdjustmentLayer):
     @vibrance.setter
     @_mutates()
     def vibrance(self, value: int) -> None:
-        set_scalar(self._data, b"vibrance", value, int)
+        set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
 
     @property
     def saturation(self) -> int:
@@ -292,7 +307,7 @@ class Vibrance(AdjustmentLayer):
     @saturation.setter
     @_mutates()
     def saturation(self, value: int) -> None:
-        set_scalar(self._data, b"Strt", value, int)
+        set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
 
 
 @register(Tag.HUE_SATURATION)

@@ -16,7 +16,8 @@ Changelog
   ``_config`` holders still work but warn. (#1226)
 
 - [api] ``Vibrance.vibrance`` and ``saturation`` and ``Exposure.exposure``, ``exposure_offset`` and
-  ``gamma`` are now settable. Adjustment and fill layers read their settings live, so an
+  ``gamma`` are now settable; a value outside Photoshop's range is clamped with a
+  ``UserWarning``. Adjustment and fill layers read their settings live, so an
   edit to the underlying block shows through the getters. ``_data`` on these layers is now
   read-only; assigning it raises. (#1270, #1273)
 

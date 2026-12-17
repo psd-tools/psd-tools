@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from collections.abc import Mapping
 from enum import Enum
 from numbers import Real
@@ -77,9 +78,35 @@ def coerce_scalar(
     return fallback
 
 
-def set_scalar(data: _Data, key: _Key, value: Any, type_: type[_S]) -> None:
+_SETTER_STACKLEVEL = 5
+
+
+def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
+    """Return *value* limited to *bounds*, warning when it had to move.
+
+    The warning points at the caller of the setter that reached here.
+    """
+    low, high = bounds
+    clamped = min(max(value, low), high)
+    if clamped != value:
+        warnings.warn(
+            f"{label}: {value!r} is outside {low} to {high}; stored {clamped!r}",
+            UserWarning,
+            stacklevel=_SETTER_STACKLEVEL,
+        )
+    return clamped
+
+
+def set_scalar(
+    data: _Data,
+    key: _Key,
+    value: Any,
+    type_: type[_S],
+    bounds: tuple[float, float] | None = None,
+) -> None:
     """Write *value*, as a plain *type_*, into the existing element at *key*.
 
+    A finite *value* outside *bounds* is limited to them, with a ``UserWarning``.
     The element keeps its OSType. Raises ``TypeError`` when *value* is not a
     number of *type_* (a ``bool`` is not an ``int``, and a fractional float is not
     an ``int``) and ``ValueError`` when it is not finite or does not fit a 32-bit
@@ -95,6 +122,8 @@ def set_scalar(data: _Data, key: _Key, value: Any, type_: type[_S]) -> None:
         raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
     if type_ is int and value != int(value):  # type: ignore[call-overload]
         raise TypeError(f"Cannot write {value!r} as int at {key!r}")
+    if bounds is not None:
+        value = clamp(value, bounds, repr(key))
     coerced: Any = type_(value)  # type: ignore[call-overload]
     if isinstance(raw, Integer) and not -(2**31) <= coerced < 2**31:
         raise ValueError(f"{value!r} does not fit a 32-bit integer at {key!r}")
