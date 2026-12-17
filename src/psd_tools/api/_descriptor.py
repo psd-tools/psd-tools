@@ -7,7 +7,7 @@ import math
 import warnings
 from collections.abc import Mapping
 from enum import Enum
-from numbers import Real
+from numbers import Integral, Real
 from typing import Any, TypeVar, overload
 
 from psd_tools.constants import BlendMode
@@ -88,6 +88,11 @@ def coerce_scalar(
 _SETTER_STACKLEVEL = 5
 
 
+def is_finite(value: Any) -> bool:
+    """Whether the number *value* is finite; an ``int`` of any size is."""
+    return isinstance(value, Integral) or math.isfinite(value)
+
+
 def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
     """Return *value* limited to *bounds*, warning when it had to move.
 
@@ -130,7 +135,7 @@ def set_scalar(
         raise ValueError(f"No value to update at {key!r}")
     if not isinstance(value, Real) or (isinstance(value, bool) and type_ is not bool):
         raise TypeError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
-    if type_ is not bool and not math.isfinite(value):
+    if type_ is not bool and not is_finite(value):
         raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
     integral = isinstance(raw, IntegerElement) or type_ is int
     if integral and value != int(value):  # type: ignore[call-overload]

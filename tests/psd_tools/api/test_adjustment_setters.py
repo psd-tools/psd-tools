@@ -781,3 +781,26 @@ def test_an_edit_to_a_struct_adjustment_keeps_the_stored_preview() -> None:
     _at(psd, _COLOR_BALANCE).luminosity = False
     assert psd.revision == revision + 1
     assert not psd.is_updated()
+
+
+@pytest.mark.parametrize(
+    "layer_index, attribute, stored",
+    [
+        (_COLOR_BALANCE, "shadows", (100, 100, 100)),
+        (_PHOTO_FILTER, "density", 100),
+        (_GRADIENT_MAP, "interpolation", 1.0),
+        (_GRADIENT_MAP, "roughness", 4096),
+        (_GRADIENT_MAP, "random_seed", 2**32 - 1),
+        (_BRIGHTNESS, "brightness", 150),
+        (_BLACK_AND_WHITE, "red", 300),
+        (_EXPOSURE, "exposure", 20.0),
+    ],
+)
+def test_an_integer_too_large_for_a_float_is_clamped(
+    layer_index: int, attribute: str, stored: Any
+) -> None:
+    layer = _at(_open(), layer_index)
+    huge: Any = (2**1400,) * 3 if attribute == "shadows" else 2**1400
+    with pytest.warns(UserWarning, match="outside"):
+        setattr(layer, attribute, huge)
+    assert getattr(layer, attribute) == pytest.approx(stored)

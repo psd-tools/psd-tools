@@ -11,7 +11,6 @@ Example::
 """
 
 import logging
-import math
 import struct
 from collections.abc import Callable
 from numbers import Real
@@ -22,6 +21,7 @@ from psd_tools.api._descriptor import (
     get_descriptor,
     get_enum,
     get_scalar,
+    is_finite,
     set_scalar,
     set_text,
 )
@@ -69,7 +69,7 @@ def _set_exposure_field(
         raise ValueError("The layer has no exposure block")
     if not isinstance(value, Real) or isinstance(value, bool):
         raise TypeError(f"Cannot write {value!r} as a float")
-    if not math.isfinite(value):
+    if not is_finite(value):
         raise ValueError(f"Cannot write {value!r} as a float")
     # The block stores float32, so compare and store what a reopened file reads back.
     low, high = _float32(bounds[0]), _float32(bounds[1])
@@ -87,7 +87,7 @@ def _require(data: Any, label: str) -> Any:
 def _as_int(value: Any, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"Cannot write {value!r} as an integer to {label}")
-    if not math.isfinite(value):
+    if not is_finite(value):
         raise ValueError(f"Cannot write {value!r} to {label}")
     if value != int(value):  # type: ignore[call-overload]
         raise TypeError(f"Cannot write {value!r} as an integer to {label}")
@@ -130,7 +130,7 @@ def _set_interpolation(data: Any, value: Any) -> None:
     _require(data, "interpolation")
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"Cannot write {value!r} as a float to interpolation")
-    if not math.isfinite(value):
+    if not is_finite(value):
         raise ValueError(f"Cannot write {value!r} to interpolation")
     stored = clamp(value, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
     data.interpolation = round(stored * 4096)
