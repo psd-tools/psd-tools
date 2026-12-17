@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import warnings
 from collections.abc import Callable
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -804,3 +805,23 @@ def test_an_integer_too_large_for_a_float_is_clamped(
     with pytest.warns(UserWarning, match="outside"):
         setattr(layer, attribute, huge)
     assert getattr(layer, attribute) == pytest.approx(stored)
+
+
+def test_a_gradient_map_getter_returns_copies() -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    layer = _at(psd, _GRADIENT_MAP)
+    layer.color_stops[0].location = 7
+    layer.transparency_stops[0].opacity = 7
+    layer.color_stops.clear()
+    layer.min_color[0] = 7
+    layer.max_color.clear()
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before
+
+
+def test_a_fraction_too_large_for_a_float_is_clamped() -> None:
+    layer = _at(_open(), _PHOTO_FILTER)
+    with pytest.warns(UserWarning, match="outside"):
+        layer.density = Fraction(10**10000)  # type: ignore[assignment]
+    assert layer.density == 100

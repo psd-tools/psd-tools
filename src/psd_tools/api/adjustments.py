@@ -10,6 +10,7 @@ Example::
         print(layer.gradient_kind)
 """
 
+import copy
 import logging
 import struct
 from collections.abc import Callable
@@ -852,13 +853,15 @@ class GradientMap(AdjustmentLayer):
 
     @property
     def color_stops(self) -> list | None:
-        """Color stops, or `None` if not set."""
-        return None if self._data is None else self._data.color_stops
+        """Color stops (copies), or `None` if not set."""
+        return None if self._data is None else copy.deepcopy(self._data.color_stops)
 
     @property
     def transparency_stops(self) -> list | None:
-        """Transparency stops, or `None` if not set."""
-        return None if self._data is None else self._data.transparency_stops
+        """Transparency stops (copies), or `None` if not set."""
+        return (
+            None if self._data is None else copy.deepcopy(self._data.transparency_stops)
+        )
 
     @property
     def expansion(self) -> int | None:
@@ -935,9 +938,9 @@ class GradientMap(AdjustmentLayer):
     @property
     def min_color(self) -> list | None:
         """Minimum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.minimum_color
+        return None if self._data is None else list(self._data.minimum_color)
 
     @property
     def max_color(self) -> list | None:
         """Maximum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.maximum_color
+        return None if self._data is None else list(self._data.maximum_color)

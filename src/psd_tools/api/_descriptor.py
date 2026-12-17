@@ -7,7 +7,7 @@ import math
 import warnings
 from collections.abc import Mapping
 from enum import Enum
-from numbers import Integral, Real
+from numbers import Real
 from typing import Any, TypeVar, overload
 
 from psd_tools.constants import BlendMode
@@ -89,8 +89,11 @@ _SETTER_STACKLEVEL = 5
 
 
 def is_finite(value: Any) -> bool:
-    """Whether the number *value* is finite; an ``int`` of any size is."""
-    return isinstance(value, Integral) or math.isfinite(value)
+    """Whether the number *value* is finite, however large an exact number it is."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return True
 
 
 def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
@@ -101,8 +104,12 @@ def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
     low, high = bounds
     clamped = min(max(value, low), high)
     if clamped != value:
+        try:
+            shown = repr(value)
+        except ValueError:  # an int past the interpreter's digit limit
+            shown = f"a huge {type(value).__name__}"
         warnings.warn(
-            f"{label}: {value!r} is outside {low:g} to {high:g}; stored {clamped:g}",
+            f"{label}: {shown} is outside {low:g} to {high:g}; stored {clamped:g}",
             UserWarning,
             stacklevel=_SETTER_STACKLEVEL,
         )
