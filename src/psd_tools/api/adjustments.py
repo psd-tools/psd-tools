@@ -13,6 +13,7 @@ Example::
 import logging
 import math
 import struct
+from collections.abc import Callable
 from numbers import Real
 from typing import Any
 
@@ -22,6 +23,7 @@ from psd_tools.api._descriptor import (
     get_enum,
     get_scalar,
     set_scalar,
+    set_text,
 )
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import GradientType, Tag
@@ -29,7 +31,7 @@ from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastDa
 from psd_tools.psd.adjustments import Curves as CurvesData
 from psd_tools.psd.adjustments import CurvesExtraMarker, LevelRecord
 from psd_tools.psd.adjustments import Levels as LevelsData
-from psd_tools.psd.descriptor import Descriptor
+from psd_tools.psd.descriptor import Bool, Descriptor, Integer
 from psd_tools.registry import new_registry
 
 logger = logging.getLogger(__name__)
@@ -37,11 +39,15 @@ logger = logging.getLogger(__name__)
 TYPES, register = new_registry(attribute="_KEY")
 
 
-# The ranges Photoshop clamps to.
+# Ranges Photoshop clamps to, except the Black and White sliders.
 _EXPOSURE_RANGE = (-20.0, 20.0)
 _EXPOSURE_OFFSET_RANGE = (-0.5, 0.5)
 _GAMMA_RANGE = (0.01, 9.99)
 _VIBRANCE_RANGE = (-100, 100)
+_BRIGHTNESS_RANGE = (-150, 150)
+_CONTRAST_RANGE = (-50, 100)
+_LEGACY_BRIGHTNESS_RANGE = (-100, 100)
+_BLACK_AND_WHITE_RANGE = (-200, 300)  # the dialog's range; Photoshop stores any value
 
 
 _FLOAT32_MAX = 3.4e38
@@ -123,7 +129,12 @@ class GradientFill(FillLayer):
 @register(Tag.CONTENT_GENERATOR_EXTRA_DATA)
 @register(Tag.BRIGHTNESS_AND_CONTRAST)
 class BrightnessContrast(AdjustmentLayer):
-    """Brightness and contrast adjustment."""
+    """Brightness and contrast adjustment.
+
+    ``brightness``, ``contrast`` and ``lab`` are settable, on a modern or a legacy
+    record alike. A value outside the range of the record is limited to it with a
+    :py:class:`UserWarning`.
+    """
 
     _kind = "brightnesscontrast"
 
@@ -146,15 +157,57 @@ class BrightnessContrast(AdjustmentLayer):
             }
         return None
 
+    def _settings_for_write(self) -> tuple[Any, Callable[[], None], bool]:
+        """Return the block to write, how to commit it, and whether it uses the legacy ranges.
+
+        A legacy ``brit`` struct is edited through a scratch descriptor so that
+        it shares the validation of the modern block.
+        """
+        modern = self.tagged_blocks.get_data(self.__class__._KEY)
+        if modern is not None:
+            return modern, lambda: None, get_scalar(modern, b"useLegacy", bool, False)
+        legacy = self.tagged_blocks.get_data(Tag.BRIGHTNESS_AND_CONTRAST)
+        if not isinstance(legacy, BrightnessContrastData):
+            raise ValueError("The layer has no brightness and contrast block")
+        scratch = {
+            b"Brgh": Integer(legacy.brightness),
+            b"Cntr": Integer(legacy.contrast),
+            b"Lab ": Bool(bool(legacy.lab_only)),
+        }
+
+        def commit() -> None:
+            legacy.brightness = scratch[b"Brgh"].value
+            legacy.contrast = scratch[b"Cntr"].value
+            if bool(legacy.lab_only) != scratch[b"Lab "].value:
+                legacy.lab_only = int(scratch[b"Lab "].value)
+
+        return scratch, commit, True
+
     @property
     def brightness(self) -> int:
-        """Brightness adjustment."""
+        """Brightness adjustment, from -150 to 150 (-100 to 100 for a legacy record)."""
         return get_scalar(self._data, b"Brgh", int, 0)
+
+    @brightness.setter
+    @_mutates(settings=True)
+    def brightness(self, value: int) -> None:
+        data, commit, legacy = self._settings_for_write()
+        bounds = _LEGACY_BRIGHTNESS_RANGE if legacy else _BRIGHTNESS_RANGE
+        set_scalar(data, b"Brgh", value, int, bounds)
+        commit()
 
     @property
     def contrast(self) -> int:
-        """Contrast adjustment."""
+        """Contrast adjustment, from -50 to 100 (-100 to 100 for a legacy record)."""
         return get_scalar(self._data, b"Cntr", int, 0)
+
+    @contrast.setter
+    @_mutates(settings=True)
+    def contrast(self, value: int) -> None:
+        data, commit, legacy = self._settings_for_write()
+        bounds = _LEGACY_BRIGHTNESS_RANGE if legacy else _CONTRAST_RANGE
+        set_scalar(data, b"Cntr", value, int, bounds)
+        commit()
 
     @property
     def mean(self) -> int:
@@ -165,6 +218,13 @@ class BrightnessContrast(AdjustmentLayer):
     def lab(self) -> bool:
         """Value of the ``b"Lab "`` flag."""
         return get_scalar(self._data, b"Lab ", bool, False)
+
+    @lab.setter
+    @_mutates(settings=True)
+    def lab(self, value: bool) -> None:
+        data, commit, _ = self._settings_for_write()
+        set_scalar(data, b"Lab ", value, bool)
+        commit()
 
     @property
     def use_legacy(self) -> bool:
@@ -227,7 +287,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.exposure)
 
     @exposure.setter
-    @_mutates()
+    @_mutates(settings=True)
     def exposure(self, value: float) -> None:
         _set_exposure_field(self._data, "exposure", value, _EXPOSURE_RANGE)
 
@@ -240,7 +300,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.offset)
 
     @exposure_offset.setter
-    @_mutates()
+    @_mutates(settings=True)
     def exposure_offset(self, value: float) -> None:
         _set_exposure_field(self._data, "offset", value, _EXPOSURE_OFFSET_RANGE)
 
@@ -253,7 +313,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.gamma)
 
     @gamma.setter
-    @_mutates()
+    @_mutates(settings=True)
     def gamma(self, value: float) -> None:
         _set_exposure_field(self._data, "gamma", value, _GAMMA_RANGE)
 
@@ -294,6 +354,7 @@ class Vibrance(AdjustmentLayer):
     """
 
     _kind = "vibrance"
+    _rendered = False
 
     @property
     def vibrance(self) -> int:
@@ -304,7 +365,7 @@ class Vibrance(AdjustmentLayer):
         return get_scalar(self._data, b"vibrance", int, 0)
 
     @vibrance.setter
-    @_mutates()
+    @_mutates(settings=True)
     def vibrance(self, value: int) -> None:
         set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
 
@@ -317,7 +378,7 @@ class Vibrance(AdjustmentLayer):
         return get_scalar(self._data, b"Strt", int, 0)
 
     @saturation.setter
-    @_mutates()
+    @_mutates(settings=True)
     def saturation(self, value: int) -> None:
         set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
 
@@ -371,6 +432,7 @@ class ColorBalance(AdjustmentLayer):
     """Color balance adjustment."""
 
     _kind = "colorbalance"
+    _rendered = False
 
     @property
     def shadows(self) -> tuple | None:
@@ -407,44 +469,84 @@ class ColorBalance(AdjustmentLayer):
 
 @register(Tag.BLACK_AND_WHITE)
 class BlackAndWhite(AdjustmentLayer):
-    """Black and white adjustment."""
+    """Black and white adjustment.
+
+    The six color sliders are settable. A value outside -200 to 300, the range
+    of the Photoshop dialog, is limited to it with a :py:class:`UserWarning`.
+    """
 
     _kind = "blackandwhite"
+    _rendered = False
 
     @property
     def red(self) -> int:
         """Red slider value."""
         return get_scalar(self._data, b"Rd  ", int, 40)
 
+    @red.setter
+    @_mutates(settings=True)
+    def red(self, value: int) -> None:
+        set_scalar(self._data, b"Rd  ", value, int, _BLACK_AND_WHITE_RANGE)
+
     @property
     def yellow(self) -> int:
         """Yellow slider value."""
         return get_scalar(self._data, b"Yllw", int, 60)
+
+    @yellow.setter
+    @_mutates(settings=True)
+    def yellow(self, value: int) -> None:
+        set_scalar(self._data, b"Yllw", value, int, _BLACK_AND_WHITE_RANGE)
 
     @property
     def green(self) -> int:
         """Green slider value."""
         return get_scalar(self._data, b"Grn ", int, 40)
 
+    @green.setter
+    @_mutates(settings=True)
+    def green(self, value: int) -> None:
+        set_scalar(self._data, b"Grn ", value, int, _BLACK_AND_WHITE_RANGE)
+
     @property
     def cyan(self) -> int:
         """Cyan slider value."""
         return get_scalar(self._data, b"Cyn ", int, 60)
+
+    @cyan.setter
+    @_mutates(settings=True)
+    def cyan(self, value: int) -> None:
+        set_scalar(self._data, b"Cyn ", value, int, _BLACK_AND_WHITE_RANGE)
 
     @property
     def blue(self) -> int:
         """Blue slider value."""
         return get_scalar(self._data, b"Bl  ", int, 20)
 
+    @blue.setter
+    @_mutates(settings=True)
+    def blue(self, value: int) -> None:
+        set_scalar(self._data, b"Bl  ", value, int, _BLACK_AND_WHITE_RANGE)
+
     @property
     def magenta(self) -> int:
         """Magenta slider value."""
         return get_scalar(self._data, b"Mgnt", int, 80)
 
+    @magenta.setter
+    @_mutates(settings=True)
+    def magenta(self, value: int) -> None:
+        set_scalar(self._data, b"Mgnt", value, int, _BLACK_AND_WHITE_RANGE)
+
     @property
     def use_tint(self) -> bool:
         """Whether the tint is enabled."""
         return get_scalar(self._data, b"useTint", bool, False)
+
+    @use_tint.setter
+    @_mutates(settings=True)
+    def use_tint(self, value: bool) -> None:
+        set_scalar(self._data, b"useTint", value, bool)
 
     @property
     def tint_color(self) -> Descriptor | None:
@@ -456,11 +558,21 @@ class BlackAndWhite(AdjustmentLayer):
         """Preset kind."""
         return get_scalar(self._data, b"bwPresetKind", int, 1)
 
+    @preset_kind.setter
+    @_mutates(settings=True)
+    def preset_kind(self, value: int) -> None:
+        set_scalar(self._data, b"bwPresetKind", value, int)
+
     @property
     def preset_file_name(self) -> str:
         """File name of the preset."""
         value = get_scalar(self._data, b"blackAndWhitePresetFileName", str, "")
         return value.strip("\x00")
+
+    @preset_file_name.setter
+    @_mutates(settings=True)
+    def preset_file_name(self, value: str) -> None:
+        set_text(self._data, b"blackAndWhitePresetFileName", value)
 
 
 @register(Tag.PHOTO_FILTER)
@@ -468,6 +580,7 @@ class PhotoFilter(AdjustmentLayer):
     """Photo filter adjustment."""
 
     _kind = "photofilter"
+    _rendered = False
 
     @property
     def xyz(self) -> tuple[int, ...] | None:
@@ -506,6 +619,7 @@ class ChannelMixer(AdjustmentLayer):
     """Channel mixer adjustment."""
 
     _kind = "channelmixer"
+    _rendered = False
 
     @property
     def monochrome(self) -> int | None:
@@ -523,6 +637,7 @@ class ColorLookup(AdjustmentLayer):
     """Color lookup adjustment."""
 
     _kind = "colorlookup"
+    _rendered = False
 
 
 @register(Tag.INVERT)
@@ -567,6 +682,7 @@ class SelectiveColor(AdjustmentLayer):
     """Selective color adjustment."""
 
     _kind = "selectivecolor"
+    _rendered = False
 
     @property
     def method(self) -> int | None:
@@ -584,6 +700,7 @@ class GradientMap(AdjustmentLayer):
     """Gradient map adjustment."""
 
     _kind = "gradientmap"
+    _rendered = False
 
     @property
     def reversed(self) -> int | None:
