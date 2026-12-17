@@ -120,16 +120,10 @@ def test_a_setter_marks_the_preview_stale() -> None:
     assert psd.is_updated()
 
 
-@pytest.mark.parametrize(
-    "index, attribute, value",
-    [(_VIBRANCE, "vibrance", 5), (_BLACK_AND_WHITE, "red", 5)],
-)
-def test_an_edit_the_compositor_cannot_draw_counts_without_staling_the_preview(
-    index: int, attribute: str, value: int
-) -> None:
+def test_an_undrawn_edit_counts_without_staling_the_preview() -> None:
     psd = _open()
     revision = psd.revision
-    setattr(_at(psd, index), attribute, value)
+    _at(psd, _VIBRANCE).vibrance = 5
     assert psd.revision > revision
     assert not psd.is_updated()
 
@@ -150,7 +144,7 @@ def test_a_layer_property_of_an_undrawn_adjustment_still_marks_the_preview(
     attribute: str,
 ) -> None:
     psd = _open()
-    layer = _at(psd, _BLACK_AND_WHITE)
+    layer = _at(psd, _VIBRANCE)
     setattr(layer, attribute, not getattr(layer, attribute))
     assert psd.is_updated()
 

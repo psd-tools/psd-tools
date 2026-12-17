@@ -575,7 +575,6 @@ class BlackAndWhite(AdjustmentLayer):
     """
 
     _kind = "blackandwhite"
-    _rendered = False
 
     @property
     def red(self) -> int:

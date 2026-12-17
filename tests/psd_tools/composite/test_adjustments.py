@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -9,6 +9,7 @@ from psd_tools.api import adjustments
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite.adjustments import (
     _legacy_brightnesscontrast_lut,
+    apply_blackandwhite,
     apply_curves,
     apply_exposure,
     apply_huesaturation,
@@ -21,7 +22,11 @@ from psd_tools.psd.adjustments import Curves as CurvesData
 from psd_tools.psd.adjustments import HueSaturation as HueSaturationData
 
 from ..utils import full_name
-from .test_composite import check_composite_quality, check_icc_composite_quality
+from .test_composite import (
+    check_composite_quality,
+    check_icc_composite_quality,
+    composite_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +170,44 @@ def test_a_neutral_adjustment_still_blends_under_multiply(
     neutral = HueSaturationData(enable=0, colorization=(0, 0, 0), master=(0, 0, 0))
     _patch_data(monkeypatch, layer, neutral)
     assert psd.composite(force=True).tobytes() != hidden.tobytes()
+
+
+# Black & White
+# Photoshop cannot author the adjustment in CMYK or grayscale, so only RGB is covered.
+blackandwhite_tests = {
+    "blackandwhite_rgb": STRICT,
+    "blackandwhite_out_of_range_rgb": STRICT,
+    "blackandwhite_16bits_rgb": STRICT,
+    # The tint is a Color blend of the grey, which Photoshop only approximates.
+    "blackandwhite_tint_rgb": ACCURATE,
+}
+
+
+@pytest.mark.parametrize("name", blackandwhite_tests.keys())
+def test_blackandwhite_composite_matches_the_stored_preview(name: str) -> None:
+    psd = PSDImage.open(full_name(f"adjustments/{name}.psd"))
+    composite_error(psd, blackandwhite_tests[name], force=True)
+
+
+def test_blackandwhite_out_of_range_sliders_are_stored_unclamped() -> None:
+    psd = PSDImage.open(full_name("adjustments/blackandwhite_out_of_range_rgb.psd"))
+    layer = next(x for x in psd if isinstance(x, adjustments.BlackAndWhite))
+    assert (layer.red, layer.yellow, layer.blue, layer.magenta) == (
+        -300,
+        400,
+        500,
+        -400,
+    )
+
+
+@pytest.mark.parametrize("colormode", [ColorMode.CMYK, ColorMode.GRAYSCALE])
+def test_blackandwhite_leaves_other_color_modes_alone(
+    colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE],
+) -> None:
+    layer = PSDImage.open(full_name("adjustments/blackandwhite_rgb.psd"))[-1]
+    assert isinstance(layer, adjustments.BlackAndWhite)
+    image = np.full((2, 2, ColorMode.channels(colormode)), 0.5, dtype=np.float32)
+    assert apply_blackandwhite(image, colormode, layer) is image
 
 
 # Exposure

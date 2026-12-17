@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from psd_tools.api.adjustments import (
+    BlackAndWhite,
     BrightnessContrast,
     Curves,
     Exposure,
@@ -20,7 +21,14 @@ from psd_tools.api.adjustments import (
 )
 from psd_tools.api.layers import Layer
 from psd_tools.composite._compat import require_scipy
-from psd_tools.composite.blend import _lum, hsl2hsv, hsl2rgb, hsv2hsl, rgb2hsl
+from psd_tools.composite.blend import (
+    _lum,
+    _set_lum,
+    hsl2hsv,
+    hsl2rgb,
+    hsv2hsl,
+    rgb2hsl,
+)
 from psd_tools.constants import ColorMode
 
 logger = logging.getLogger(__name__)
@@ -698,6 +706,64 @@ def apply_invert(
 
 
 @_preserve_alpha
+def apply_blackandwhite(
+    img: np.ndarray,
+    colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
+    layer: BlackAndWhite,
+) -> np.ndarray:
+    """Apply a black and white adjustment to an image."""
+    if colormode != ColorMode.RGB:
+        return img
+
+    # Slider order follows the hue circle: red, yellow, green, cyan, blue, magenta.
+    sliders = (
+        np.array(
+            [
+                layer.red,
+                layer.yellow,
+                layer.green,
+                layer.cyan,
+                layer.blue,
+                layer.magenta,
+            ],
+            dtype=np.float32,
+        )
+        / _100
+    )
+
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    top = np.max(img, axis=2)
+    bottom = np.min(img, axis=2)
+    span = top - bottom
+    safe = np.where(span > 0, span, _1)
+
+    # Position on the hue circle in sextants, 0 at red and 1 at yellow.
+    hue = np.where(
+        top == r,
+        ((g - b) / safe) % 6,
+        np.where(top == g, (b - r) / safe + 2, (r - g) / safe + 4),
+    )
+    sextant = np.floor(hue)
+    fraction = (hue - sextant).astype(np.float32)
+    index = sextant.astype(np.intp) % 6
+    weight = sliders[index] * (_1 - fraction) + sliders[(index + 1) % 6] * fraction
+
+    # Weights are not limited to the dialog range; only the result is.
+    grey = np.clip(bottom + span * weight, _0, _1)[..., np.newaxis]
+
+    if layer.use_tint:
+        tint = layer.tint_color
+        if tint is not None:
+            color = np.array(
+                [tint.get(key, 0.0) for key in (b"Rd  ", b"Grn ", b"Bl  ")],
+                dtype=np.float32,
+            )
+            return _set_lum((color / _255).reshape(1, 1, 3), grey)
+
+    return np.repeat(grey, 3, axis=2)
+
+
+@_preserve_alpha
 def apply_posterize(
     img: np.ndarray,
     colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
@@ -761,6 +827,7 @@ ADJUSTMENT_FUNC: dict[str, AdjustmentFn] = {
     "exposure": apply_exposure,
     "huesaturation": apply_huesaturation,
     "invert": apply_invert,
+    "blackandwhite": apply_blackandwhite,
     "posterize": apply_posterize,
     "threshold": apply_threshold,
 }
