@@ -111,8 +111,8 @@ def test_levels(psd: PSDImage) -> None:
 def test_curves(psd: PSDImage) -> None:
     layer = psd[6]
     assert isinstance(layer, adjustments.Curves)
-    assert layer.data
-    assert isinstance(layer.extra, CurvesExtraMarker)
+    assert layer.points
+    assert isinstance(layer._data.extra, CurvesExtraMarker)
 
 
 def test_curves_without_extra_records_reads_none(
@@ -121,7 +121,7 @@ def test_curves_without_extra_records_reads_none(
     layer = psd[6]
     assert isinstance(layer, adjustments.Curves)
     set_block(layer, CurvesData(version=4))
-    assert layer.extra is None
+    assert layer.points is None
 
 
 def test_exposure(psd: PSDImage) -> None:
@@ -363,7 +363,7 @@ def test_gradient_kind_reads_as_none_when_unreadable() -> None:
 
 _STRUCT_GETTERS = [
     (5, ("data", "master")),
-    (6, ("data", "extra")),
+    (6, ("points",)),
     (7, ("exposure", "exposure_offset", "gamma")),
     (9, ("data", "enable_colorization", "colorization", "master")),
     (10, ("shadows", "midtones", "highlights", "luminosity")),
