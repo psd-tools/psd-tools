@@ -14,7 +14,7 @@ from psd_tools.api._descriptor import set_scalar
 from psd_tools.api.layers import AdjustmentLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite.adjustments import ADJUSTMENT_FUNC
-from psd_tools.constants import Tag
+from psd_tools.constants import ColorMode, Tag
 from psd_tools.psd.descriptor import (
     Bool,
     Double,
@@ -128,6 +128,27 @@ def test_an_edit_the_compositor_cannot_draw_counts_without_staling_the_preview(
     setattr(_at(psd, index), attribute, value)
     assert psd.revision > revision
     assert not psd.is_updated()
+
+
+def test_an_edit_in_a_color_mode_the_compositor_skips_keeps_the_preview() -> None:
+    psd = _open()
+    psd.low_level.header.color_mode = ColorMode.LAB
+    layer = _at(psd, _BRIGHTNESS)
+    revision = psd.revision
+    layer.brightness = 10
+    layer.contrast = 10
+    assert psd.revision > revision
+    assert not psd.is_updated()
+
+
+@pytest.mark.parametrize("attribute", ["visible", "clipping"])
+def test_a_layer_property_of_an_undrawn_adjustment_still_marks_the_preview(
+    attribute: str,
+) -> None:
+    psd = _open()
+    layer = _at(psd, _BLACK_AND_WHITE)
+    setattr(layer, attribute, not getattr(layer, attribute))
+    assert psd.is_updated()
 
 
 def test_every_adjustment_class_is_rendered_exactly_when_the_compositor_draws_it() -> (

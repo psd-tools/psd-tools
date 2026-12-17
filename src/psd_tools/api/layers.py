@@ -320,13 +320,17 @@ def _mutates(
     bbox: Literal["up", "subtree", "both"] | None = None,
     on_change: bool = True,
     visual: bool = True,
+    settings: bool = False,
 ) -> Callable[[_F], _F]:
     """Count the edit, mark the preview stale and drop the bbox caches it invalidates.
 
     With ``visual`` false the edit leaves the rendered pixels alone, so it counts
-    toward the revision without marking the preview. So does an edit to a layer
-    whose ``_rendered`` is false: the compositor cannot draw it, and a regenerated
-    preview would drop the effect the stored one carries.
+    toward the revision without marking the preview.
+
+    With ``settings``, the setter edits an adjustment's own settings. When the
+    compositor cannot draw the layer (``_drawable`` is false) the edit counts
+    without marking the preview, because a regenerated preview would drop the
+    effect the stored one carries.
 
     With ``on_change``, the decorated property setter acts only when the
     property reads differently afterwards. ``bbox`` names the direction:
@@ -341,7 +345,7 @@ def _mutates(
             result = fn(self, *args, **kwargs)
             if on_change and getattr(self, fn.__name__) == before:
                 return result
-            if visual and getattr(self, "_rendered", True):
+            if visual and not (settings and not cast(Any, self)._drawable()):
                 self._psd.mark_updated()
             else:
                 self._psd._mark_edited()
@@ -1824,6 +1828,7 @@ class Layer(LayerProtocol):
         return self.move_up(-1 * offset)
 
 
+ADJUSTMENT_COLOR_MODES = (ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB)
 _LAYERLESS_MODES = (ColorMode.BITMAP, ColorMode.INDEXED, ColorMode.MULTICHANNEL)
 
 
@@ -3599,6 +3604,10 @@ class AdjustmentLayer(Layer):
     _KEY: ClassVar[bytes]
     _rendered: ClassVar[bool] = True
 
+    def _drawable(self) -> bool:
+        """Whether the compositor draws this layer in the document's color mode."""
+        return self._rendered and self._psd.color_mode in ADJUSTMENT_COLOR_MODES
+
     @property
     def _data(self) -> Any:
         """The settings block, read live so a getter and a setter see the same one."""
@@ -3611,6 +3620,9 @@ class FillLayer(Layer):
 
     _kind = "fill"
     _KEY: ClassVar[bytes]
+
+    def _drawable(self) -> bool:
+        return True
 
     @property
     def _data(self) -> Any:

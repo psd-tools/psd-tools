@@ -189,7 +189,7 @@ class BrightnessContrast(AdjustmentLayer):
         return get_scalar(self._data, b"Brgh", int, 0)
 
     @brightness.setter
-    @_mutates()
+    @_mutates(settings=True)
     def brightness(self, value: int) -> None:
         data, commit, legacy = self._settings_for_write()
         bounds = _LEGACY_BRIGHTNESS_RANGE if legacy else _BRIGHTNESS_RANGE
@@ -202,7 +202,7 @@ class BrightnessContrast(AdjustmentLayer):
         return get_scalar(self._data, b"Cntr", int, 0)
 
     @contrast.setter
-    @_mutates()
+    @_mutates(settings=True)
     def contrast(self, value: int) -> None:
         data, commit, legacy = self._settings_for_write()
         bounds = _LEGACY_BRIGHTNESS_RANGE if legacy else _CONTRAST_RANGE
@@ -220,7 +220,7 @@ class BrightnessContrast(AdjustmentLayer):
         return get_scalar(self._data, b"Lab ", bool, False)
 
     @lab.setter
-    @_mutates()
+    @_mutates(settings=True)
     def lab(self, value: bool) -> None:
         data, commit, _ = self._settings_for_write()
         set_scalar(data, b"Lab ", value, bool)
@@ -287,7 +287,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.exposure)
 
     @exposure.setter
-    @_mutates()
+    @_mutates(settings=True)
     def exposure(self, value: float) -> None:
         _set_exposure_field(self._data, "exposure", value, _EXPOSURE_RANGE)
 
@@ -300,7 +300,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.offset)
 
     @exposure_offset.setter
-    @_mutates()
+    @_mutates(settings=True)
     def exposure_offset(self, value: float) -> None:
         _set_exposure_field(self._data, "offset", value, _EXPOSURE_OFFSET_RANGE)
 
@@ -313,7 +313,7 @@ class Exposure(AdjustmentLayer):
         return None if self._data is None else float(self._data.gamma)
 
     @gamma.setter
-    @_mutates()
+    @_mutates(settings=True)
     def gamma(self, value: float) -> None:
         _set_exposure_field(self._data, "gamma", value, _GAMMA_RANGE)
 
@@ -365,7 +365,7 @@ class Vibrance(AdjustmentLayer):
         return get_scalar(self._data, b"vibrance", int, 0)
 
     @vibrance.setter
-    @_mutates()
+    @_mutates(settings=True)
     def vibrance(self, value: int) -> None:
         set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
 
@@ -378,7 +378,7 @@ class Vibrance(AdjustmentLayer):
         return get_scalar(self._data, b"Strt", int, 0)
 
     @saturation.setter
-    @_mutates()
+    @_mutates(settings=True)
     def saturation(self, value: int) -> None:
         set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
 
@@ -484,7 +484,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Rd  ", int, 40)
 
     @red.setter
-    @_mutates()
+    @_mutates(settings=True)
     def red(self, value: int) -> None:
         set_scalar(self._data, b"Rd  ", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -494,7 +494,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Yllw", int, 60)
 
     @yellow.setter
-    @_mutates()
+    @_mutates(settings=True)
     def yellow(self, value: int) -> None:
         set_scalar(self._data, b"Yllw", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -504,7 +504,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Grn ", int, 40)
 
     @green.setter
-    @_mutates()
+    @_mutates(settings=True)
     def green(self, value: int) -> None:
         set_scalar(self._data, b"Grn ", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -514,7 +514,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Cyn ", int, 60)
 
     @cyan.setter
-    @_mutates()
+    @_mutates(settings=True)
     def cyan(self, value: int) -> None:
         set_scalar(self._data, b"Cyn ", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -524,7 +524,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Bl  ", int, 20)
 
     @blue.setter
-    @_mutates()
+    @_mutates(settings=True)
     def blue(self, value: int) -> None:
         set_scalar(self._data, b"Bl  ", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -534,7 +534,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"Mgnt", int, 80)
 
     @magenta.setter
-    @_mutates()
+    @_mutates(settings=True)
     def magenta(self, value: int) -> None:
         set_scalar(self._data, b"Mgnt", value, int, _BLACK_AND_WHITE_RANGE)
 
@@ -544,7 +544,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"useTint", bool, False)
 
     @use_tint.setter
-    @_mutates()
+    @_mutates(settings=True)
     def use_tint(self, value: bool) -> None:
         set_scalar(self._data, b"useTint", value, bool)
 
@@ -559,7 +559,7 @@ class BlackAndWhite(AdjustmentLayer):
         return get_scalar(self._data, b"bwPresetKind", int, 1)
 
     @preset_kind.setter
-    @_mutates()
+    @_mutates(settings=True)
     def preset_kind(self, value: int) -> None:
         set_scalar(self._data, b"bwPresetKind", value, int)
 
@@ -570,7 +570,7 @@ class BlackAndWhite(AdjustmentLayer):
         return value.strip("\x00")
 
     @preset_file_name.setter
-    @_mutates()
+    @_mutates(settings=True)
     def preset_file_name(self, value: str) -> None:
         set_text(self._data, b"blackAndWhitePresetFileName", value)
 

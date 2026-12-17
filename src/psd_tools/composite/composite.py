@@ -21,6 +21,7 @@ from psd_tools.api.effects import (
     _OverlayEffect,
 )
 from psd_tools.api.layers import (
+    ADJUSTMENT_COLOR_MODES,
     AdjustmentLayer,
     FillLayer,
     GroupMixin,
@@ -1967,7 +1968,7 @@ class Compositor:
         if adjustment_fn is None:
             logger.debug("Unsupported adjustment layer: %s", layer.kind)
             return
-        if colormode not in (ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB):
+        if colormode not in ADJUSTMENT_COLOR_MODES:
             logger.debug(
                 "Unsupported color mode for adjustment %s: %s", layer.kind, colormode
             )
