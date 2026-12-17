@@ -12,7 +12,13 @@ from typing import Any, TypeVar, overload
 
 from psd_tools.constants import BlendMode
 from psd_tools.psd.base import DictElement
-from psd_tools.psd.descriptor import Descriptor, Integer
+from psd_tools.psd.descriptor import (
+    BooleanElement,
+    Descriptor,
+    Integer,
+    IntegerElement,
+    LargeInteger,
+)
 from psd_tools.terminology import Enum as Term
 
 logger = logging.getLogger(__name__)
@@ -110,23 +116,32 @@ def set_scalar(
     The element keeps its OSType. Raises ``TypeError`` when *value* is not a
     number of *type_* (a ``bool`` is not an ``int``, and a fractional float is not
     an ``int``) and ``ValueError`` when it is not finite or does not fit a 32-bit
-    ``Integer`` element, or when *key* holds no number to update. Nothing is
-    written then.
+    ``Integer`` or 64-bit ``LargeInteger`` element, or when *key* holds no number
+    to update (a ``Bool`` is not one unless *type_* is ``bool``). A fractional
+    *value* cannot go into an integer element. Nothing is written then.
     """
     raw = _lookup(data, key)
-    if raw is None or not isinstance(getattr(raw, "value", None), Real):
+    if (
+        raw is None
+        or not isinstance(getattr(raw, "value", None), Real)
+        or (isinstance(raw, BooleanElement) and type_ is not bool)
+    ):
         raise ValueError(f"No value to update at {key!r}")
     if not isinstance(value, Real) or (isinstance(value, bool) and type_ is not bool):
         raise TypeError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
     if type_ is not bool and not math.isfinite(value):
         raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
-    if type_ is int and value != int(value):  # type: ignore[call-overload]
-        raise TypeError(f"Cannot write {value!r} as int at {key!r}")
+    integral = isinstance(raw, IntegerElement) or type_ is int
+    if integral and value != int(value):  # type: ignore[call-overload]
+        raise TypeError(f"Cannot write {value!r} as an integer at {key!r}")
     if bounds is not None:
         value = clamp(value, bounds, repr(key))
     coerced: Any = type_(value)  # type: ignore[call-overload]
-    if isinstance(raw, Integer) and not -(2**31) <= coerced < 2**31:
-        raise ValueError(f"{value!r} does not fit a 32-bit integer at {key!r}")
+    width = (
+        63 if isinstance(raw, LargeInteger) else 31 if isinstance(raw, Integer) else 0
+    )
+    if width and not -(2**width) <= coerced < 2**width:
+        raise ValueError(f"{value!r} does not fit a {width + 1}-bit integer at {key!r}")
     raw.value = coerced
 
 

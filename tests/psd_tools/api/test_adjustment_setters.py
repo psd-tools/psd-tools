@@ -12,7 +12,14 @@ import pytest
 from psd_tools.api import adjustments
 from psd_tools.api._descriptor import set_scalar
 from psd_tools.api.psd_image import PSDImage
-from psd_tools.psd.descriptor import Double, Integer, String, UnitFloat
+from psd_tools.psd.descriptor import (
+    Bool,
+    Double,
+    Integer,
+    LargeInteger,
+    String,
+    UnitFloat,
+)
 
 from ..utils import full_name
 
@@ -254,6 +261,8 @@ def test_set_scalar_keeps_the_element_type() -> None:
         ({b"k": Integer(1)}, 2**31, ValueError),
         ({b"k": Integer(1)}, "x", TypeError),
         ({b"k": String("x")}, 1, ValueError),
+        ({b"k": LargeInteger(1)}, 2**63, ValueError),
+        ({b"k": Bool(True)}, 40, ValueError),
     ],
 )
 def test_set_scalar_rejects_what_it_cannot_write(
@@ -263,3 +272,16 @@ def test_set_scalar_rejects_what_it_cannot_write(
     with pytest.raises(error):
         set_scalar(items, b"k", value, int)
     assert {k: getattr(v, "value", v) for k, v in items.items()} == before
+
+
+@pytest.mark.parametrize("element", [Integer(1), LargeInteger(1)])
+def test_set_scalar_rejects_a_fraction_for_an_integer_element(element: Any) -> None:
+    with pytest.raises(TypeError):
+        set_scalar({b"k": element}, b"k", 2.5, float)
+    assert element.value == 1
+
+
+def test_set_scalar_writes_a_bool_into_a_bool_element() -> None:
+    items: dict[bytes, Any] = {b"k": Bool(True)}
+    set_scalar(items, b"k", False, bool)
+    assert items[b"k"].value is False
