@@ -291,7 +291,8 @@ def _set_hue_ranges(layer: AdjustmentLayer, value: Any) -> None:
     for i, (band, settings) in enumerate(staged):
         if track and tuple(data.items[i][0]) != band:
             floor, ceiling = band[1], band[2]
-            hue = (floor + (ceiling - floor) % 360 // 2) % 360
+            # Half a degree rounds up, as Photoshop stores a whole-degree band.
+            hue = (floor + ((ceiling - floor) % 360 + 1) // 2) % 360
             struct.pack_into(">h", midpoints, i * 6, hue)
         data.items[i][0] = band
         data.items[i][1] = settings

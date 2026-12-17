@@ -1272,11 +1272,11 @@ def test_a_moved_range_moves_its_midpoint_and_nothing_else_in_the_tail() -> None
     layer = _hue_layer(psd)
     before = layer._data.unknown
     ranges = layer.ranges
-    # 347 to 42 spans the wrap, so the midpoint is 14 (floored).
+    # 347 to 42 spans the wrap; its 27.5 degrees past 347 round up to 15.
     ranges[2] = ((330, 347, 42, 65), ranges[2][1])
     layer.ranges = ranges
     after = _hue_layer(_reopen(psd))._data.unknown
-    assert _midpoints(layer)[2] == 14
+    assert _midpoints(layer)[2] == 15
     assert after == layer._data.unknown
     unchanged = [i for i in range(36) if not 12 <= i < 14]
     assert all(after[i] == before[i] for i in unchanged)
@@ -1411,3 +1411,19 @@ def test_a_hue_saturation_edit_keeps_the_preview_in_modes_the_compositor_skips(
     _at(psd, _HUE_SATURATION).master = (1, 2, 3)
     assert psd.revision > revision
     assert not psd.is_updated()
+
+
+_BANDS = "adjustments/huesaturation_bands_rgb.psd"  # one edited band per layer, from Photoshop
+
+
+def test_a_set_band_stores_the_midpoint_photoshop_stored_for_it() -> None:
+    probe = PSDImage.open(full_name(_BANDS))
+    layers: list[Any] = [x for x in probe.descendants() if x.kind == "huesaturation"]
+    edited = [(x, i) for x in layers for i, (b, s) in enumerate(x.ranges) if any(s)]
+    assert len(edited) >= 8
+    for source, i in edited:
+        target = _hue_layer(PSDImage.open(full_name(_BANDS)))
+        ranges = target.ranges
+        ranges[i] = (source.ranges[i][0], ranges[i][1])
+        target.ranges = ranges
+        assert _midpoints(target)[i] == _midpoints(source)[i], source.name
