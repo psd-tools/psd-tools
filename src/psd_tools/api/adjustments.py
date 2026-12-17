@@ -120,9 +120,8 @@ def _set_struct_levels(
     if len(numbers) != 3:
         raise ValueError(f"Cannot write {value!r} to {field}: need three values")
     levels = []
-    for (
-        number
-    ) in numbers:  # a loop, not a generator, keeps clamp()'s warning on the caller
+    # A loop, not a generator, keeps clamp()'s warning on the caller.
+    for number in numbers:
         levels.append(int(clamp(number, bounds, field)))
     setattr(data, field, tuple(levels))
 

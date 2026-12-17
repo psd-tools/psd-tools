@@ -621,7 +621,7 @@ def test_color_balance_levels_are_clamped_with_a_warning() -> None:
     assert layer.shadows == (100, -100, 5)
 
 
-def test_the_color_balance_getter_is_a_copy() -> None:
+def test_the_color_balance_getters_read_plain_values() -> None:
     layer = _at(_open(), _COLOR_BALANCE)
     assert isinstance(layer.shadows, tuple)
     assert layer.luminosity is True
