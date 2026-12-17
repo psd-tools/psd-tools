@@ -161,9 +161,9 @@ def set_scalar(
 def set_text(data: _Data, key: _Key, value: Any) -> None:
     """Write the ``str`` *value* into the existing string element at *key*.
 
-    A trailing NUL, which Photoshop stores on some strings, is kept when the
-    element has one. Raises ``TypeError`` when *value* is not a ``str`` and
-    ``ValueError`` when *key* holds no string or *value* cannot be encoded as UTF-16. Nothing is written then.
+    The element's trailing NULs, which Photoshop stores on some strings, are kept.
+    Raises ``TypeError`` when *value* is not a ``str`` and ``ValueError`` when *key*
+    holds no string or *value* cannot be encoded as UTF-16. Nothing is written then.
     """
     raw = _lookup(data, key)
     if not isinstance(raw, StringElement):
@@ -175,7 +175,7 @@ def set_text(data: _Data, key: _Key, value: Any) -> None:
         text.encode("utf-16-be")
     except UnicodeEncodeError:
         raise ValueError(f"Cannot encode {value!r} as UTF-16 at {key!r}") from None
-    raw.value = text + "\x00" if raw.value.endswith("\x00") else text
+    raw.value = text + raw.value[len(raw.value.rstrip("\x00")) :]
 
 
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:

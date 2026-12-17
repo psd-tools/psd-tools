@@ -825,3 +825,22 @@ def test_a_fraction_too_large_for_a_float_is_clamped() -> None:
     with pytest.warns(UserWarning, match="outside"):
         layer.density = Fraction(10**10000)  # type: ignore[assignment]
     assert layer.density == 100
+
+
+def test_assigning_a_name_with_several_terminators_is_not_an_edit() -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    gradient = _at(psd, _GRADIENT_MAP)
+    gradient._data.name = "x\x00\x00"
+    preset = _at(psd, _BLACK_AND_WHITE)
+    preset.tagged_blocks[type(preset)._KEY].data[
+        b"blackAndWhitePresetFileName"
+    ].value = "y\x00\x00"
+    patched = psd.low_level.tobytes()
+    gradient.gradient_name = gradient.gradient_name
+    preset.preset_file_name = preset.preset_file_name
+    assert psd.low_level.tobytes() == patched
+    assert not psd.is_updated()
+    assert before != patched
+    gradient.gradient_name = "z"
+    assert gradient._data.name == "z\x00\x00"

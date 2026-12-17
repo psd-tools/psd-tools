@@ -849,7 +849,7 @@ class GradientMap(AdjustmentLayer):
             text.encode("utf-16-be")
         except UnicodeEncodeError:
             raise ValueError(f"Cannot encode {value!r} as UTF-16") from None
-        data.name = text + "\x00" if data.name.endswith("\x00") else text
+        data.name = text + data.name[len(data.name.rstrip("\x00")) :]
 
     @property
     def color_stops(self) -> list | None:
