@@ -502,7 +502,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :param viewport: Viewport bounding box specified by (x1, y1, x2, y2)
             tuple. Default is the viewbox of the PSD.
-        :param ignore_preview: Boolean flag to whether skip compositing when a
+        :param ignore_preview: If true, composite the layers even when a
             pre-composited preview is available. The preview is also skipped
             when ``force``, ``layer_filter``, ``viewport`` or a non-default
             ``color`` or ``alpha`` is given.
