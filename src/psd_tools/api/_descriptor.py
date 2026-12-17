@@ -96,7 +96,7 @@ def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
     clamped = min(max(value, low), high)
     if clamped != value:
         warnings.warn(
-            f"{label}: {value!r} is outside {low} to {high}; stored {clamped!r}",
+            f"{label}: {value!r} is outside {low:g} to {high:g}; stored {clamped:g}",
             UserWarning,
             stacklevel=_SETTER_STACKLEVEL,
         )

@@ -285,3 +285,25 @@ def test_set_scalar_writes_a_bool_into_a_bool_element() -> None:
     items: dict[bytes, Any] = {b"k": Bool(True)}
     set_scalar(items, b"k", False, bool)
     assert items[b"k"].value is False
+
+
+@pytest.mark.parametrize("attribute", ["exposure", "exposure_offset", "gamma"])
+@pytest.mark.parametrize("end", [0, 1])
+def test_assigning_a_limit_back_after_a_reopen_is_a_no_op(
+    attribute: str, end: int
+) -> None:
+    limits = {
+        "exposure": (-20.0, 20.0),
+        "exposure_offset": (-0.5, 0.5),
+        "gamma": (0.01, 9.99),
+    }
+    psd = _open()
+    setattr(_at(psd, _EXPOSURE), attribute, limits[attribute][end])
+    reopened = _reopen(psd)
+    revision = reopened.revision
+    layer = _at(reopened, _EXPOSURE)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        setattr(layer, attribute, getattr(layer, attribute))
+    assert reopened.revision == revision
+    assert not reopened.is_updated()

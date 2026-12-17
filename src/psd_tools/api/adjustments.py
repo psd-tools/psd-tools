@@ -12,6 +12,7 @@ Example::
 
 import logging
 import math
+import struct
 from numbers import Real
 from typing import Any
 
@@ -43,6 +44,13 @@ _GAMMA_RANGE = (0.01, 9.99)
 _VIBRANCE_RANGE = (-100, 100)
 
 
+_FLOAT32_MAX = 3.4e38
+
+
+def _float32(value: float) -> float:
+    return float(struct.unpack("f", struct.pack("f", value))[0])
+
+
 def _set_exposure_field(
     data: Any, field: str, value: float, bounds: tuple[float, float]
 ) -> None:
@@ -52,7 +60,11 @@ def _set_exposure_field(
         raise TypeError(f"Cannot write {value!r} as a float")
     if not math.isfinite(value):
         raise ValueError(f"Cannot write {value!r} as a float")
-    setattr(data, field, float(clamp(value, bounds, field)))
+    # The block stores float32, so compare and store what a reopened file reads back.
+    low, high = _float32(bounds[0]), _float32(bounds[1])
+    if abs(value) < _FLOAT32_MAX:
+        value = _float32(value)
+    setattr(data, field, _float32(clamp(value, (low, high), field)))
 
 
 @register(Tag.SOLID_COLOR_SHEET_SETTING)
