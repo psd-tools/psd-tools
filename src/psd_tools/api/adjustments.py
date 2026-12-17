@@ -10,8 +10,8 @@ Example::
         print(layer.gradient_kind)
 """
 
+import copy
 import logging
-import math
 import struct
 from collections.abc import Callable
 from numbers import Real
@@ -22,6 +22,7 @@ from psd_tools.api._descriptor import (
     get_descriptor,
     get_enum,
     get_scalar,
+    is_finite,
     set_scalar,
     set_text,
 )
@@ -48,6 +49,11 @@ _BRIGHTNESS_RANGE = (-150, 150)
 _CONTRAST_RANGE = (-50, 100)
 _LEGACY_BRIGHTNESS_RANGE = (-100, 100)
 _BLACK_AND_WHITE_RANGE = (-200, 300)  # the dialog's range; Photoshop stores any value
+_COLOR_BALANCE_RANGE = (-100, 100)
+_PHOTO_FILTER_DENSITY_RANGE = (0, 100)  # the dialog's 1 to 100; the field is unsigned
+_GRADIENT_MAP_ROUGHNESS_RANGE = (0, 4096)
+_GRADIENT_MAP_INTERPOLATION_RANGE = (0.0, 1.0)
+_GRADIENT_MAP_SEED_RANGE = (0, 2**32 - 1)  # the field's storage; Photoshop has no limit
 
 
 _FLOAT32_MAX = 3.4e38
@@ -64,13 +70,71 @@ def _set_exposure_field(
         raise ValueError("The layer has no exposure block")
     if not isinstance(value, Real) or isinstance(value, bool):
         raise TypeError(f"Cannot write {value!r} as a float")
-    if not math.isfinite(value):
+    if not is_finite(value):
         raise ValueError(f"Cannot write {value!r} as a float")
     # The block stores float32, so compare and store what a reopened file reads back.
     low, high = _float32(bounds[0]), _float32(bounds[1])
     if abs(value) < _FLOAT32_MAX:
         value = _float32(value)
     setattr(data, field, _float32(clamp(value, (low, high), field)))
+
+
+def _require(data: Any, label: str) -> Any:
+    if data is None:
+        raise ValueError(f"The layer has no {label} block")
+    return data
+
+
+def _as_int(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"Cannot write {value!r} as an integer to {label}")
+    if not is_finite(value):
+        raise ValueError(f"Cannot write {value!r} to {label}")
+    if value != int(value):  # type: ignore[call-overload]
+        raise TypeError(f"Cannot write {value!r} as an integer to {label}")
+    return int(value)  # type: ignore[call-overload]
+
+
+def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
+    _require(data, field)
+    number = _as_int(value, field)
+    setattr(data, field, int(clamp(number, bounds, field)))
+
+
+def _set_struct_flag(data: Any, field: str, value: Any) -> None:
+    _require(data, field)
+    if not isinstance(value, bool):
+        raise TypeError(f"Cannot write {value!r} as bool to {field}")
+    setattr(data, field, int(value))
+
+
+def _set_struct_levels(
+    data: Any, field: str, value: Any, bounds: tuple[int, int]
+) -> None:
+    _require(data, field)
+    try:
+        numbers = [_as_int(item, field) for item in value]
+    except TypeError:
+        raise TypeError(
+            f"Cannot write {value!r} as three integers to {field}"
+        ) from None
+    if len(numbers) != 3:
+        raise ValueError(f"Cannot write {value!r} to {field}: need three values")
+    levels = []
+    # A loop, not a generator, keeps clamp()'s warning on the caller.
+    for number in numbers:
+        levels.append(int(clamp(number, bounds, field)))
+    setattr(data, field, tuple(levels))
+
+
+def _set_interpolation(data: Any, value: Any) -> None:
+    _require(data, "interpolation")
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"Cannot write {value!r} as a float to interpolation")
+    if not is_finite(value):
+        raise ValueError(f"Cannot write {value!r} to interpolation")
+    stored = clamp(value, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
+    data.interpolation = round(stored * 4096)
 
 
 @register(Tag.SOLID_COLOR_SHEET_SETTING)
@@ -429,7 +493,11 @@ class HueSaturation(AdjustmentLayer):
 
 @register(Tag.COLOR_BALANCE)
 class ColorBalance(AdjustmentLayer):
-    """Color balance adjustment."""
+    """Color balance adjustment.
+
+    Every property is settable. A level outside -100 to 100 is limited to it with a
+    :py:class:`UserWarning`.
+    """
 
     _kind = "colorbalance"
     _rendered = False
@@ -438,33 +506,53 @@ class ColorBalance(AdjustmentLayer):
     def shadows(self) -> tuple | None:
         """Shadows.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
         return None if self._data is None else self._data.shadows
+
+    @shadows.setter
+    @_mutates(settings=True)
+    def shadows(self, value: tuple) -> None:
+        _set_struct_levels(self._data, "shadows", value, _COLOR_BALANCE_RANGE)
 
     @property
     def midtones(self) -> tuple | None:
         """Mid-tones.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
         return None if self._data is None else self._data.midtones
+
+    @midtones.setter
+    @_mutates(settings=True)
+    def midtones(self, value: tuple) -> None:
+        _set_struct_levels(self._data, "midtones", value, _COLOR_BALANCE_RANGE)
 
     @property
     def highlights(self) -> tuple | None:
         """Highlights.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
         return None if self._data is None else self._data.highlights
 
-    @property
-    def luminosity(self) -> int | None:
-        """Luminosity.
+    @highlights.setter
+    @_mutates(settings=True)
+    def highlights(self, value: tuple) -> None:
+        _set_struct_levels(self._data, "highlights", value, _COLOR_BALANCE_RANGE)
 
-        :return: `int`, or `None` if the block is absent
+    @property
+    def luminosity(self) -> bool | None:
+        """Whether to preserve luminosity.
+
+        :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else int(self._data.luminosity)
+        return None if self._data is None else bool(self._data.luminosity)
+
+    @luminosity.setter
+    @_mutates(settings=True)
+    def luminosity(self, value: bool) -> None:
+        _set_struct_flag(self._data, "luminosity", value)
 
 
 @register(Tag.BLACK_AND_WHITE)
@@ -577,7 +665,11 @@ class BlackAndWhite(AdjustmentLayer):
 
 @register(Tag.PHOTO_FILTER)
 class PhotoFilter(AdjustmentLayer):
-    """Photo filter adjustment."""
+    """Photo filter adjustment.
+
+    :py:attr:`density` and :py:attr:`luminosity` are settable. A density outside 0 to
+    100 is limited to it with a :py:class:`UserWarning`. The filter color is read-only.
+    """
 
     _kind = "photofilter"
     _rendered = False
@@ -608,10 +700,21 @@ class PhotoFilter(AdjustmentLayer):
         """Density of the filter, or `None` if not set."""
         return None if self._data is None else self._data.density
 
+    @density.setter
+    @_mutates(settings=True)
+    def density(self, value: int) -> None:
+        _set_struct_int(self._data, "density", value, _PHOTO_FILTER_DENSITY_RANGE)
+
     @property
-    def luminosity(self) -> int | None:
-        """Preserve luminosity setting, or `None` if not set."""
-        return None if self._data is None else self._data.luminosity
+    def luminosity(self) -> bool | None:
+        """Whether to preserve luminosity, or `None` if not set."""
+        lum = None if self._data is None else self._data.luminosity
+        return None if lum is None else bool(lum)
+
+    @luminosity.setter
+    @_mutates(settings=True)
+    def luminosity(self, value: bool) -> None:
+        _set_struct_flag(self._data, "luminosity", value)
 
 
 @register(Tag.CHANNEL_MIXER)
@@ -697,35 +800,68 @@ class SelectiveColor(AdjustmentLayer):
 
 @register(Tag.GRADIENT_MAP)
 class GradientMap(AdjustmentLayer):
-    """Gradient map adjustment."""
+    """Gradient map adjustment.
+
+    The flags, :py:attr:`gradient_name`, :py:attr:`interpolation` and the noise
+    gradient's :py:attr:`random_seed` and :py:attr:`roughness` are settable. A value
+    outside the field's range is limited to it with a :py:class:`UserWarning`. The
+    stops and colors are read-only.
+    """
 
     _kind = "gradientmap"
     _rendered = False
 
     @property
-    def reversed(self) -> int | None:
+    def reversed(self) -> bool | None:
         """Whether the gradient is reversed, or `None` if not set."""
-        return None if self._data is None else self._data.is_reversed
+        value = None if self._data is None else self._data.is_reversed
+        return None if value is None else bool(value)
+
+    @reversed.setter
+    @_mutates(settings=True)
+    def reversed(self, value: bool) -> None:
+        _set_struct_flag(self._data, "is_reversed", value)
 
     @property
-    def dithered(self) -> int | None:
+    def dithered(self) -> bool | None:
         """Whether the gradient is dithered, or `None` if not set."""
-        return None if self._data is None else self._data.is_dithered
+        value = None if self._data is None else self._data.is_dithered
+        return None if value is None else bool(value)
+
+    @dithered.setter
+    @_mutates(settings=True)
+    def dithered(self, value: bool) -> None:
+        _set_struct_flag(self._data, "is_dithered", value)
 
     @property
     def gradient_name(self) -> str | None:
         """Name of the gradient, or `None` if not set."""
         return None if self._data is None else self._data.name.strip("\x00")
 
+    @gradient_name.setter
+    @_mutates(settings=True)
+    def gradient_name(self, value: str) -> None:
+        data = _require(self._data, "name")
+        if not isinstance(value, str):
+            raise TypeError(f"Cannot write {value!r} as str to name")
+        text = value.rstrip("\x00")
+        try:
+            text.encode("utf-16-be")
+        except UnicodeEncodeError:
+            raise ValueError(f"Cannot encode {value!r} as UTF-16") from None
+        data.name = text + data.name[len(data.name.rstrip("\x00")) :]
+
     @property
     def color_stops(self) -> list | None:
-        """Color stops, or `None` if not set."""
-        return None if self._data is None else self._data.color_stops
+        """Color stops (copies), or `None` if not set."""
+        return None if self._data is None else copy.deepcopy(self._data.color_stops)
 
     @property
     def transparency_stops(self) -> list | None:
-        """Transparency stops, or `None` if not set."""
-        return None if self._data is None else self._data.transparency_stops
+        """Transparency stops (copies), or `None` if not set."""
+        return (
+            None if self._data is None else copy.deepcopy(self._data.transparency_stops)
+        )
 
     @property
     def expansion(self) -> int | None:
@@ -736,6 +872,11 @@ class GradientMap(AdjustmentLayer):
     def interpolation(self) -> float | None:
         """Interpolation between 0.0 and 1.0."""
         return None if self._data is None else self._data.interpolation / 4096.0
+
+    @interpolation.setter
+    @_mutates(settings=True)
+    def interpolation(self, value: float) -> None:
+        _set_interpolation(self._data, value)
 
     @property
     def length(self) -> int | None:
@@ -752,20 +893,42 @@ class GradientMap(AdjustmentLayer):
         """Random seed of a noise gradient, or `None` if not set."""
         return None if self._data is None else self._data.random_seed
 
-    @property
-    def show_transparency(self) -> int | None:
-        """Whether a noise gradient shows transparency, or `None` if not set."""
-        return None if self._data is None else self._data.show_transparency
+    @random_seed.setter
+    @_mutates(settings=True)
+    def random_seed(self, value: int) -> None:
+        _set_struct_int(self._data, "random_seed", value, _GRADIENT_MAP_SEED_RANGE)
 
     @property
-    def use_vector_color(self) -> int | None:
+    def show_transparency(self) -> bool | None:
+        """Whether a noise gradient shows transparency, or `None` if not set."""
+        value = None if self._data is None else self._data.show_transparency
+        return None if value is None else bool(value)
+
+    @show_transparency.setter
+    @_mutates(settings=True)
+    def show_transparency(self, value: bool) -> None:
+        _set_struct_flag(self._data, "show_transparency", value)
+
+    @property
+    def use_vector_color(self) -> bool | None:
         """Whether a noise gradient uses vector color, or `None` if not set."""
-        return None if self._data is None else self._data.use_vector_color
+        value = None if self._data is None else self._data.use_vector_color
+        return None if value is None else bool(value)
+
+    @use_vector_color.setter
+    @_mutates(settings=True)
+    def use_vector_color(self, value: bool) -> None:
+        _set_struct_flag(self._data, "use_vector_color", value)
 
     @property
     def roughness(self) -> int | None:
         """Roughness of a noise gradient, or `None` if not set."""
         return None if self._data is None else self._data.roughness
+
+    @roughness.setter
+    @_mutates(settings=True)
+    def roughness(self, value: int) -> None:
+        _set_struct_int(self._data, "roughness", value, _GRADIENT_MAP_ROUGHNESS_RANGE)
 
     @property
     def color_model(self) -> int | None:
@@ -775,9 +938,9 @@ class GradientMap(AdjustmentLayer):
     @property
     def min_color(self) -> list | None:
         """Minimum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.minimum_color
+        return None if self._data is None else list(self._data.minimum_color)
 
     @property
     def max_color(self) -> list | None:
         """Maximum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.maximum_color
+        return None if self._data is None else list(self._data.maximum_color)

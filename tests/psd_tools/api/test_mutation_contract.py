@@ -130,6 +130,29 @@ _ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
         },
     ),
     "BrightnessContrast": (4, {"brightness": 20, "contrast": 20, "lab": True}),
+    "ColorBalance": (
+        10,
+        {
+            "shadows": (5, 6, 7),
+            "midtones": (5, 6, 7),
+            "highlights": (5, 6, 7),
+            "luminosity": False,
+        },
+    ),
+    "PhotoFilter": (12, {"density": 60, "luminosity": False}),
+    "GradientMap": (
+        19,
+        {
+            "reversed": True,
+            "dithered": True,
+            "gradient_name": "x",
+            "interpolation": 0.5,
+            "random_seed": 7,
+            "show_transparency": True,
+            "use_vector_color": False,
+            "roughness": 100,
+        },
+    ),
 }
 
 _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {

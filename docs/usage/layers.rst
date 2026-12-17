@@ -70,8 +70,11 @@ adjustment applied to the composed image. See :ref:`adjustment-layers`.
 Settings of an adjustment or fill layer are read-only unless the class documents a
 setter, as :py:class:`~psd_tools.api.adjustments.Vibrance`,
 :py:class:`~psd_tools.api.adjustments.Exposure`,
-:py:class:`~psd_tools.api.adjustments.BlackAndWhite` and
-:py:class:`~psd_tools.api.adjustments.BrightnessContrast` do. A setter marks the stored preview
+:py:class:`~psd_tools.api.adjustments.BlackAndWhite`,
+:py:class:`~psd_tools.api.adjustments.BrightnessContrast`,
+:py:class:`~psd_tools.api.adjustments.ColorBalance`,
+:py:class:`~psd_tools.api.adjustments.PhotoFilter` and
+:py:class:`~psd_tools.api.adjustments.GradientMap` do. A setter marks the stored preview
 stale, so ``save()`` regenerates it, except on an adjustment the compositor cannot draw, where
 the stored preview is kept. A value outside the range Photoshop accepts is
 clamped to it with a ``UserWarning``.

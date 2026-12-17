@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import warnings
 from collections.abc import Callable
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -31,6 +32,9 @@ _EXPOSURE = 7
 _VIBRANCE = 8
 _BRIGHTNESS = 4
 _BLACK_AND_WHITE = 11
+_COLOR_BALANCE = 10
+_PHOTO_FILTER = 12
+_GRADIENT_MAP = 19
 
 
 def _open() -> PSDImage:
@@ -574,3 +578,269 @@ def test_a_lone_surrogate_in_the_preset_file_name_changes_nothing() -> None:
         _at(psd, _BLACK_AND_WHITE).preset_file_name = "\ud800"
     assert not psd.is_updated()
     assert psd.low_level.tobytes() == before
+
+
+def test_color_balance_round_trips() -> None:
+    def edit(layer: adjustments.ColorBalance) -> None:
+        layer.shadows = (-100, 0, 100)
+        layer.midtones = [1, 2, 3]  # type: ignore[assignment]
+        layer.highlights = (-4, -5, -6)
+        layer.luminosity = False
+
+    assert_round_trip(
+        _COLOR_BALANCE,
+        edit,
+        {
+            "shadows": (-100, 0, 100),
+            "midtones": (1, 2, 3),
+            "highlights": (-4, -5, -6),
+            "luminosity": False,
+        },
+    )
+
+
+def test_a_color_balance_range_changes_only_itself() -> None:
+    layer = _at(_open(), _COLOR_BALANCE)
+    midtones, highlights, luminosity = (
+        layer.midtones,
+        layer.highlights,
+        layer.luminosity,
+    )
+    layer.shadows = (9, 8, 7)
+    assert (layer.midtones, layer.highlights, layer.luminosity) == (
+        midtones,
+        highlights,
+        luminosity,
+    )
+
+
+def test_color_balance_levels_are_clamped_with_a_warning() -> None:
+    layer = _at(_open(), _COLOR_BALANCE)
+    with pytest.warns(UserWarning, match="outside -100 to 100") as caught:
+        layer.shadows = (101, -300, 5)
+    assert caught[0].filename == __file__
+    assert layer.shadows == (100, -100, 5)
+
+
+def test_the_color_balance_getters_read_plain_values() -> None:
+    layer = _at(_open(), _COLOR_BALANCE)
+    assert isinstance(layer.shadows, tuple)
+    assert layer.luminosity is True
+
+
+@pytest.mark.parametrize(
+    "layer_index, attribute, value, error",
+    [
+        (_COLOR_BALANCE, "shadows", (1, 2), ValueError),
+        (_COLOR_BALANCE, "shadows", (1, 2, 3, 4), ValueError),
+        (_COLOR_BALANCE, "shadows", (1, 2, float("nan")), ValueError),
+        (_COLOR_BALANCE, "shadows", (1, 2, 1.5), TypeError),
+        (_COLOR_BALANCE, "shadows", 5, TypeError),
+        (_COLOR_BALANCE, "shadows", (1, 2, True), TypeError),
+        (_COLOR_BALANCE, "luminosity", 1, TypeError),
+        (_PHOTO_FILTER, "density", 1.5, TypeError),
+        (_PHOTO_FILTER, "density", True, TypeError),
+        (_PHOTO_FILTER, "density", float("inf"), ValueError),
+        (_PHOTO_FILTER, "luminosity", "yes", TypeError),
+        (_GRADIENT_MAP, "reversed", 1, TypeError),
+        (_GRADIENT_MAP, "gradient_name", 1, TypeError),
+        (_GRADIENT_MAP, "gradient_name", "\ud800", ValueError),
+        (_GRADIENT_MAP, "interpolation", float("nan"), ValueError),
+        (_GRADIENT_MAP, "interpolation", "1", TypeError),
+        (_GRADIENT_MAP, "random_seed", 1.5, TypeError),
+        (_GRADIENT_MAP, "roughness", None, TypeError),
+    ],
+)
+def test_an_invalid_struct_value_changes_nothing(
+    layer_index: int, attribute: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises(error):
+        setattr(_at(psd, layer_index), attribute, value)
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before
+
+
+def test_photo_filter_round_trips_and_keeps_its_color() -> None:
+    def edit(layer: adjustments.PhotoFilter) -> None:
+        layer.density = 60
+        layer.luminosity = False
+
+    color = (lambda layer: (layer.color_space, layer.color_components, layer.xyz))(
+        _at(_open(), _PHOTO_FILTER)
+    )
+    layer = assert_round_trip(_PHOTO_FILTER, edit, {"density": 60, "luminosity": False})
+    assert (layer.color_space, layer.color_components, layer.xyz) == color
+
+
+@pytest.mark.parametrize("value, stored", [(101, 100), (-5, 0), (2**40, 100)])
+def test_photo_filter_density_is_clamped_with_a_warning(
+    value: int, stored: int
+) -> None:
+    psd = _open()
+    layer = _at(psd, _PHOTO_FILTER)
+    with pytest.warns(UserWarning, match="outside 0 to 100") as caught:
+        layer.density = value
+    assert caught[0].filename == __file__
+    assert layer.density == stored
+    assert _at(_reopen(psd), _PHOTO_FILTER).density == stored
+
+
+def test_gradient_map_scalars_round_trip() -> None:
+    def edit(layer: adjustments.GradientMap) -> None:
+        layer.reversed = True
+        layer.dithered = True
+        layer.gradient_name = "Warm"
+        layer.interpolation = 0.5
+        layer.random_seed = 42
+        layer.show_transparency = True
+        layer.use_vector_color = False
+        layer.roughness = 1024
+
+    layer = assert_round_trip(
+        _GRADIENT_MAP,
+        edit,
+        {
+            "reversed": True,
+            "dithered": True,
+            "gradient_name": "Warm",
+            "interpolation": 0.5,
+            "random_seed": 42,
+            "show_transparency": True,
+            "use_vector_color": False,
+            "roughness": 1024,
+        },
+    )
+    assert layer._data.name == "Warm\x00"
+
+
+def test_a_gradient_map_setter_leaves_the_stops_alone() -> None:
+    layer = _at(_open(), _GRADIENT_MAP)
+    stops = [list(layer.color_stops or []), list(layer.transparency_stops or [])]
+    layer.reversed = True
+    layer.interpolation = 0.25
+    assert [
+        list(layer.color_stops or []),
+        list(layer.transparency_stops or []),
+    ] == stops
+
+
+@pytest.mark.parametrize(
+    "attribute, value, stored, bound",
+    [
+        ("interpolation", 1.5, 1.0, "outside 0 to 1"),
+        ("interpolation", -1, 0.0, "outside 0 to 1"),
+        ("roughness", 5000, 4096, "outside 0 to 4096"),
+        ("roughness", -1, 0, "outside 0 to 4096"),
+        ("random_seed", 2**32, 2**32 - 1, "outside 0 to 4.29497e"),
+        ("random_seed", -1, 0, "outside 0 to 4.29497e"),
+    ],
+)
+def test_gradient_map_values_are_clamped_with_a_warning(
+    attribute: str, value: float, stored: float, bound: str
+) -> None:
+    psd = _open()
+    layer = _at(psd, _GRADIENT_MAP)
+    with pytest.warns(UserWarning, match=bound) as caught:
+        setattr(layer, attribute, value)
+    assert caught[0].filename == __file__
+    assert getattr(layer, attribute) == stored
+    _reopen(psd)
+
+
+def test_gradient_map_version_3_round_trips() -> None:
+    psd = PSDImage.open(full_name("layers/gradient-map-v3-linear.psd"))
+    layer = _at(psd, 0)
+    layer.dithered = True
+    layer.gradient_name = "x"
+    again = _at(_reopen(psd), 0)
+    assert again.dithered is True
+    assert again.gradient_name == "x"
+    assert again._data.method == b"Lnr "
+
+
+def test_assigning_the_current_struct_value_is_not_an_edit() -> None:
+    psd = _open()
+    for index, attribute in (
+        (_COLOR_BALANCE, "shadows"),
+        (_COLOR_BALANCE, "luminosity"),
+        (_PHOTO_FILTER, "density"),
+        (_GRADIENT_MAP, "interpolation"),
+        (_GRADIENT_MAP, "gradient_name"),
+        (_GRADIENT_MAP, "reversed"),
+    ):
+        layer = _at(psd, index)
+        setattr(layer, attribute, getattr(layer, attribute))
+    assert not psd.is_updated()
+    assert psd.revision == 0
+
+
+def test_an_edit_to_a_struct_adjustment_keeps_the_stored_preview() -> None:
+    psd = _open()
+    revision = psd.revision
+    _at(psd, _COLOR_BALANCE).luminosity = False
+    assert psd.revision == revision + 1
+    assert not psd.is_updated()
+
+
+@pytest.mark.parametrize(
+    "layer_index, attribute, stored",
+    [
+        (_COLOR_BALANCE, "shadows", (100, 100, 100)),
+        (_PHOTO_FILTER, "density", 100),
+        (_GRADIENT_MAP, "interpolation", 1.0),
+        (_GRADIENT_MAP, "roughness", 4096),
+        (_GRADIENT_MAP, "random_seed", 2**32 - 1),
+        (_BRIGHTNESS, "brightness", 150),
+        (_BLACK_AND_WHITE, "red", 300),
+        (_EXPOSURE, "exposure", 20.0),
+    ],
+)
+def test_an_integer_too_large_for_a_float_is_clamped(
+    layer_index: int, attribute: str, stored: Any
+) -> None:
+    layer = _at(_open(), layer_index)
+    huge: Any = (2**1400,) * 3 if attribute == "shadows" else 2**1400
+    with pytest.warns(UserWarning, match="outside"):
+        setattr(layer, attribute, huge)
+    assert getattr(layer, attribute) == pytest.approx(stored)
+
+
+def test_a_gradient_map_getter_returns_copies() -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    layer = _at(psd, _GRADIENT_MAP)
+    layer.color_stops[0].location = 7
+    layer.transparency_stops[0].opacity = 7
+    layer.color_stops.clear()
+    layer.min_color[0] = 7
+    layer.max_color.clear()
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before
+
+
+def test_a_fraction_too_large_for_a_float_is_clamped() -> None:
+    layer = _at(_open(), _PHOTO_FILTER)
+    with pytest.warns(UserWarning, match="outside"):
+        layer.density = Fraction(10**10000)  # type: ignore[assignment]
+    assert layer.density == 100
+
+
+def test_assigning_a_name_with_several_terminators_is_not_an_edit() -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    gradient = _at(psd, _GRADIENT_MAP)
+    gradient._data.name = "x\x00\x00"
+    preset = _at(psd, _BLACK_AND_WHITE)
+    preset.tagged_blocks[type(preset)._KEY].data[
+        b"blackAndWhitePresetFileName"
+    ].value = "y\x00\x00"
+    patched = psd.low_level.tobytes()
+    gradient.gradient_name = gradient.gradient_name
+    preset.preset_file_name = preset.preset_file_name
+    assert psd.low_level.tobytes() == patched
+    assert not psd.is_updated()
+    assert before != patched
+    gradient.gradient_name = "z"
+    assert gradient._data.name == "z\x00\x00"

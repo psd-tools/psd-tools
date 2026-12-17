@@ -88,6 +88,14 @@ def coerce_scalar(
 _SETTER_STACKLEVEL = 5
 
 
+def is_finite(value: Any) -> bool:
+    """Whether the number *value* is finite, however large an exact number it is."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return True
+
+
 def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
     """Return *value* limited to *bounds*, warning when it had to move.
 
@@ -96,8 +104,12 @@ def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
     low, high = bounds
     clamped = min(max(value, low), high)
     if clamped != value:
+        try:
+            shown = repr(value)
+        except ValueError:  # an int past the interpreter's digit limit
+            shown = f"a huge {type(value).__name__}"
         warnings.warn(
-            f"{label}: {value!r} is outside {low:g} to {high:g}; stored {clamped:g}",
+            f"{label}: {shown} is outside {low:g} to {high:g}; stored {clamped:g}",
             UserWarning,
             stacklevel=_SETTER_STACKLEVEL,
         )
@@ -130,7 +142,7 @@ def set_scalar(
         raise ValueError(f"No value to update at {key!r}")
     if not isinstance(value, Real) or (isinstance(value, bool) and type_ is not bool):
         raise TypeError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
-    if type_ is not bool and not math.isfinite(value):
+    if type_ is not bool and not is_finite(value):
         raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
     integral = isinstance(raw, IntegerElement) or type_ is int
     if integral and value != int(value):  # type: ignore[call-overload]
@@ -149,9 +161,9 @@ def set_scalar(
 def set_text(data: _Data, key: _Key, value: Any) -> None:
     """Write the ``str`` *value* into the existing string element at *key*.
 
-    A trailing NUL, which Photoshop stores on some strings, is kept when the
-    element has one. Raises ``TypeError`` when *value* is not a ``str`` and
-    ``ValueError`` when *key* holds no string or *value* cannot be encoded as UTF-16. Nothing is written then.
+    The element's trailing NULs, which Photoshop stores on some strings, are kept.
+    Raises ``TypeError`` when *value* is not a ``str`` and ``ValueError`` when *key*
+    holds no string or *value* cannot be encoded as UTF-16. Nothing is written then.
     """
     raw = _lookup(data, key)
     if not isinstance(raw, StringElement):
@@ -163,7 +175,7 @@ def set_text(data: _Data, key: _Key, value: Any) -> None:
         text.encode("utf-16-be")
     except UnicodeEncodeError:
         raise ValueError(f"Cannot encode {value!r} as UTF-16 at {key!r}") from None
-    raw.value = text + "\x00" if raw.value.endswith("\x00") else text
+    raw.value = text + raw.value[len(raw.value.rstrip("\x00")) :]
 
 
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:
