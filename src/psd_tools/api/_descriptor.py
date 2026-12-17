@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from collections.abc import Mapping
 from enum import Enum
 from numbers import Real
@@ -11,7 +12,13 @@ from typing import Any, TypeVar, overload
 
 from psd_tools.constants import BlendMode
 from psd_tools.psd.base import DictElement
-from psd_tools.psd.descriptor import Descriptor
+from psd_tools.psd.descriptor import (
+    BooleanElement,
+    Descriptor,
+    Integer,
+    IntegerElement,
+    LargeInteger,
+)
 from psd_tools.terminology import Enum as Term
 
 logger = logging.getLogger(__name__)
@@ -75,6 +82,67 @@ def coerce_scalar(
         pass
     logger.debug("Cannot read %r as %s: %r", label, type_.__name__, raw)
     return fallback
+
+
+_SETTER_STACKLEVEL = 5
+
+
+def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
+    """Return *value* limited to *bounds*, warning when it had to move.
+
+    The warning points at the caller of the setter that reached here.
+    """
+    low, high = bounds
+    clamped = min(max(value, low), high)
+    if clamped != value:
+        warnings.warn(
+            f"{label}: {value!r} is outside {low:g} to {high:g}; stored {clamped:g}",
+            UserWarning,
+            stacklevel=_SETTER_STACKLEVEL,
+        )
+    return clamped
+
+
+def set_scalar(
+    data: _Data,
+    key: _Key,
+    value: Any,
+    type_: type[_S],
+    bounds: tuple[float, float] | None = None,
+) -> None:
+    """Write *value*, as a plain *type_*, into the existing element at *key*.
+
+    A finite *value* outside *bounds* is limited to them, with a ``UserWarning``.
+    The element keeps its OSType. Raises ``TypeError`` when *value* is not a
+    number of *type_* (a ``bool`` is not an ``int``, and a fractional float is not
+    an ``int``) and ``ValueError`` when it is not finite or does not fit a 32-bit
+    ``Integer`` or 64-bit ``LargeInteger`` element, or when *key* holds no number
+    to update (a ``Bool`` is not one unless *type_* is ``bool``). A fractional
+    *value* cannot go into an integer element. Nothing is written then.
+    """
+    raw = _lookup(data, key)
+    if (
+        raw is None
+        or not isinstance(getattr(raw, "value", None), Real)
+        or (isinstance(raw, BooleanElement) and type_ is not bool)
+    ):
+        raise ValueError(f"No value to update at {key!r}")
+    if not isinstance(value, Real) or (isinstance(value, bool) and type_ is not bool):
+        raise TypeError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
+    if type_ is not bool and not math.isfinite(value):
+        raise ValueError(f"Cannot write {value!r} as {type_.__name__} at {key!r}")
+    integral = isinstance(raw, IntegerElement) or type_ is int
+    if integral and value != int(value):  # type: ignore[call-overload]
+        raise TypeError(f"Cannot write {value!r} as an integer at {key!r}")
+    if bounds is not None:
+        value = clamp(value, bounds, repr(key))
+    coerced: Any = type_(value)  # type: ignore[call-overload]
+    width = (
+        63 if isinstance(raw, LargeInteger) else 31 if isinstance(raw, Integer) else 0
+    )
+    if width and not -(2**width) <= coerced < 2**width:
+        raise ValueError(f"{value!r} does not fit a {width + 1}-bit integer at {key!r}")
+    raw.value = coerced
 
 
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:

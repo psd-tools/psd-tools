@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pytest
@@ -51,6 +52,11 @@ def test_brightnesscontrast_composite_icc(name: str, colormode: str) -> None:
 def test_brightnesscontrast_composite_error(name: str, colormode: str) -> None:
     filename = f"adjustments/{name}_{colormode}.psd"
     check_composite_quality(filename, brightnesscontrast_tests[name], False)
+
+
+def _patch_data(monkeypatch: pytest.MonkeyPatch, layer: Any, value: Any) -> None:
+    """Make *layer* read *value* as its settings block, for this test only."""
+    monkeypatch.setattr(type(layer), "_data", property(lambda self: value))
 
 
 def test_legacy_brightnesscontrast_at_full_contrast_is_a_threshold() -> None:
@@ -108,7 +114,7 @@ def test_curves_without_extra_records_leaves_the_image_alone(
 ) -> None:
     layer = PSDImage.open(full_name("fill_adjustments.psd"))[6]
     assert isinstance(layer, adjustments.Curves)
-    monkeypatch.setattr(layer, "_data", CurvesData(version=4))
+    _patch_data(monkeypatch, layer, CurvesData(version=4))
     image = np.zeros((2, 2, 3), dtype=np.float32)
     assert apply_curves(image, ColorMode.RGB, layer) is image
 
@@ -127,7 +133,7 @@ def test_an_absent_adjustment_block_leaves_the_image_alone(
     monkeypatch: pytest.MonkeyPatch, index: int, apply: Callable[..., np.ndarray]
 ) -> None:
     layer = PSDImage.open(full_name("fill_adjustments.psd"))[index]
-    monkeypatch.setattr(layer, "_data", None)
+    _patch_data(monkeypatch, layer, None)
     image = np.zeros((2, 2, 3), dtype=np.float32)
     assert apply(image, ColorMode.RGB, layer) is image
 
@@ -142,7 +148,7 @@ def test_an_absent_adjustment_block_leaves_the_composite_alone_under_multiply(
     expected = psd.composite(force=True)
     layer.visible = True
     layer.blend_mode = BlendMode.MULTIPLY
-    monkeypatch.setattr(layer, "_data", None)
+    _patch_data(monkeypatch, layer, None)
     assert psd.composite(force=True).tobytes() == expected.tobytes()
 
 
@@ -157,7 +163,7 @@ def test_a_neutral_adjustment_still_blends_under_multiply(
     layer.visible = True
     layer.blend_mode = BlendMode.MULTIPLY
     neutral = HueSaturationData(enable=0, colorization=(0, 0, 0), master=(0, 0, 0))
-    monkeypatch.setattr(layer, "_data", neutral)
+    _patch_data(monkeypatch, layer, neutral)
     assert psd.composite(force=True).tobytes() != hidden.tobytes()
 
 

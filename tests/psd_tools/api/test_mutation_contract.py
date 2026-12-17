@@ -6,6 +6,7 @@ fresh computation. Both are hand-called from each mutator, so these tests
 enumerate the mutators rather than trust the author of the next one.
 
 ``Effects`` holds no reference to the document, cannot mark it and is out of scope.
+The adjustment and fill wrappers are audited like the layer classes.
 
 Two layers of guard:
 
@@ -25,6 +26,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psd_tools.api import adjustments as adjustments_module
 from psd_tools.api import layers as layers_module
 from psd_tools.api import mask as mask_module
 from psd_tools.api import psd_image as psd_image_module
@@ -51,6 +53,7 @@ Setup = Callable[[PSDImage], None]
 
 _MASKS = "masks.psd"
 _ARTBOARDS = "artboard-duplicate.psd"
+_ADJUSTMENTS = "fill_adjustments.psd"
 
 _CLASSES = [
     layers_module.Layer,
@@ -66,6 +69,13 @@ _CLASSES = [
     psd_image_module.PSDImage,
     mask_module.Mask,
     shape_module.VectorMask,
+    *(
+        kls
+        for kls in vars(adjustments_module).values()
+        if inspect.isclass(kls)
+        and kls.__module__ == adjustments_module.__name__
+        and issubclass(kls, (layers_module.AdjustmentLayer, layers_module.FillLayer))
+    ),
 ]
 
 
@@ -537,6 +547,32 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     "PSDImage.max_alloc_bytes": (
         False,
         [("document", lambda p: setattr(p, "max_alloc_bytes", 1 << 30), _MASKS)],
+    ),
+    "Exposure.exposure": (
+        True,
+        [("adjustment", lambda p: setattr(p[7], "exposure", 1.5), _ADJUSTMENTS)],
+    ),
+    "Exposure.exposure_offset": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[7], "exposure_offset", 0.25),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "Exposure.gamma": (
+        True,
+        [("adjustment", lambda p: setattr(p[7], "gamma", 1.25), _ADJUSTMENTS)],
+    ),
+    "Vibrance.vibrance": (
+        True,
+        [("adjustment", lambda p: setattr(p[8], "vibrance", 40), _ADJUSTMENTS)],
+    ),
+    "Vibrance.saturation": (
+        True,
+        [("adjustment", lambda p: setattr(p[8], "saturation", 40), _ADJUSTMENTS)],
     ),
     "PSDImage.mark_updated": (True, [("document", lambda p: p.mark_updated(), _MASKS)]),
     "Mask.disabled": (

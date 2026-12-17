@@ -15,6 +15,12 @@ Changelog
   ``ParagraphStyle``. ``Mask.data``, ``Effect.descriptor`` and the private ``_data`` and
   ``_config`` holders still work but warn. (#1226)
 
+- [api] ``Vibrance.vibrance`` and ``saturation`` and ``Exposure.exposure``, ``exposure_offset`` and
+  ``gamma`` are now settable; a value outside Photoshop's range is clamped with a
+  ``UserWarning``. Adjustment and fill layers read their settings live, so an
+  edit to the underlying block shows through the getters. ``_data`` on these layers is now
+  read-only; assigning it raises. (#1270, #1273)
+
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``
   regenerates the preview, and renaming, locking or opening a group count as edits. (#1231)

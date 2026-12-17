@@ -11,10 +11,19 @@ Example::
 """
 
 import logging
+import math
+import struct
+from numbers import Real
 from typing import Any
 
-from psd_tools.api._descriptor import get_descriptor, get_enum, get_scalar
-from psd_tools.api.layers import AdjustmentLayer, FillLayer
+from psd_tools.api._descriptor import (
+    clamp,
+    get_descriptor,
+    get_enum,
+    get_scalar,
+    set_scalar,
+)
+from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -26,6 +35,36 @@ from psd_tools.registry import new_registry
 logger = logging.getLogger(__name__)
 
 TYPES, register = new_registry(attribute="_KEY")
+
+
+# The ranges Photoshop clamps to.
+_EXPOSURE_RANGE = (-20.0, 20.0)
+_EXPOSURE_OFFSET_RANGE = (-0.5, 0.5)
+_GAMMA_RANGE = (0.01, 9.99)
+_VIBRANCE_RANGE = (-100, 100)
+
+
+_FLOAT32_MAX = 3.4e38
+
+
+def _float32(value: float) -> float:
+    return float(struct.unpack("f", struct.pack("f", value))[0])
+
+
+def _set_exposure_field(
+    data: Any, field: str, value: float, bounds: tuple[float, float]
+) -> None:
+    if data is None:
+        raise ValueError("The layer has no exposure block")
+    if not isinstance(value, Real) or isinstance(value, bool):
+        raise TypeError(f"Cannot write {value!r} as a float")
+    if not math.isfinite(value):
+        raise ValueError(f"Cannot write {value!r} as a float")
+    # The block stores float32, so compare and store what a reopened file reads back.
+    low, high = _float32(bounds[0]), _float32(bounds[1])
+    if abs(value) < _FLOAT32_MAX:
+        value = _float32(value)
+    setattr(data, field, _float32(clamp(value, (low, high), field)))
 
 
 @register(Tag.SOLID_COLOR_SHEET_SETTING)
@@ -88,20 +127,24 @@ class BrightnessContrast(AdjustmentLayer):
 
     _kind = "brightnesscontrast"
 
-    def __init__(self, *args: Any):
-        super().__init__(*args)
-        # The outer @register leaves _KEY at CgEd, so _data is that descriptor
+    @property
+    def _data(self) -> Any:
+        # The outer @register leaves _KEY at CgEd, so this is that descriptor
         # when present. A CgEd layer also carries a zeroed brit block, so brit
         # is read only when there is no CgEd.
+        modern = self.tagged_blocks.get_data(self.__class__._KEY)
+        if modern is not None:
+            return modern
         legacy = self.tagged_blocks.get_data(Tag.BRIGHTNESS_AND_CONTRAST)
-        if self._data is None and isinstance(legacy, BrightnessContrastData):
-            self._data = {
+        if isinstance(legacy, BrightnessContrastData):
+            return {
                 b"Brgh": legacy.brightness,
                 b"Cntr": legacy.contrast,
                 b"means": legacy.mean,
                 b"Lab ": bool(legacy.lab_only),
                 b"useLegacy": True,
             }
+        return None
 
     @property
     def brightness(self) -> int:
@@ -166,7 +209,12 @@ class Curves(AdjustmentLayer):
 
 @register(Tag.EXPOSURE)
 class Exposure(AdjustmentLayer):
-    """Exposure adjustment."""
+    """Exposure adjustment.
+
+    :py:attr:`exposure`, :py:attr:`exposure_offset` and :py:attr:`gamma` are settable.
+    A value outside Photoshop's range (-20 to 20, -0.5 to 0.5 and 0.01 to 9.99) is
+    limited to it with a ``UserWarning``.
+    """
 
     _kind = "exposure"
 
@@ -178,6 +226,11 @@ class Exposure(AdjustmentLayer):
         """
         return None if self._data is None else float(self._data.exposure)
 
+    @exposure.setter
+    @_mutates()
+    def exposure(self, value: float) -> None:
+        _set_exposure_field(self._data, "exposure", value, _EXPOSURE_RANGE)
+
     @property
     def exposure_offset(self) -> float | None:
         """Exposure offset.
@@ -186,6 +239,11 @@ class Exposure(AdjustmentLayer):
         """
         return None if self._data is None else float(self._data.offset)
 
+    @exposure_offset.setter
+    @_mutates()
+    def exposure_offset(self, value: float) -> None:
+        _set_exposure_field(self._data, "offset", value, _EXPOSURE_OFFSET_RANGE)
+
     @property
     def gamma(self) -> float | None:
         """Gamma.
@@ -193,6 +251,11 @@ class Exposure(AdjustmentLayer):
         :return: `float`, or `None` if the block is absent
         """
         return None if self._data is None else float(self._data.gamma)
+
+    @gamma.setter
+    @_mutates()
+    def gamma(self, value: float) -> None:
+        _set_exposure_field(self._data, "gamma", value, _GAMMA_RANGE)
 
 
 @register(Tag.LEVELS)
@@ -224,7 +287,11 @@ class Levels(AdjustmentLayer):
 
 @register(Tag.VIBRANCE)
 class Vibrance(AdjustmentLayer):
-    """Vibrance adjustment."""
+    """Vibrance adjustment.
+
+    :py:attr:`vibrance` and :py:attr:`saturation` are settable. A value outside
+    -100 to 100 is limited to it with a ``UserWarning``.
+    """
 
     _kind = "vibrance"
 
@@ -236,6 +303,11 @@ class Vibrance(AdjustmentLayer):
         """
         return get_scalar(self._data, b"vibrance", int, 0)
 
+    @vibrance.setter
+    @_mutates()
+    def vibrance(self, value: int) -> None:
+        set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
+
     @property
     def saturation(self) -> int:
         """Saturation.
@@ -243,6 +315,11 @@ class Vibrance(AdjustmentLayer):
         :return: `int`
         """
         return get_scalar(self._data, b"Strt", int, 0)
+
+    @saturation.setter
+    @_mutates()
+    def saturation(self, value: int) -> None:
+        set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
 
 
 @register(Tag.HUE_SATURATION)
