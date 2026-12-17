@@ -158,14 +158,14 @@ class BrightnessContrast(AdjustmentLayer):
         return None
 
     def _settings_for_write(self) -> tuple[Any, Callable[[], None], bool]:
-        """Return the block to write, how to commit it, and whether it is legacy.
+        """Return the block to write, how to commit it, and whether it uses the legacy ranges.
 
         A legacy ``brit`` struct is edited through a scratch descriptor so that
         it shares the validation of the modern block.
         """
         modern = self.tagged_blocks.get_data(self.__class__._KEY)
         if modern is not None:
-            return modern, lambda: None, False
+            return modern, lambda: None, get_scalar(modern, b"useLegacy", bool, False)
         legacy = self.tagged_blocks.get_data(Tag.BRIGHTNESS_AND_CONTRAST)
         if not isinstance(legacy, BrightnessContrastData):
             raise ValueError("The layer has no brightness and contrast block")

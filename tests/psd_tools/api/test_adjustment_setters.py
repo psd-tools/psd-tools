@@ -500,3 +500,25 @@ def test_a_value_on_the_brightness_limit_does_not_warn() -> None:
         warnings.simplefilter("error")
         layer.brightness = 150
         layer.contrast = -50
+
+
+def test_a_descriptor_that_selects_the_legacy_algorithm_uses_the_legacy_ranges() -> (
+    None
+):
+    psd = _open()
+    layer = _at(psd, _BRIGHTNESS)
+    layer.tagged_blocks[type(layer)._KEY].data[b"useLegacy"].value = True
+    layer.contrast = -80
+    assert layer.contrast == -80
+    with pytest.warns(UserWarning, match="outside -100 to 100"):
+        layer.brightness = 120
+    assert layer.brightness == 100
+
+
+def test_a_lone_surrogate_in_the_preset_file_name_changes_nothing() -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises(ValueError):
+        _at(psd, _BLACK_AND_WHITE).preset_file_name = "\ud800"
+    assert not psd.is_updated()
+    assert psd.low_level.tobytes() == before

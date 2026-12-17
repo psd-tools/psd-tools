@@ -151,7 +151,7 @@ def set_text(data: _Data, key: _Key, value: Any) -> None:
 
     A trailing NUL, which Photoshop stores on some strings, is kept when the
     element has one. Raises ``TypeError`` when *value* is not a ``str`` and
-    ``ValueError`` when *key* holds no string. Nothing is written then.
+    ``ValueError`` when *key* holds no string or *value* cannot be encoded as UTF-16. Nothing is written then.
     """
     raw = _lookup(data, key)
     if not isinstance(raw, StringElement):
@@ -159,6 +159,10 @@ def set_text(data: _Data, key: _Key, value: Any) -> None:
     if not isinstance(value, str):
         raise TypeError(f"Cannot write {value!r} as str at {key!r}")
     text = value.rstrip("\x00")
+    try:
+        text.encode("utf-16-be")
+    except UnicodeEncodeError:
+        raise ValueError(f"Cannot encode {value!r} as UTF-16 at {key!r}") from None
     raw.value = text + "\x00" if raw.value.endswith("\x00") else text
 
 
