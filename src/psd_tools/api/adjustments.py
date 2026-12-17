@@ -179,6 +179,8 @@ def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
             raise ValueError("Curve inputs must be strictly increasing")
         staged[channel] = points
 
+    if staged == getattr(layer, "points", None):
+        return  # an equal value must not materialize the extra records
     channels = sorted(staged)
     data.count_map = sum(1 << channel for channel in channels)
     stored = [[(y, x) for x, y in staged[channel]] for channel in channels]

@@ -1078,3 +1078,16 @@ def test_version_one_points_without_extra_records_read_edit_and_reopen() -> None
     reopened = _at(_reopen(psd), _CURVES)
     assert reopened.points == {1: [(0, 0), (9, 9)], 3: [(1, 4), (250, 200)]}
     assert [x.channel_id for x in reopened._data.extra] == [1, 3]
+
+
+def test_assigning_the_same_points_to_an_extra_less_block_changes_nothing() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.extra = None
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    layer.points = layer.points
+    assert layer._data.extra is None
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
