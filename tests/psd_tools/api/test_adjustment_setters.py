@@ -415,6 +415,8 @@ def test_modern_brightness_contrast_round_trips() -> None:
     )
     assert layer.mean == 127
     assert layer.use_legacy is False
+    brit = layer.tagged_blocks.get_data(Tag.BRIGHTNESS_AND_CONTRAST)
+    assert (brit.brightness, brit.contrast, brit.lab_only) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(

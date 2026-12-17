@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 TYPES, register = new_registry(attribute="_KEY")
 
 
-# The ranges Photoshop clamps to.
+# Ranges Photoshop clamps to, except the Black and White sliders.
 _EXPOSURE_RANGE = (-20.0, 20.0)
 _EXPOSURE_OFFSET_RANGE = (-0.5, 0.5)
 _GAMMA_RANGE = (0.01, 9.99)
@@ -47,7 +47,7 @@ _VIBRANCE_RANGE = (-100, 100)
 _BRIGHTNESS_RANGE = (-150, 150)
 _CONTRAST_RANGE = (-50, 100)
 _LEGACY_BRIGHTNESS_RANGE = (-100, 100)
-_BLACK_AND_WHITE_RANGE = (-200, 300)
+_BLACK_AND_WHITE_RANGE = (-200, 300)  # the dialog's range; Photoshop stores any value
 
 
 _FLOAT32_MAX = 3.4e38
@@ -178,7 +178,8 @@ class BrightnessContrast(AdjustmentLayer):
         def commit() -> None:
             legacy.brightness = scratch[b"Brgh"].value
             legacy.contrast = scratch[b"Cntr"].value
-            legacy.lab_only = int(scratch[b"Lab "].value)
+            if bool(legacy.lab_only) != scratch[b"Lab "].value:
+                legacy.lab_only = int(scratch[b"Lab "].value)
 
         return scratch, commit, True
 
