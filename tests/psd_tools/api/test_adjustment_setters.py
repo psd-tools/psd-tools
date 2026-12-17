@@ -1208,3 +1208,23 @@ def test_grayscale_levels_take_channel_one_only() -> None:
         layer.levels = {0: {"input_floor": 9}}
     layer.levels = {1: {"input_floor": 9}}
     assert layer.levels[1]["input_floor"] == 9  # type: ignore[index]
+
+
+def test_cmyk_levels_take_the_master_and_four_channels() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer._psd.low_level.header.color_mode = ColorMode.CMYK
+    assert list(layer.levels) == [0, 1, 2, 3, 4]  # type: ignore[arg-type]
+    layer.levels = {4: {"input_floor": 9}}
+    assert layer.levels[4]["input_floor"] == 9  # type: ignore[index]
+    with pytest.raises(ValueError, match="channel 5"):
+        layer.levels = {5: {"input_floor": 9}}
+
+
+def test_levels_with_fewer_records_than_a_channel_refuse_the_channel() -> None:
+    layer = _at(_open(), _LEVELS)
+    del layer._data[2:]  # a hand-built block; a read always yields 29 records
+    assert list(layer.levels) == [0, 1]  # type: ignore[arg-type]
+    before = [r.input_floor for r in layer._data]
+    with pytest.raises(ValueError, match="channel 2"):
+        layer.levels = {2: {"input_floor": 9}}
+    assert [r.input_floor for r in layer._data] == before
