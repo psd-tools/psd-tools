@@ -98,6 +98,13 @@ def _gray() -> np.ndarray:
     return np.full((6, 8), 0.5, dtype=np.float32)
 
 
+def _colorize(psd: PSDImage) -> None:
+    """Switch colorization on, then edit it, so the edit shows in the render."""
+    layer: Any = psd[9]
+    layer.enable_colorization = True
+    layer.colorization = (10, 50, 30)
+
+
 def _hide_footer(psd: PSDImage) -> None:
     """Hide a group without marking the document, so its descendants hold stale-able boxes."""
     _pick(psd, "Footer").low_level.flags.visible = False
@@ -623,6 +630,42 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
             (
                 "adjustment",
                 lambda p: setattr(p[5], "levels", {0: {"input_floor": 9}}),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.master": (
+        True,
+        [("adjustment", lambda p: setattr(p[9], "master", (10, 20, 30)), _ADJUSTMENTS)],
+    ),
+    "HueSaturation.colorization": (
+        True,
+        [
+            (
+                "adjustment",
+                _colorize,
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.enable_colorization": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[9], "enable_colorization", True),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.ranges": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(
+                    p[9], "ranges", [((315, 345, 15, 45), (0, 80, 0))] * 6
+                ),
                 _ADJUSTMENTS,
             )
         ],

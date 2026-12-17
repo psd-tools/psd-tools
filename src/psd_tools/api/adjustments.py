@@ -52,6 +52,7 @@ _CONTRAST_RANGE = (-50, 100)
 _LEGACY_BRIGHTNESS_RANGE = (-100, 100)
 _BLACK_AND_WHITE_RANGE = (-200, 300)  # the dialog's range; Photoshop stores any value
 _COLOR_BALANCE_RANGE = (-100, 100)
+_COLOR_BALANCE_BOUNDS = (_COLOR_BALANCE_RANGE,) * 3
 _PHOTO_FILTER_DENSITY_RANGE = (0, 100)  # the dialog's 1 to 100; the field is unsigned
 _GRADIENT_MAP_ROUGHNESS_RANGE = (0, 4096)
 _GRADIENT_MAP_INTERPOLATION_RANGE = (0.0, 1.0)
@@ -68,6 +69,14 @@ _LEVEL_RANGES = {
     "output_ceiling": (0, 255),
 }
 _LEVEL_GAMMA_RANGE = (0.1, 9.99)
+_HUE_ANGLE_RANGE = (0, 359)  # the colour-range sliders
+_HUE_SHIFT_RANGE = (-180, 180)
+_HUE_PERCENT_RANGE = (-100, 100)
+_COLORIZE_SATURATION_RANGE = (0, 100)
+_HUE_SETTINGS = (_HUE_SHIFT_RANGE, _HUE_PERCENT_RANGE, _HUE_PERCENT_RANGE)
+_COLORIZE_SETTINGS = (_HUE_SHIFT_RANGE, _COLORIZE_SATURATION_RANGE, _HUE_PERCENT_RANGE)
+_HUE_RANGE_COUNT = 6
+_HUE_MIDPOINT_BYTES = 36  # six (hue, 100, 50) triples open `unknown`
 
 
 _FLOAT32_MAX = 3.4e38
@@ -131,23 +140,29 @@ def _set_struct_flag(data: Any, field: str, value: Any) -> None:
     setattr(data, field, int(value))
 
 
-def _set_struct_levels(
-    data: Any, field: str, value: Any, bounds: tuple[int, int]
-) -> None:
-    _require(data, field)
+def _ints(value: Any, label: str, count: int) -> list[int]:
+    """Validate a sequence of *count* integers, unclamped."""
     try:
-        numbers = [_as_int(item, field) for item in value]
+        numbers = [_as_int(item, label) for item in value]
     except TypeError:
         raise TypeError(
-            f"Cannot write {value!r} as three integers to {field}"
+            f"Cannot write {value!r} as {count} integers to {label}"
         ) from None
-    if len(numbers) != 3:
-        raise ValueError(f"Cannot write {value!r} to {field}: need three values")
-    levels = []
+    if len(numbers) != count:
+        raise ValueError(f"Cannot write {value!r} to {label}: need {count} values")
+    return numbers
+
+
+def _set_struct_triple(
+    data: Any, field: str, value: Any, bounds: tuple[tuple[int, int], ...]
+) -> None:
+    _require(data, field)
+    numbers = _ints(value, field, 3)
+    staged = []
     # A loop, not a generator, keeps clamp()'s warning on the caller.
-    for number in numbers:
-        levels.append(int(clamp(number, bounds, field)))
-    setattr(data, field, tuple(levels))
+    for number, bound in zip(numbers, bounds, strict=True):
+        staged.append(int(clamp(number, bound, field)))
+    setattr(data, field, tuple(staged))
 
 
 def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
@@ -243,6 +258,45 @@ def _set_levels(layer: AdjustmentLayer, value: Any) -> None:
     for channel, merged in staged.items():
         for name, number in merged.items():
             setattr(data[channel], name, number)
+
+
+def _set_hue_ranges(layer: AdjustmentLayer, value: Any) -> None:
+    """Replace the six ranges in place; a moved range moves its midpoint triple."""
+    data = _require(layer._data, "huesaturation")
+    try:
+        entries = list(value)
+    except TypeError:
+        raise TypeError(f"Cannot write {value!r} as six hue ranges") from None
+    if len(entries) != _HUE_RANGE_COUNT:
+        raise ValueError(f"Cannot write {value!r}: need six hue ranges")
+    staged = []
+    for entry in entries:
+        try:
+            band, settings = entry
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"Cannot write {entry!r} as a range and its settings"
+            ) from None
+        angles = _ints(band, "range", 4)
+        shifts = _ints(settings, "range settings", 3)
+        # Loops, not generators, keep clamp()'s warning on the caller.
+        for i, number in enumerate(angles):
+            angles[i] = int(clamp(number, _HUE_ANGLE_RANGE, "range"))
+        for i, (number, bound) in enumerate(zip(shifts, _HUE_SETTINGS, strict=True)):
+            shifts[i] = int(clamp(number, bound, "range settings"))
+        staged.append((tuple(angles), tuple(shifts)))
+
+    midpoints = bytearray(data.unknown[:_HUE_MIDPOINT_BYTES])
+    track = len(midpoints) == _HUE_MIDPOINT_BYTES
+    for i, (band, settings) in enumerate(staged):
+        if track and tuple(data.items[i][0]) != band:
+            floor, ceiling = band[1], band[2]
+            hue = (floor + (ceiling - floor) % 360 // 2) % 360
+            struct.pack_into(">h", midpoints, i * 6, hue)
+        data.items[i][0] = band
+        data.items[i][1] = settings
+    if track:
+        data.unknown = bytes(midpoints) + data.unknown[_HUE_MIDPOINT_BYTES:]
 
 
 def _set_interpolation(data: Any, value: Any) -> None:
@@ -643,12 +697,33 @@ class HueSaturation(AdjustmentLayer):
     """
     Hue/Saturation adjustment.
 
-    HueSaturation contains a list of data.
+    Every property is settable. A value outside its range is limited to it with a
+    :py:class:`UserWarning`.
     """
 
     _kind = "huesaturation"
 
     @property
+    def ranges(self) -> list[tuple[tuple, tuple]] | None:
+        """Six color ranges, each ``(band, settings)``.
+
+        ``band`` is four hue angles, the outer and inner edges of the range, and
+        ``settings`` is its ``(hue, saturation, lightness)``. Moving a band
+        moves the midpoint Photoshop keeps alongside it.
+
+        :return: `list` of six pairs of `tuple`, or `None` if the block is absent
+        """
+        if self._data is None:
+            return None
+        return [(tuple(band), tuple(settings)) for band, settings in self._data.items]
+
+    @ranges.setter
+    @_mutates(settings=True)
+    def ranges(self, value: list) -> None:
+        _set_hue_ranges(self, value)
+
+    @property
+    @deprecated_getter("ranges")
     def data(self) -> list | None:
         """
         List of Hue/Saturation records.
@@ -658,28 +733,43 @@ class HueSaturation(AdjustmentLayer):
         return None if self._data is None else self._data.items
 
     @property
-    def enable_colorization(self) -> int | None:
+    def enable_colorization(self) -> bool | None:
         """Enable colorization.
 
-        :return: `int`, or `None` if the block is absent
+        :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else int(self._data.enable)
+        return None if self._data is None else bool(self._data.enable)
+
+    @enable_colorization.setter
+    @_mutates(settings=True)
+    def enable_colorization(self, value: bool) -> None:
+        _set_struct_flag(self._data, "enable", value)
 
     @property
     def colorization(self) -> tuple | None:
-        """Colorization.
+        """Colorization ``(hue, saturation, lightness)``.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
         return None if self._data is None else self._data.colorization
 
+    @colorization.setter
+    @_mutates(settings=True)
+    def colorization(self, value: tuple) -> None:
+        _set_struct_triple(self._data, "colorization", value, _COLORIZE_SETTINGS)
+
     @property
     def master(self) -> tuple | None:
-        """Master record.
+        """Master ``(hue, saturation, lightness)``.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
         return None if self._data is None else self._data.master
+
+    @master.setter
+    @_mutates(settings=True)
+    def master(self, value: tuple) -> None:
+        _set_struct_triple(self._data, "master", value, _HUE_SETTINGS)
 
 
 @register(Tag.COLOR_BALANCE)
@@ -704,7 +794,7 @@ class ColorBalance(AdjustmentLayer):
     @shadows.setter
     @_mutates(settings=True)
     def shadows(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "shadows", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "shadows", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def midtones(self) -> tuple | None:
@@ -717,7 +807,7 @@ class ColorBalance(AdjustmentLayer):
     @midtones.setter
     @_mutates(settings=True)
     def midtones(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "midtones", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "midtones", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def highlights(self) -> tuple | None:
@@ -730,7 +820,7 @@ class ColorBalance(AdjustmentLayer):
     @highlights.setter
     @_mutates(settings=True)
     def highlights(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "highlights", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "highlights", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def luminosity(self) -> bool | None:

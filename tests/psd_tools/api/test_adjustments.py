@@ -144,11 +144,13 @@ def test_vibrance(psd: PSDImage) -> None:
 def test_hue_saturation(psd: PSDImage) -> None:
     layer = psd[9]
     assert isinstance(layer, adjustments.HueSaturation)
-    assert layer.enable_colorization == 0
+    assert layer.enable_colorization is False
     assert layer.colorization == (0, 25, 0)
     assert layer.master == (-17, 19, 4)
-    assert layer.data is not None
-    assert len(layer.data) == 6
+    assert layer.ranges is not None
+    assert len(layer.ranges) == 6
+    with pytest.deprecated_call(match="HueSaturation.data"):
+        assert layer.data is not None
 
 
 def test_color_balance(psd: PSDImage) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import struct
 import warnings
 from collections.abc import Callable
 from fractions import Fraction
@@ -1230,3 +1231,171 @@ def test_levels_with_fewer_records_than_a_channel_refuse_the_channel() -> None:
     with pytest.raises(ValueError, match="channel 2"):
         layer.levels = {2: {"input_floor": 9}}
     assert [r.input_floor for r in layer._data] == before
+
+
+_HUE_SATURATION = 9
+_TAILED = "adjustments/huesaturation_rgb.psd"  # carries the midpoint triples
+
+
+def _tailed() -> PSDImage:
+    return PSDImage.open(full_name(_TAILED))
+
+
+def _hue_layer(psd: PSDImage) -> Any:
+    return next(layer for layer in psd.descendants() if layer.kind == "huesaturation")
+
+
+def _midpoints(layer: Any) -> tuple[int, ...]:
+    return struct.unpack(">18h", layer._data.unknown[:36])[0::3]
+
+
+def test_hue_saturation_round_trips_and_keeps_the_rest_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _HUE_SATURATION)
+    layer = _at(psd, _HUE_SATURATION)
+    ranges = layer.ranges
+    layer.enable_colorization = True
+    layer.colorization = (-120, 50, 10)
+    layer.master = [10, -20, 30]
+    layer.ranges = [((10, 20, 30, 40), (1, 2, 3)), *ranges[1:]]
+    reopened = _reopen(psd)
+    layer = _at(reopened, _HUE_SATURATION)
+    assert layer.enable_colorization is True
+    assert layer.colorization == (-120, 50, 10)
+    assert layer.master == (10, -20, 30)
+    assert layer.ranges == [((10, 20, 30, 40), (1, 2, 3)), *ranges[1:]]
+    assert _other_bytes(reopened, _HUE_SATURATION) == untouched
+
+
+def test_a_moved_range_moves_its_midpoint_and_nothing_else_in_the_tail() -> None:
+    psd = _tailed()
+    layer = _hue_layer(psd)
+    before = layer._data.unknown
+    ranges = layer.ranges
+    # 347 to 42 spans the wrap, so the midpoint is 14 (floored).
+    ranges[2] = ((330, 347, 42, 65), ranges[2][1])
+    layer.ranges = ranges
+    after = _hue_layer(_reopen(psd))._data.unknown
+    assert _midpoints(layer)[2] == 14
+    assert after == layer._data.unknown
+    unchanged = [i for i in range(36) if not 12 <= i < 14]
+    assert all(after[i] == before[i] for i in unchanged)
+
+
+def test_a_settings_only_edit_leaves_the_tail_untouched() -> None:
+    layer = _hue_layer(_tailed())
+    before = layer._data.unknown
+    layer.ranges = [(band, (5, 6, 7)) for band, _ in layer.ranges]
+    layer.master = (1, 2, 3)
+    assert layer._data.unknown == before
+
+
+def test_a_block_without_a_tail_stays_without_one() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    assert layer._data.unknown == b""
+    layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+    assert layer._data.unknown == b""
+
+
+def test_the_hue_saturation_tail_past_the_midpoints_survives() -> None:
+    psd = PSDImage.open(full_name("clipping-alpha/adjustment_clip_huesaturation.psd"))
+    layer = _hue_layer(psd)
+    rest = layer._data.unknown[36:]
+    assert rest
+    layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+    assert _hue_layer(_reopen(psd))._data.unknown[36:] == rest
+
+
+def test_hue_saturation_values_are_clamped_with_a_warning() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.master = (500, -500, 101)
+        layer.colorization = (0, -5, 0)
+        layer.ranges = [((-1, 360, 5, 6), (181, 0, 0))] * 6
+    assert all(w.filename == __file__ for w in caught)
+    assert layer.master == (180, -100, 100)
+    assert layer.colorization == (0, 0, 0)
+    assert layer.ranges[0] == ((0, 359, 5, 6), (180, 0, 0))
+
+
+def test_the_hue_saturation_getters_read_copies() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    ranges = layer.ranges
+    assert isinstance(ranges, list)
+    ranges[0] = ((1, 2, 3, 4), (9, 9, 9))
+    assert layer.ranges[0] != ranges[0]
+    assert isinstance(layer.ranges[0][0], tuple)
+
+
+@pytest.mark.parametrize(
+    "name, value, error",
+    [
+        ("master", (1, 2), ValueError),
+        ("master", (1, 2, 3, 4), ValueError),
+        ("master", (1, 2, float("nan")), ValueError),
+        ("master", (1, 2, 1.5), TypeError),
+        ("master", (1, 2, True), TypeError),
+        ("master", 5, TypeError),
+        ("colorization", (1, 2), ValueError),
+        ("enable_colorization", 1, TypeError),
+        ("ranges", [((1, 2, 3, 4), (0, 0, 0))] * 5, ValueError),
+        ("ranges", [((1, 2, 3, 4), (0, 0, 0))] * 7, ValueError),
+        ("ranges", 5, TypeError),
+        ("ranges", [((1, 2, 3), (0, 0, 0))] * 6, ValueError),
+        ("ranges", [((1, 2, 3, 4), (0, 0))] * 6, ValueError),
+        ("ranges", [((1, 2, 3, 4),)] * 6, TypeError),
+        (
+            "ranges",
+            [((1, 2, 3, 4), (0, 0, 0))] * 5 + [((1, 2, 3, 4.5), (0, 0, 0))],
+            TypeError,
+        ),
+    ],
+)
+def test_an_invalid_hue_saturation_value_leaves_the_document_unchanged(
+    name: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _tailed()
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    with pytest.raises(error):
+        setattr(_hue_layer(psd), name, value)
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+def test_a_hue_saturation_edit_marks_the_preview_stale_and_an_equal_one_does_not() -> (
+    None
+):
+    psd = _open()
+    layer = _at(psd, _HUE_SATURATION)
+    layer.master = layer.master
+    layer.ranges = layer.ranges
+    assert not psd.is_updated()
+    layer.master = (1, 2, 3)
+    assert psd.is_updated()
+
+
+def test_a_missing_hue_saturation_block_reads_none_and_refuses_writes() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    del layer.tagged_blocks[Tag.HUE_SATURATION]
+    assert layer.ranges is None
+    assert layer.master is None
+    with pytest.raises(ValueError):
+        layer.master = (1, 2, 3)
+    with pytest.raises(ValueError):
+        layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+
+
+def test_a_hue_saturation_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _HUE_SATURATION).master = (90, 0, 0)
+    assert psd.composite(force=True).tobytes() != before
+
+
+def test_the_hue_saturation_data_getter_warns() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    with pytest.deprecated_call(match="HueSaturation.data"):
+        assert layer.data == layer._data.items

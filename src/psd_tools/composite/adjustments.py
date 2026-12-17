@@ -461,11 +461,12 @@ def apply_huesaturation(
         logger.info("Hue/Saturation isn't currently supported for CMYK.")
         return img
 
-    items, colorization, master = layer.data, layer.colorization, layer.master
-    if items is None or colorization is None or master is None:
+    data = layer._data
+    if data is None:
         return img
+    items, colorization, master = data.items, data.colorization, data.master
 
-    if layer.enable_colorization:
+    if data.enable:
         hsl_colorize_tuple = _normalize_hsl(colorization)
         return (
             _huesaturation_colorize(img, hsl_colorize_tuple)
