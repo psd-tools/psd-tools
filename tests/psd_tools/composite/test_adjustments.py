@@ -290,3 +290,75 @@ def test_adjustment_clipping() -> None:
     filename = "adjustments/adjustment_clipping"
     check_icc_composite_quality(filename, 0.0005)
     check_composite_quality(f"{filename}.psd", 0.0005, False)
+
+
+def test_unsupported_adjustment_color_mode_skips_before_blend() -> None:
+    """Forged adjustment in a mode Photoshop does not support must not blend (#1302)."""
+    import io
+    import numpy as np
+    from psd_tools import PSDImage
+    from psd_tools.api import adjustments as adj_api
+    from psd_tools.api.layers import ADJUSTMENT_COLOR_MODES, AdjustmentLayer
+    from psd_tools.constants import BlendMode, ColorMode, Tag
+
+    # Every AdjustmentLayer subclass declares a non-empty subset of ADJUSTMENT_COLOR_MODES.
+    for cls in vars(adj_api).values():
+        if (
+            isinstance(cls, type)
+            and issubclass(cls, AdjustmentLayer)
+            and cls.__module__ == adj_api.__name__
+        ):
+            assert cls._color_modes
+            assert set(cls._color_modes) <= set(ADJUSTMENT_COLOR_MODES)
+
+    # Threshold in CMYK is supported by Photoshop (just unimplemented), so not skipped.
+    assert ColorMode.CMYK in adj_api.Threshold._color_modes
+
+    def _forge(base_name: str, donor_name: str, old_tag: Tag, new_tag: Tag) -> PSDImage:
+        donor = PSDImage.open(f"tests/psd_files/adjustments/{donor_name}")
+        donor_layer = next(l for l in donor.descendants() if isinstance(l, AdjustmentLayer))
+        donor_block = donor_layer.tagged_blocks[new_tag]
+
+        base = PSDImage.open(f"tests/psd_files/adjustments/{base_name}")
+        for layer in base.descendants():
+            if isinstance(layer, AdjustmentLayer):
+                del layer.tagged_blocks[old_tag]
+                layer.tagged_blocks[new_tag] = donor_block
+                layer.blend_mode = BlendMode.MULTIPLY
+
+        buf = io.BytesIO()
+        base.save(buf)
+        buf.seek(0)
+        return PSDImage.open(buf)
+
+    # 1. Exposure in CMYK with Multiply must match hidden layer exactly & not invalidate preview.
+    forged_cmyk = _forge(
+        "posterize_cmyk.psd", "exposure_rgb.psd", Tag.POSTERIZE, Tag.EXPOSURE
+    )
+    visible_img = np.asarray(forged_cmyk.composite(force=True))
+    exp_layers = [l for l in forged_cmyk.descendants() if l.kind == "exposure"]
+    assert exp_layers
+    for layer in exp_layers:
+        assert not layer._drawable()
+        layer.exposure = 1.5
+    assert not forged_cmyk.is_updated()
+    for layer in exp_layers:
+        layer.visible = False
+    hidden_img = np.asarray(forged_cmyk.composite(force=True))
+    assert np.array_equal(visible_img, hidden_img)
+
+    # 2. Hue/Saturation in Grayscale with Multiply must match hidden layer exactly.
+    forged_gray = _forge(
+        "posterize_grayscale.psd",
+        "huesaturation_rgb.psd",
+        Tag.POSTERIZE,
+        Tag.HUE_SATURATION,
+    )
+    visible_gray = np.asarray(forged_gray.composite(force=True))
+    hs_layers = [l for l in forged_gray.descendants() if l.kind == "huesaturation"]
+    assert hs_layers
+    for layer in hs_layers:
+        assert not layer._drawable()
+        layer.visible = False
+    hidden_gray = np.asarray(forged_gray.composite(force=True))
+    assert np.array_equal(visible_gray, hidden_gray)

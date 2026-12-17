@@ -352,6 +352,7 @@ class Exposure(AdjustmentLayer):
     """
 
     _kind = "exposure"
+    _color_modes = (ColorMode.GRAYSCALE, ColorMode.RGB)
 
     @property
     def exposure(self) -> float | None:
@@ -430,6 +431,7 @@ class Vibrance(AdjustmentLayer):
 
     _kind = "vibrance"
     _rendered = False
+    _color_modes = (ColorMode.RGB,)
 
     @property
     def vibrance(self) -> int:
@@ -467,6 +469,7 @@ class HueSaturation(AdjustmentLayer):
     """
 
     _kind = "huesaturation"
+    _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
     def data(self) -> list | None:
@@ -512,6 +515,7 @@ class ColorBalance(AdjustmentLayer):
 
     _kind = "colorbalance"
     _rendered = False
+    _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
     def shadows(self) -> tuple | None:
@@ -576,6 +580,7 @@ class BlackAndWhite(AdjustmentLayer):
 
     _kind = "blackandwhite"
     _rendered = False
+    _color_modes = (ColorMode.RGB,)
 
     @property
     def red(self) -> int:
@@ -684,6 +689,7 @@ class PhotoFilter(AdjustmentLayer):
 
     _kind = "photofilter"
     _rendered = False
+    _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
     def xyz(self) -> tuple[int, ...] | None:
@@ -734,6 +740,7 @@ class ChannelMixer(AdjustmentLayer):
 
     _kind = "channelmixer"
     _rendered = False
+    _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
     def monochrome(self) -> int | None:
@@ -752,6 +759,7 @@ class ColorLookup(AdjustmentLayer):
 
     _kind = "colorlookup"
     _rendered = False
+    _color_modes = (ColorMode.RGB,)
 
 
 @register(Tag.INVERT)
@@ -818,6 +826,7 @@ class SelectiveColor(AdjustmentLayer):
 
     _kind = "selectivecolor"
     _rendered = False
+    _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
     def method(self) -> int | None:

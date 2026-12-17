@@ -1968,7 +1968,7 @@ class Compositor:
         if adjustment_fn is None:
             logger.debug("Unsupported adjustment layer: %s", layer.kind)
             return
-        if colormode not in ADJUSTMENT_COLOR_MODES:
+        if colormode not in ADJUSTMENT_COLOR_MODES or colormode not in layer._color_modes:
             logger.debug(
                 "Unsupported color mode for adjustment %s: %s", layer.kind, colormode
             )

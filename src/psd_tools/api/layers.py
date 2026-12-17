@@ -3603,10 +3603,16 @@ class AdjustmentLayer(Layer):
     _kind = "adjustment"
     _KEY: ClassVar[bytes]
     _rendered: ClassVar[bool] = True
+    _color_modes: ClassVar[tuple[ColorMode, ...]] = ADJUSTMENT_COLOR_MODES
 
     def _drawable(self) -> bool:
         """Whether the compositor draws this layer in the document's color mode."""
-        return self._rendered and self._psd.color_mode in ADJUSTMENT_COLOR_MODES
+        mode = self._psd.color_mode
+        return (
+            self._rendered
+            and mode in ADJUSTMENT_COLOR_MODES
+            and mode in self._color_modes
+        )
 
     @property
     def _data(self) -> Any:
