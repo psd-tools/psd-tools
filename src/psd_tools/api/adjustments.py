@@ -703,6 +703,9 @@ class HueSaturation(AdjustmentLayer):
 
     _kind = "huesaturation"
 
+    def _drawable(self) -> bool:
+        return super()._drawable() and self._psd.color_mode == ColorMode.RGB
+
     @property
     def ranges(self) -> list[tuple[tuple, tuple]] | None:
         """Six color ranges, each ``(band, settings)``.

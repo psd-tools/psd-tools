@@ -1399,3 +1399,15 @@ def test_the_hue_saturation_data_getter_warns() -> None:
     layer = _at(_open(), _HUE_SATURATION)
     with pytest.deprecated_call(match="HueSaturation.data"):
         assert layer.data == layer._data.items
+
+
+@pytest.mark.parametrize("mode", [ColorMode.CMYK, ColorMode.GRAYSCALE])
+def test_a_hue_saturation_edit_keeps_the_preview_in_modes_the_compositor_skips(
+    mode: ColorMode,
+) -> None:
+    psd = _open()
+    psd.low_level.header.color_mode = mode
+    revision = psd.revision
+    _at(psd, _HUE_SATURATION).master = (1, 2, 3)
+    assert psd.revision > revision
+    assert not psd.is_updated()
