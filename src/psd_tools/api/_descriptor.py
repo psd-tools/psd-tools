@@ -18,6 +18,7 @@ from psd_tools.psd.descriptor import (
     Integer,
     IntegerElement,
     LargeInteger,
+    StringElement,
 )
 from psd_tools.terminology import Enum as Term
 
@@ -143,6 +144,22 @@ def set_scalar(
     if width and not -(2**width) <= coerced < 2**width:
         raise ValueError(f"{value!r} does not fit a {width + 1}-bit integer at {key!r}")
     raw.value = coerced
+
+
+def set_text(data: _Data, key: _Key, value: Any) -> None:
+    """Write the ``str`` *value* into the existing string element at *key*.
+
+    A trailing NUL, which Photoshop stores on some strings, is kept when the
+    element has one. Raises ``TypeError`` when *value* is not a ``str`` and
+    ``ValueError`` when *key* holds no string. Nothing is written then.
+    """
+    raw = _lookup(data, key)
+    if not isinstance(raw, StringElement):
+        raise ValueError(f"No string to update at {key!r}")
+    if not isinstance(value, str):
+        raise TypeError(f"Cannot write {value!r} as str at {key!r}")
+    text = value.rstrip("\x00")
+    raw.value = text + "\x00" if raw.value.endswith("\x00") else text
 
 
 def get_descriptor(data: _Data, key: _Key) -> Descriptor | None:

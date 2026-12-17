@@ -114,6 +114,24 @@ def _clip_group(psd: PSDImage) -> None:
 # Each entry lists one callable per distinct code path worth running.
 # ``reference_point`` and ``sheet_color`` mark the preview although no pixel
 # changes; they are pinned as they behave.
+_ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
+    "BlackAndWhite": (
+        11,
+        {
+            "red": 50,
+            "yellow": 50,
+            "green": 50,
+            "cyan": 50,
+            "blue": 50,
+            "magenta": 50,
+            "use_tint": True,
+            "preset_kind": 2,
+            "preset_file_name": "preset",
+        },
+    ),
+    "BrightnessContrast": (4, {"brightness": 20, "contrast": 20, "lab": True}),
+}
+
 _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     "Layer.name": (
         False,
@@ -574,6 +592,20 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         True,
         [("adjustment", lambda p: setattr(p[8], "saturation", 40), _ADJUSTMENTS)],
     ),
+    **{
+        f"{cls}.{name}": (
+            True,
+            [
+                (
+                    "adjustment",
+                    lambda p, i=index, n=name, v=value: setattr(p[i], n, v),
+                    _ADJUSTMENTS,
+                )
+            ],
+        )
+        for cls, (index, edits) in _ADJUSTMENT_EDITS.items()
+        for name, value in edits.items()
+    },
     "PSDImage.mark_updated": (True, [("document", lambda p: p.mark_updated(), _MASKS)]),
     "Mask.disabled": (
         True,
