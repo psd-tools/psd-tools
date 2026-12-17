@@ -607,6 +607,16 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         True,
         [("adjustment", lambda p: setattr(p[7], "gamma", 1.25), _ADJUSTMENTS)],
     ),
+    "Curves.points": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[6], "points", {0: [(0, 0), (90, 40), (255, 255)]}),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
     "Posterize.posterize": (
         True,
         [("adjustment", lambda p: setattr(p[16], "posterize", 9), _ADJUSTMENTS)],

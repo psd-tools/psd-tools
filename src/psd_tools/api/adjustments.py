@@ -11,12 +11,14 @@ Example::
 """
 
 import copy
+import itertools
 import logging
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from numbers import Real
 from typing import Any
 
+from psd_tools.api._deprecation import deprecated_getter
 from psd_tools.api._descriptor import (
     clamp,
     get_descriptor,
@@ -30,7 +32,7 @@ from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
-from psd_tools.psd.adjustments import CurvesExtraMarker, LevelRecord
+from psd_tools.psd.adjustments import CurvesExtraItem, CurvesExtraMarker, LevelRecord
 from psd_tools.psd.adjustments import Levels as LevelsData
 from psd_tools.psd.descriptor import Bool, Descriptor, Integer
 from psd_tools.registry import new_registry
@@ -56,6 +58,9 @@ _GRADIENT_MAP_INTERPOLATION_RANGE = (0.0, 1.0)
 _GRADIENT_MAP_SEED_RANGE = (0, 2**32 - 1)  # the field's storage; Photoshop has no limit
 _POSTERIZE_RANGE = (2, 255)
 _THRESHOLD_RANGE = (1, 255)
+_CURVE_COORDINATE_RANGE = (0, 255)
+_CURVE_POINT_COUNT = (2, 16)  # Photoshop rejects a curve outside this
+_CURVE_CHANNELS = range(5)  # 0 is the composite curve, then one per channel
 
 
 _FLOAT32_MAX = 3.4e38
@@ -136,6 +141,51 @@ def _set_struct_levels(
     for number in numbers:
         levels.append(int(clamp(number, bounds, field)))
     setattr(data, field, tuple(levels))
+
+
+def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
+    """Write the point curves to the block and its extra records, in channel order."""
+    data = _require(layer._data, "curves")
+    if data.is_map or data.version != 1:
+        raise ValueError("Only version 1 point curves can be written")
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Cannot write {value!r} as curves per channel")
+    staged: dict[int, list[tuple[int, int]]] = {}
+    for key, curve in value.items():
+        channel = _as_int(key, "curves channel")
+        if channel not in _CURVE_CHANNELS:
+            raise ValueError(f"Cannot write curves for channel {key!r}")
+        try:
+            pairs = [tuple(point) for point in curve]
+        except TypeError:
+            raise TypeError(f"Cannot write {curve!r} as a list of points") from None
+        if not _CURVE_POINT_COUNT[0] <= len(pairs) <= _CURVE_POINT_COUNT[1]:
+            raise ValueError(
+                f"A curve takes {_CURVE_POINT_COUNT[0]} to {_CURVE_POINT_COUNT[1]} "
+                f"points, got {len(pairs)}"
+            )
+        points: list[tuple[int, int]] = []
+        # A loop, not a generator, keeps clamp()'s warning on the caller.
+        for pair in pairs:
+            if len(pair) != 2:
+                raise ValueError(f"Cannot write {pair!r} as an (input, output) point")
+            x = int(clamp(_as_int(pair[0], "curve"), _CURVE_COORDINATE_RANGE, "curve"))
+            y = int(clamp(_as_int(pair[1], "curve"), _CURVE_COORDINATE_RANGE, "curve"))
+            points.append((x, y))
+        if any(a[0] >= b[0] for a, b in itertools.pairwise(points)):
+            raise ValueError("Curve inputs must be strictly increasing")
+        staged[channel] = points
+
+    channels = sorted(staged)
+    data.count_map = sum(1 << channel for channel in channels)
+    stored = [[(y, x) for x, y in staged[channel]] for channel in channels]
+    data.data[:] = stored
+    if not isinstance(data.extra, CurvesExtraMarker):
+        data.extra = CurvesExtraMarker()
+    data.extra[:] = [
+        CurvesExtraItem(channel, points)  # type: ignore[call-arg, arg-type]
+        for channel, points in zip(channels, stored, strict=True)
+    ]
 
 
 def _set_interpolation(data: Any, value: Any) -> None:
@@ -319,11 +369,38 @@ class BrightnessContrast(AdjustmentLayer):
 
 @register(Tag.CURVES)
 class Curves(AdjustmentLayer):
-    """Curves adjustment."""
+    """Curves adjustment.
+
+    :py:attr:`points` is settable. A coordinate outside 0 to 255 is limited to it with a
+    ``UserWarning``; a curve of fewer than 2 or more than 16 points, or one whose inputs
+    do not increase, raises ``ValueError``.
+    """
 
     _kind = "curves"
 
     @property
+    def points(self) -> dict[int, list[tuple[int, int]]] | None:
+        """Curve points per channel, as (input, output) pairs from 0 to 255.
+
+        Channel 0 is the composite curve and the rest follow the channel order.
+
+        :return: `dict` of channel to points, or `None` if the block is absent or
+            does not store points
+        """
+        data = self._data
+        if data is None or data.is_map or not isinstance(data.extra, CurvesExtraMarker):
+            return None
+        return {
+            item.channel_id: [(x, y) for y, x in item.points] for item in data.extra
+        }
+
+    @points.setter
+    @_mutates(settings=True)
+    def points(self, value: Mapping[int, Any]) -> None:
+        _set_curves(self, value)
+
+    @property
+    @deprecated_getter("points")
     def data(self) -> CurvesData | None:
         """
         Raw data.
@@ -334,6 +411,7 @@ class Curves(AdjustmentLayer):
         return self._data
 
     @property
+    @deprecated_getter("points")
     def extra(self) -> CurvesExtraMarker | None:
         """Extra curves records, or `None` if the file has none."""
         if self._data is None:

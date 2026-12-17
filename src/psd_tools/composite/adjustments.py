@@ -362,9 +362,9 @@ def apply_curves(
     """
     from scipy import interpolate  # type: ignore[import-untyped]  # noqa: PLC0415
 
-    if layer.extra is None:
+    info_dict = layer.points
+    if info_dict is None:
         return img
-    info_dict = {data.channel_id: data.points for data in layer.extra}
 
     lut_size = _get_lut_size(layer)
     t = _lut_domain(lut_size)
@@ -375,8 +375,8 @@ def apply_curves(
         if len(points) < 2:
             continue
 
-        x = np.array([p[1] for p in points], dtype=np.float32) / _255
-        y = np.array([p[0] for p in points], dtype=np.float32) / _255
+        x = np.array([p[0] for p in points], dtype=np.float32) / _255
+        y = np.array([p[1] for p in points], dtype=np.float32) / _255
 
         cs = interpolate.CubicSpline(x, y, bc_type="natural")
 

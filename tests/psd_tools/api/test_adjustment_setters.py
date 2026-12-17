@@ -944,3 +944,115 @@ def test_a_threshold_edit_in_cmyk_keeps_the_preview_the_compositor_cannot_redraw
     layer.threshold = 77
     assert psd.revision > revision
     assert not psd.is_updated()
+
+
+_CURVES = 6
+_CURVE_SET = {0: [(0, 0), (64, 100), (255, 255)], 2: [(0, 10), (255, 200)]}
+
+
+def test_curves_round_trip_and_keep_the_block_consistent() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _CURVES)
+    _at(psd, _CURVES).points = _CURVE_SET
+    reopened = _reopen(psd)
+    layer = _at(reopened, _CURVES)
+    assert layer.points == _CURVE_SET
+    assert _other_bytes(reopened, _CURVES) == untouched
+    data = layer._data
+    assert data.count_map == 0b101
+    assert [len(x) for x in data.data] == [3, 2]
+    assert [x.channel_id for x in data.extra] == [0, 2]
+    assert data.data[0][1] == (100, 64)  # stored as (output, input)
+
+
+def test_curves_accept_an_empty_mapping_and_any_channel_order() -> None:
+    layer = _at(_open(), _CURVES)
+    layer.points = {}
+    assert layer.points == {}
+    layer.points = {3: [(0, 0), (9, 9)], 1: [(0, 1), (9, 8)]}
+    assert list(layer.points) == [1, 3]
+
+
+def test_curves_clamp_with_a_warning() -> None:
+    layer = _at(_open(), _CURVES)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.points = {0: [(-5, 0), (300, 2**1400)]}
+    assert caught[0].filename == __file__
+    assert layer.points == {0: [(0, 0), (255, 255)]}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {0: [(5, 5)]},
+        {0: [(i * 10, i) for i in range(17)]},
+        {0: [(0, 0), (9, 9), (5, 5)]},
+        {0: [(0, 0), (5, 1), (5, 9)]},
+        {5: [(0, 0), (9, 9)]},
+        {0: [(0, 0, 0), (9, 9)]},
+        {0: [(0, 0), (9, 4.5)]},
+        {0: [(0, 0), (9, True)]},
+        {0: [(0, 0), (9, float("nan"))]},
+        {0: 7},
+        {"a": [(0, 0), (9, 9)]},
+        [(0, 0), (9, 9)],
+        None,
+    ],
+)
+def test_invalid_curves_leave_the_document_unchanged(value: Any) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises((TypeError, ValueError)):
+        _at(psd, _CURVES).points = value
+    assert psd.low_level.tobytes() == before
+    assert not psd.is_updated()
+
+
+def test_a_curves_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer.points = layer.points
+    assert not psd.is_updated()
+    layer.points = _CURVE_SET
+    assert psd.is_updated()
+
+
+def test_curves_points_are_a_copy() -> None:
+    layer = _at(_open(), _CURVES)
+    layer.points[0].append((1, 1))  # type: ignore[index]
+    layer.points[9] = []  # type: ignore[index]
+    assert len(layer.points[0]) == 3  # type: ignore[index]
+    assert 9 not in layer.points  # type: ignore[operator]
+
+
+def test_curves_without_a_point_block_read_none_and_refuse_writes() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.is_map = True
+    assert layer.points is None
+    with pytest.raises(ValueError, match="version 1 point curves"):
+        layer.points = _CURVE_SET
+    layer._data.is_map = False
+    layer._data.version = 4
+    with pytest.raises(ValueError, match="version 1 point curves"):
+        layer.points = _CURVE_SET
+    del layer.tagged_blocks[adjustments.Curves._KEY]
+    assert layer.points is None
+    with pytest.raises(ValueError, match="no curves block"):
+        layer.points = _CURVE_SET
+
+
+def test_a_curves_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _CURVES).points = {0: [(0, 255), (255, 0)]}
+    assert psd.composite(force=True).tobytes() != before
+
+
+@pytest.mark.parametrize("name", ["data", "extra"])
+def test_the_raw_curves_accessors_warn(name: str) -> None:
+    layer = _at(_open(), _CURVES)
+    with pytest.warns(DeprecationWarning, match=f"Curves.{name} is deprecated") as w:
+        getattr(layer, name)
+    assert w[0].filename == __file__
