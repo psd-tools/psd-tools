@@ -933,3 +933,14 @@ def test_a_short_integer_adjustment_without_its_block_refuses(
     del layer.tagged_blocks[type(layer)._KEY]
     with pytest.raises(ValueError, match="no .* block"):
         setattr(layer, attribute, 3)
+
+
+def test_a_threshold_edit_in_cmyk_keeps_the_preview_the_compositor_cannot_redraw() -> (
+    None
+):
+    psd = PSDImage.open(full_name("adjustments/threshold_cmyk.psd"))
+    layer: Any = next(x for x in psd.descendants() if x.kind == "threshold")
+    revision = psd.revision
+    layer.threshold = 77
+    assert psd.revision > revision
+    assert not psd.is_updated()

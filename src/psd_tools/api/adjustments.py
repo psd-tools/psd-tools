@@ -27,7 +27,7 @@ from psd_tools.api._descriptor import (
     set_text,
 )
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
-from psd_tools.constants import GradientType, Tag
+from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
 from psd_tools.psd.adjustments import CurvesExtraMarker, LevelRecord
@@ -794,6 +794,9 @@ class Threshold(AdjustmentLayer):
     """
 
     _kind = "threshold"
+
+    def _drawable(self) -> bool:
+        return super()._drawable() and self._psd.color_mode != ColorMode.CMYK
 
     @property
     def threshold(self) -> int | None:
