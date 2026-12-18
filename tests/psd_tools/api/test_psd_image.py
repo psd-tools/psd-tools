@@ -271,6 +271,11 @@ def test_repr_pretty(fixture: PSDImage) -> None:
     pprint.pprint(fixture)
 
 
+def test_repr_names_color_mode() -> None:
+    psdimage = PSDImage.new("CMYK", (4, 2))
+    assert repr(psdimage) == "PSDImage(mode=CMYK size=4x2 depth=8 channels=4)"
+
+
 @pytest.mark.parametrize(
     "filename",
     [str(Path("third-party-psds") / "cactus_top.psd")],

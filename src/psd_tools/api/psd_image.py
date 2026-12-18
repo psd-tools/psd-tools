@@ -978,7 +978,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
     def __repr__(self) -> str:
         return ("%s(mode=%s size=%dx%d depth=%d channels=%d)") % (
             self.__class__.__name__,
-            self.color_mode,
+            self.color_mode.name,
             self.width,
             self.height,
             self.low_level.header.depth,
