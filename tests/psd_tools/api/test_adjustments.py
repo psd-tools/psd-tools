@@ -312,8 +312,11 @@ def test_selective_color(psd: PSDImage) -> None:
     layer = psd[18]
     assert isinstance(layer, adjustments.SelectiveColor)
     assert layer.method == 0
-    assert layer.data is not None
-    assert len(layer.data) == 10
+    assert layer.corrections is not None
+    assert len(layer.corrections) == 9
+    with pytest.deprecated_call(match="SelectiveColor.data"):
+        assert layer.data is not None
+        assert len(layer.data) == 10
 
 
 def _test_gradient_map_common(layer: adjustments.GradientMap, random_seed: int) -> None:
@@ -383,7 +386,7 @@ _STRUCT_GETTERS = [
     (13, ("monochrome", "coefficients")),
     (16, ("posterize",)),
     (17, ("threshold",)),
-    (18, ("method", "data")),
+    (18, ("method", "corrections")),
     (
         19,
         (

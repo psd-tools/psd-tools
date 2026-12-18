@@ -80,6 +80,19 @@ _HUE_MIDPOINT_BYTES = 36  # six (hue, 100, 50) triples open `unknown`
 _MIXER_RANGE = (-200, 200)  # Photoshop limits the constant too
 _MIXER_COLUMNS = 5  # four input channels, then the constant
 _MIXER_ROWS = 4
+_SELECTIVE_COLORS = (
+    "reds",
+    "yellows",
+    "greens",
+    "cyans",
+    "blues",
+    "magentas",
+    "whites",
+    "neutrals",
+    "blacks",
+)
+_SELECTIVE_RANGE = (-100, 100)
+_SELECTIVE_METHODS = (0, 1)  # relative, absolute
 
 
 _FLOAT32_MAX = 3.4e38
@@ -156,6 +169,18 @@ def _set_short(layer: AdjustmentLayer, value: Any, bounds: tuple[int, int]) -> N
     element = layer.tagged_blocks[type(layer)._KEY].data
     number = _as_int(value, kind)
     element.value = int(clamp(number, bounds, kind))
+
+
+def _set_struct_choice(
+    data: Any, field: str, value: Any, choices: tuple[int, ...]
+) -> None:
+    _require(data, field)
+    number = _as_int(value, field)
+    if number not in choices:
+        raise ValueError(
+            f"Cannot write {value!r} to {field}: expected one of {choices}"
+        )
+    setattr(data, field, number)
 
 
 def _set_struct_flag(data: Any, field: str, value: Any) -> None:
@@ -260,6 +285,27 @@ def _set_mixer_coefficients(layer: AdjustmentLayer, value: Any) -> None:
     tail = staged[_MIXER_COLUMNS:]
     data.data[:] = staged[:_MIXER_COLUMNS]
     data.unknown = struct.pack(f">{len(tail)}h", *tail) + data.unknown[len(tail) * 2 :]
+
+
+def _set_selective_corrections(layer: AdjustmentLayer, value: Any) -> None:
+    """Merge the given colours into their records; record 0 is not a colour."""
+    data = _require(layer._data, "selective color")
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Cannot write {value!r} as selective color corrections")
+    staged: dict[int, tuple[int, ...]] = {}
+    for key, entry in value.items():
+        if key not in _SELECTIVE_COLORS:
+            raise ValueError(f"Unknown selective color {key!r}")
+        index = _SELECTIVE_COLORS.index(key) + 1
+        if index >= len(data.data):
+            raise ValueError(f"Cannot write selective color {key!r}: no such record")
+        numbers = _ints(entry, "selective color", 4)
+        # A loop, not a generator, keeps clamp()'s warning on the caller.
+        for i, number in enumerate(numbers):
+            numbers[i] = int(clamp(number, _SELECTIVE_RANGE, "selective color"))
+        staged[index] = tuple(numbers)
+    for index, plate in staged.items():
+        data.data[index] = plate
 
 
 def _level_channels(layer: AdjustmentLayer) -> range:
@@ -1157,17 +1203,53 @@ class Threshold(AdjustmentLayer):
 
 @register(Tag.SELECTIVE_COLOR)
 class SelectiveColor(AdjustmentLayer):
-    """Selective color adjustment."""
+    """Selective color adjustment.
+
+    :py:attr:`method` and :py:attr:`corrections` are settable. A percentage outside
+    -100 to 100 is limited to it with a :py:class:`UserWarning`.
+    """
 
     _kind = "selectivecolor"
     _rendered = False
 
     @property
     def method(self) -> int | None:
-        """Adjustment method, or `None` if not set."""
+        """Adjustment method: 0 for relative, 1 for absolute.
+
+        :return: `int`, or `None` if the block is absent
+        """
         return _field(self._data, "method")
 
+    @method.setter
+    @_mutates(settings=True)
+    def method(self, value: int) -> None:
+        _set_struct_choice(self._data, "method", value, _SELECTIVE_METHODS)
+
     @property
+    def corrections(self) -> dict[str, tuple[int, int, int, int]] | None:
+        """Corrections per color range, as (cyan, magenta, yellow, black) percentages.
+
+        The keys are ``reds``, ``yellows``, ``greens``, ``cyans``, ``blues``,
+        ``magentas``, ``whites``, ``neutrals`` and ``blacks``. Assigning a dict
+        changes only the colors it names.
+
+        :return: `dict` of color to four `int`, or `None` if the block is absent
+        """
+        data = self._data
+        if data is None:
+            return None
+        return {
+            name: tuple(record)  # type: ignore[misc]
+            for name, record in zip(_SELECTIVE_COLORS, data.data[1:], strict=False)
+        }
+
+    @corrections.setter
+    @_mutates(settings=True)
+    def corrections(self, value: Mapping[str, Any]) -> None:
+        _set_selective_corrections(self, value)
+
+    @property
+    @deprecated_getter("corrections")
     def data(self) -> list | None:
         """Adjustment values per color range, or `None` if not set."""
         return _field(self._data, "data")

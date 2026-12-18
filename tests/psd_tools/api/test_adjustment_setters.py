@@ -1588,3 +1588,167 @@ def test_bytes_beyond_four_rows_are_not_read_as_coefficients() -> None:
     assert len(layer.coefficients) == 4
     layer.coefficients = [[9] * 5] * 4
     assert layer._data.unknown[30:] == b"\x00\x07" * 5
+
+
+_SELECTIVE_COLOR = 18
+_SELECTIVE_RGB = "adjustments/selectivecolor_rgb.psd"
+_SELECTIVE_CMYK = "adjustments/selectivecolor_cmyk.psd"
+_SELECTIVE_NAMES = (
+    "reds",
+    "yellows",
+    "greens",
+    "cyans",
+    "blues",
+    "magentas",
+    "whites",
+    "neutrals",
+    "blacks",
+)
+
+
+def _selective(path: str, name: str) -> Any:
+    psd = PSDImage.open(full_name(path))
+    return next(layer for layer in psd if layer.name == name)
+
+
+def _ramp(base: int, step: int, limit: bool = True) -> dict[str, tuple[int, ...]]:
+    """Return the fixture's values: nine colours of four, counting from *base*."""
+    result = {}
+    for i, name in enumerate(_SELECTIVE_NAMES):
+        values = [base + step * (i * 4 + k) for k in range(4)]
+        result[name] = tuple(max(-100, min(100, v)) if limit else v for v in values)
+    return result
+
+
+def test_selective_color_round_trips_and_keeps_the_rest_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _SELECTIVE_COLOR)
+    layer = _at(psd, _SELECTIVE_COLOR)
+    layer.method = 1
+    layer.corrections = _ramp(-20, 2)
+    reopened = _reopen(psd)
+    layer = _at(reopened, _SELECTIVE_COLOR)
+    assert layer.method == 1
+    assert layer.corrections == _ramp(-20, 2)
+    assert _other_bytes(reopened, _SELECTIVE_COLOR) == untouched
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "method", "base"),
+    [
+        (_SELECTIVE_RGB, "relative", 0, -50),
+        (_SELECTIVE_RGB, "absolute", 1, -45),
+        (_SELECTIVE_CMYK, "relative", 0, -50),
+        (_SELECTIVE_CMYK, "absolute", 1, -45),
+    ],
+)
+def test_the_corrections_are_what_photoshop_stored(
+    path: str, name: str, method: int, base: int
+) -> None:
+    layer = _selective(path, name)
+    assert layer.method == method
+    assert layer.corrections == _ramp(base, 3)
+    assert layer.data[0] == (0, 0, 0, 0)  # not a colour
+    block = _block_bytes(layer)
+    layer.corrections = _ramp(base, 3)
+    layer.method = method
+    assert _block_bytes(layer) == block
+
+
+def test_the_corrections_clamp_to_the_range_photoshop_stores() -> None:
+    limits = _selective(_SELECTIVE_RGB, "limits")
+    mine = _selective(_SELECTIVE_RGB, "relative")
+    with pytest.warns(UserWarning, match="outside") as caught:
+        mine.corrections = _ramp(150, -9, limit=False)
+    assert all(w.filename == __file__ for w in caught)
+    assert mine.corrections == limits.corrections
+    assert _block_bytes(mine) == _block_bytes(limits)
+
+
+def test_assigning_some_colors_changes_only_those() -> None:
+    layer = _selective(_SELECTIVE_RGB, "relative")
+    before = layer.corrections
+    layer.corrections = {"greens": (1, 2, 3, 4)}
+    assert layer.corrections == {**before, "greens": (1, 2, 3, 4)}
+    assert layer.data[0] == (0, 0, 0, 0)
+
+
+def test_the_selective_color_getters_read_copies() -> None:
+    layer = _at(_open(), _SELECTIVE_COLOR)
+    before = list(layer._data.data)
+    layer.corrections["reds"] = (9, 9, 9, 9)
+    layer.corrections.clear()
+    assert layer._data.data == before
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [
+        ("method", 2, ValueError),
+        ("method", -1, ValueError),
+        ("method", True, TypeError),
+        ("method", 1.5, TypeError),
+        ("method", None, TypeError),
+        ("corrections", [("reds", (0, 0, 0, 0))], TypeError),
+        ("corrections", {"reds": (0, 0, 0)}, ValueError),
+        ("corrections", {"reds": (0, 0, 0, 0, 0)}, ValueError),
+        ("corrections", {"reds": 5}, TypeError),
+        ("corrections", {"reds": (0, 0, 0, 1.5)}, TypeError),
+        ("corrections", {"reds": (0, 0, 0, True)}, TypeError),
+        ("corrections", {"purples": (0, 0, 0, 0)}, ValueError),
+        ("corrections", {0: (0, 0, 0, 0)}, ValueError),
+        ("corrections", {"reds": (1, 1, 1, 1), "blues": (0, 0, 0)}, ValueError),
+    ],
+)
+def test_an_invalid_selective_color_value_leaves_the_document_unchanged(
+    name: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    with pytest.raises(error):
+        setattr(_at(psd, _SELECTIVE_COLOR), name, value)
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+def test_a_selective_color_edit_counts_as_an_edit_but_keeps_the_stored_preview() -> (
+    None
+):
+    psd = _open()
+    layer = _at(psd, _SELECTIVE_COLOR)
+    layer.corrections = layer.corrections
+    layer.method = layer.method
+    assert psd.revision == 0
+    layer.method = 1
+    layer.corrections = {"reds": (1, 2, 3, 4)}
+    assert psd.revision == 2
+    assert not psd.is_updated()
+
+
+def test_a_block_with_fewer_records_refuses_a_missing_color() -> None:
+    layer = _at(_open(), _SELECTIVE_COLOR)
+    del layer._data.data[5:]
+    assert list(layer.corrections) == list(_SELECTIVE_NAMES[:4])
+    layer.corrections = {"cyans": (1, 2, 3, 4)}
+    with pytest.raises(ValueError):
+        layer.corrections = {"blues": (1, 2, 3, 4)}
+    assert len(layer._data.data) == 5
+
+
+def test_a_missing_selective_color_block_reads_none_and_refuses_writes() -> None:
+    layer = _at(_open(), _SELECTIVE_COLOR)
+    del layer.tagged_blocks[Tag.SELECTIVE_COLOR]
+    assert layer.method is None
+    assert layer.corrections is None
+    with pytest.raises(ValueError):
+        layer.method = 1
+    with pytest.raises(ValueError):
+        layer.corrections = {"reds": (0, 0, 0, 0)}
+
+
+def test_the_selective_color_data_getter_warns() -> None:
+    layer = _at(_open(), _SELECTIVE_COLOR)
+    with pytest.deprecated_call(match="SelectiveColor.data"):
+        assert len(layer.data) == 10
