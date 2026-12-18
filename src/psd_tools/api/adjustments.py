@@ -92,17 +92,13 @@ def _float32(value: float) -> float:
 def _set_exposure_field(
     data: Any, field: str, value: float, bounds: tuple[float, float]
 ) -> None:
-    if data is None:
-        raise ValueError("The layer has no exposure block")
-    if not isinstance(value, Real) or isinstance(value, bool):
-        raise TypeError(f"Cannot write {value!r} as a float")
-    if not is_finite(value):
-        raise ValueError(f"Cannot write {value!r} as a float")
+    _require(data, "exposure")
+    number = _as_float(value, field)
     # The block stores float32, so compare and store what a reopened file reads back.
     low, high = _float32(bounds[0]), _float32(bounds[1])
-    if abs(value) < _FLOAT32_MAX:
-        value = _float32(value)
-    setattr(data, field, _float32(clamp(value, (low, high), field)))
+    if abs(number) < _FLOAT32_MAX:
+        number = _float32(number)
+    setattr(data, field, _float32(clamp(number, (low, high), field)))
 
 
 def _require(data: Any, label: str) -> Any:
@@ -119,6 +115,32 @@ def _as_int(value: Any, label: str) -> int:
     if value != int(value):  # type: ignore[call-overload]
         raise TypeError(f"Cannot write {value!r} as an integer to {label}")
     return int(value)  # type: ignore[call-overload]
+
+
+def _as_float(value: Any, label: str) -> Any:
+    """Validate a finite real; the value is returned as given, so a huge int clamps."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"Cannot write {value!r} as a float to {label}")
+    if not is_finite(value):
+        raise ValueError(f"Cannot write {value!r} to {label}")
+    return value
+
+
+def _field(data: Any, name: str, cast: Callable[[Any], Any] | None = None) -> Any:
+    """Read a struct field, or `None` if the block or the value is absent."""
+    value = None if data is None else getattr(data, name)
+    return value if value is None or cast is None else cast(value)
+
+
+def _rows(value: Any, count: int, label: str) -> list[Any]:
+    """Return *value* as a list of exactly *count* entries."""
+    try:
+        entries = list(value)
+    except TypeError:
+        raise TypeError(f"Cannot write {value!r} as {label}") from None
+    if len(entries) != count:
+        raise ValueError(f"Cannot write {value!r}: need {count} entries for {label}")
+    return entries
 
 
 def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
@@ -229,12 +251,7 @@ def _set_mixer_coefficients(layer: AdjustmentLayer, value: Any) -> None:
     data = _require(layer._data, "channel mixer")
     stored = _mixer_values(data)
     rows = len(stored) // _MIXER_COLUMNS
-    try:
-        entries = list(value)
-    except TypeError:
-        raise TypeError(f"Cannot write {value!r} as channel mixer rows") from None
-    if len(entries) != rows:
-        raise ValueError(f"Cannot write {value!r}: need {rows} rows")
+    entries = _rows(value, rows, "channel mixer rows")
     staged: list[int] = []
     for entry in entries:
         for number in _ints(entry, "channel mixer", _MIXER_COLUMNS):
@@ -270,11 +287,7 @@ def _set_levels(layer: AdjustmentLayer, value: Any) -> None:
         merged = {name: getattr(record, name) for name in (*_LEVEL_RANGES, "gamma")}
         for name, item in fields.items():
             if name == "gamma":
-                if isinstance(item, bool) or not isinstance(item, Real):
-                    raise TypeError(f"Cannot write {item!r} as a float to gamma")
-                if not is_finite(item):
-                    raise ValueError(f"Cannot write {item!r} to gamma")
-                gamma = clamp(item, _LEVEL_GAMMA_RANGE, "gamma")
+                gamma = clamp(_as_float(item, "gamma"), _LEVEL_GAMMA_RANGE, "gamma")
                 merged["gamma"] = round(gamma * 100)
             elif name in _LEVEL_RANGES:
                 number = _as_int(item, name)
@@ -293,12 +306,7 @@ def _set_levels(layer: AdjustmentLayer, value: Any) -> None:
 def _set_hue_ranges(layer: AdjustmentLayer, value: Any) -> None:
     """Replace the six ranges in place; a moved range moves its midpoint triple."""
     data = _require(layer._data, "huesaturation")
-    try:
-        entries = list(value)
-    except TypeError:
-        raise TypeError(f"Cannot write {value!r} as six hue ranges") from None
-    if len(entries) != _HUE_RANGE_COUNT:
-        raise ValueError(f"Cannot write {value!r}: need six hue ranges")
+    entries = _rows(value, _HUE_RANGE_COUNT, "hue ranges")
     staged = []
     for entry in entries:
         try:
@@ -332,11 +340,8 @@ def _set_hue_ranges(layer: AdjustmentLayer, value: Any) -> None:
 
 def _set_interpolation(data: Any, value: Any) -> None:
     _require(data, "interpolation")
-    if isinstance(value, bool) or not isinstance(value, Real):
-        raise TypeError(f"Cannot write {value!r} as a float to interpolation")
-    if not is_finite(value):
-        raise ValueError(f"Cannot write {value!r} to interpolation")
-    stored = clamp(value, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
+    number = _as_float(value, "interpolation")
+    stored = clamp(number, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
     data.interpolation = round(stored * 4096)
 
 
@@ -590,7 +595,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.exposure)
+        return _field(self._data, "exposure", float)
 
     @exposure.setter
     @_mutates(settings=True)
@@ -603,7 +608,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.offset)
+        return _field(self._data, "offset", float)
 
     @exposure_offset.setter
     @_mutates(settings=True)
@@ -616,7 +621,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.gamma)
+        return _field(self._data, "gamma", float)
 
     @gamma.setter
     @_mutates(settings=True)
@@ -764,7 +769,7 @@ class HueSaturation(AdjustmentLayer):
 
         :return: `list`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.items
+        return _field(self._data, "items")
 
     @property
     def enable_colorization(self) -> bool | None:
@@ -772,7 +777,7 @@ class HueSaturation(AdjustmentLayer):
 
         :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else bool(self._data.enable)
+        return _field(self._data, "enable", bool)
 
     @enable_colorization.setter
     @_mutates(settings=True)
@@ -785,7 +790,7 @@ class HueSaturation(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.colorization
+        return _field(self._data, "colorization")
 
     @colorization.setter
     @_mutates(settings=True)
@@ -798,7 +803,7 @@ class HueSaturation(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.master
+        return _field(self._data, "master")
 
     @master.setter
     @_mutates(settings=True)
@@ -823,7 +828,7 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.shadows
+        return _field(self._data, "shadows")
 
     @shadows.setter
     @_mutates(settings=True)
@@ -836,7 +841,7 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.midtones
+        return _field(self._data, "midtones")
 
     @midtones.setter
     @_mutates(settings=True)
@@ -849,7 +854,7 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.highlights
+        return _field(self._data, "highlights")
 
     @highlights.setter
     @_mutates(settings=True)
@@ -862,7 +867,7 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else bool(self._data.luminosity)
+        return _field(self._data, "luminosity", bool)
 
     @luminosity.setter
     @_mutates(settings=True)
@@ -997,22 +1002,22 @@ class PhotoFilter(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None`
         """
-        return None if self._data is None else self._data.xyz
+        return _field(self._data, "xyz")
 
     @property
     def color_space(self) -> int | None:
         """Color space of the filter color, or `None` for a version 3 record."""
-        return None if self._data is None else self._data.color_space
+        return _field(self._data, "color_space")
 
     @property
     def color_components(self) -> tuple | None:
         """Components of the filter color in `color_space`, or `None` for a version 3 record."""
-        return None if self._data is None else self._data.color_components
+        return _field(self._data, "color_components")
 
     @property
     def density(self) -> int | None:
         """Density of the filter, or `None` if not set."""
-        return None if self._data is None else self._data.density
+        return _field(self._data, "density")
 
     @density.setter
     @_mutates(settings=True)
@@ -1022,8 +1027,7 @@ class PhotoFilter(AdjustmentLayer):
     @property
     def luminosity(self) -> bool | None:
         """Whether to preserve luminosity, or `None` if not set."""
-        lum = None if self._data is None else self._data.luminosity
-        return None if lum is None else bool(lum)
+        return _field(self._data, "luminosity", bool)
 
     @luminosity.setter
     @_mutates(settings=True)
@@ -1048,7 +1052,7 @@ class ChannelMixer(AdjustmentLayer):
 
         :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else bool(self._data.monochrome)
+        return _field(self._data, "monochrome", bool)
 
     @monochrome.setter
     @_mutates(settings=True)
@@ -1082,7 +1086,7 @@ class ChannelMixer(AdjustmentLayer):
     @deprecated_getter("coefficients")
     def data(self) -> list | None:
         """Coefficients of the first output channel, or `None` if not set."""
-        return None if self._data is None else self._data.data
+        return _field(self._data, "data")
 
 
 @register(Tag.COLOR_LOOKUP)
@@ -1161,12 +1165,12 @@ class SelectiveColor(AdjustmentLayer):
     @property
     def method(self) -> int | None:
         """Adjustment method, or `None` if not set."""
-        return None if self._data is None else self._data.method
+        return _field(self._data, "method")
 
     @property
     def data(self) -> list | None:
         """Adjustment values per color range, or `None` if not set."""
-        return None if self._data is None else self._data.data
+        return _field(self._data, "data")
 
 
 @register(Tag.GRADIENT_MAP)
@@ -1185,8 +1189,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def reversed(self) -> bool | None:
         """Whether the gradient is reversed, or `None` if not set."""
-        value = None if self._data is None else self._data.is_reversed
-        return None if value is None else bool(value)
+        return _field(self._data, "is_reversed", bool)
 
     @reversed.setter
     @_mutates(settings=True)
@@ -1196,8 +1199,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def dithered(self) -> bool | None:
         """Whether the gradient is dithered, or `None` if not set."""
-        value = None if self._data is None else self._data.is_dithered
-        return None if value is None else bool(value)
+        return _field(self._data, "is_dithered", bool)
 
     @dithered.setter
     @_mutates(settings=True)
@@ -1237,7 +1239,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def expansion(self) -> int | None:
         """Expansion of the gradient, or `None` if not set."""
-        return None if self._data is None else self._data.expansion
+        return _field(self._data, "expansion")
 
     @property
     def interpolation(self) -> float | None:
@@ -1252,17 +1254,17 @@ class GradientMap(AdjustmentLayer):
     @property
     def length(self) -> int | None:
         """Byte count of the parameter block, or `None` if not set."""
-        return None if self._data is None else self._data.length
+        return _field(self._data, "length")
 
     @property
     def mode(self) -> int | None:
         """Mode of the gradient, or `None` if not set."""
-        return None if self._data is None else self._data.mode
+        return _field(self._data, "mode")
 
     @property
     def random_seed(self) -> int | None:
         """Random seed of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.random_seed
+        return _field(self._data, "random_seed")
 
     @random_seed.setter
     @_mutates(settings=True)
@@ -1272,8 +1274,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def show_transparency(self) -> bool | None:
         """Whether a noise gradient shows transparency, or `None` if not set."""
-        value = None if self._data is None else self._data.show_transparency
-        return None if value is None else bool(value)
+        return _field(self._data, "show_transparency", bool)
 
     @show_transparency.setter
     @_mutates(settings=True)
@@ -1283,8 +1284,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def use_vector_color(self) -> bool | None:
         """Whether a noise gradient uses vector color, or `None` if not set."""
-        value = None if self._data is None else self._data.use_vector_color
-        return None if value is None else bool(value)
+        return _field(self._data, "use_vector_color", bool)
 
     @use_vector_color.setter
     @_mutates(settings=True)
@@ -1294,7 +1294,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def roughness(self) -> int | None:
         """Roughness of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.roughness
+        return _field(self._data, "roughness")
 
     @roughness.setter
     @_mutates(settings=True)
@@ -1304,14 +1304,14 @@ class GradientMap(AdjustmentLayer):
     @property
     def color_model(self) -> int | None:
         """Color model of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.color_model
+        return _field(self._data, "color_model")
 
     @property
     def min_color(self) -> list | None:
         """Minimum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else list(self._data.minimum_color)
+        return _field(self._data, "minimum_color", list)
 
     @property
     def max_color(self) -> list | None:
         """Maximum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else list(self._data.maximum_color)
+        return _field(self._data, "maximum_color", list)
