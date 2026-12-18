@@ -146,6 +146,7 @@ _ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
             "luminosity": False,
         },
     ),
+    "ChannelMixer": (13, {"monochrome": True, "coefficients": [[1] * 5] * 4}),
     "PhotoFilter": (12, {"density": 60, "luminosity": False}),
     "GradientMap": (
         19,

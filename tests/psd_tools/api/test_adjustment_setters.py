@@ -1427,3 +1427,156 @@ def test_a_set_band_stores_the_midpoint_photoshop_stored_for_it() -> None:
         ranges[i] = (source.ranges[i][0], ranges[i][1])
         target.ranges = ranges
         assert _midpoints(target)[i] == _midpoints(source)[i], source.name
+
+
+_CHANNEL_MIXER = 13
+_MIXER_RGB = "adjustments/channelmixer_rgb.psd"
+_MIXER_CMYK = "adjustments/channelmixer_cmyk.psd"
+
+
+def _mixer(path: str, name: str) -> Any:
+    psd = PSDImage.open(full_name(path))
+    return next(layer for layer in psd if layer.name == name)
+
+
+def test_channel_mixer_round_trips_and_keeps_the_rest_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _CHANNEL_MIXER)
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer.monochrome = True
+    layer.coefficients = [[i * 5 + j - 10 for j in range(5)] for i in range(4)]
+    reopened = _reopen(psd)
+    layer = _at(reopened, _CHANNEL_MIXER)
+    assert layer.monochrome is True
+    assert layer.coefficients == [[i * 5 + j - 10 for j in range(5)] for i in range(4)]
+    assert _other_bytes(reopened, _CHANNEL_MIXER) == untouched
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "mono", "rows"),
+    [
+        (
+            _MIXER_RGB,
+            "color",
+            False,
+            [[11, 12, 13, 0, 14], [21, 22, 23, 0, 24], [31, 32, 33, 0, 34], [0] * 5],
+        ),
+        (_MIXER_RGB, "mono", True, [[41, 42, 43, 0, 44], *([[0] * 5] * 3)]),
+        (
+            _MIXER_CMYK,
+            "color",
+            False,
+            [[r * 10 + c for c in range(1, 6)] for r in range(1, 5)],
+        ),
+        (_MIXER_CMYK, "mono", True, [[51, 52, 53, 54, 55], *([[0] * 5] * 3)]),
+    ],
+)
+def test_the_coefficients_are_what_photoshop_stored(
+    path: str, name: str, mono: bool, rows: list[list[int]]
+) -> None:
+    layer = _mixer(path, name)
+    assert layer.monochrome is mono
+    assert layer.coefficients == rows
+    block = _block_bytes(layer)
+    layer.coefficients = rows
+    assert _block_bytes(layer) == block
+
+
+def test_the_coefficients_clamp_to_the_range_photoshop_stores() -> None:
+    limits = _mixer(_MIXER_RGB, "limits")
+    mine = _mixer(_MIXER_RGB, "color")
+    with pytest.warns(UserWarning, match="outside") as caught:
+        mine.coefficients = [
+            [300, -300, 250, 0, 201],
+            [-201, 200, -200, 0, 0],
+            [1, 2, 3, 0, 4],
+            [0] * 5,
+        ]
+    assert all(w.filename == __file__ for w in caught)
+    assert mine.coefficients == limits.coefficients
+    assert _block_bytes(mine) == _block_bytes(limits)
+
+
+def test_the_channel_mixer_getters_read_copies() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    before = layer._data.data[:], layer._data.unknown
+    layer.coefficients[0][0] = 99
+    layer.coefficients.append([1] * 5)
+    assert (layer._data.data, layer._data.unknown) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [
+        ("monochrome", 1, TypeError),
+        ("monochrome", None, TypeError),
+        ("coefficients", [[0] * 5] * 3, ValueError),
+        ("coefficients", [[0] * 5] * 5, ValueError),
+        ("coefficients", 5, TypeError),
+        ("coefficients", [[0] * 4] * 4, ValueError),
+        ("coefficients", [[0] * 6] * 4, ValueError),
+        ("coefficients", [[0] * 5] * 3 + [[0, 0, 0, 0, 1.5]], TypeError),
+        ("coefficients", [[0] * 5] * 3 + [5], TypeError),
+        ("coefficients", [[0] * 5] * 3 + [[True, 0, 0, 0, 0]], TypeError),
+    ],
+)
+def test_an_invalid_channel_mixer_value_leaves_the_document_unchanged(
+    name: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    with pytest.raises(error):
+        setattr(_at(psd, _CHANNEL_MIXER), name, value)
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+def test_a_channel_mixer_edit_counts_as_an_edit_but_keeps_the_stored_preview() -> None:
+    psd = _open()
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer.coefficients = layer.coefficients
+    layer.monochrome = layer.monochrome
+    assert psd.revision == 0
+    revision = psd.revision
+    layer.monochrome = True
+    layer.coefficients = [[1] * 5] * 4
+    assert psd.revision == revision + 2
+    assert not psd.is_updated()
+
+
+def test_a_block_without_a_matrix_tail_reads_one_row_and_keeps_that_shape() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown = b""
+    assert layer.coefficients == [[100, 0, 0, 0, 0]]
+    layer.coefficients = [[1, 2, 3, 4, 5]]
+    assert layer._data.data == [1, 2, 3, 4, 5]
+    assert layer._data.unknown == b""
+    with pytest.raises(ValueError):
+        layer.coefficients = [[1, 2, 3, 4, 5]] * 4
+
+
+def test_bytes_past_the_matrix_survive_a_write() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown += b"\x01\x02\x03"
+    layer.coefficients = [[7] * 5] * 4
+    assert layer._data.unknown[-3:] == b"\x01\x02\x03"
+    assert layer.coefficients == [[7] * 5] * 4
+
+
+def test_a_missing_channel_mixer_block_reads_none_and_refuses_writes() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    del layer.tagged_blocks[Tag.CHANNEL_MIXER]
+    assert layer.coefficients is None
+    assert layer.monochrome is None
+    with pytest.raises(ValueError):
+        layer.monochrome = True
+    with pytest.raises(ValueError):
+        layer.coefficients = [[0] * 5] * 4
+
+
+def test_the_channel_mixer_data_getter_warns() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    with pytest.deprecated_call(match="ChannelMixer.data"):
+        assert layer.data == layer.coefficients[0]
