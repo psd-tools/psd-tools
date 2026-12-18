@@ -1752,3 +1752,196 @@ def test_the_selective_color_data_getter_warns() -> None:
     layer = _at(_open(), _SELECTIVE_COLOR)
     with pytest.deprecated_call(match="SelectiveColor.data"):
         assert len(layer.data) == 10
+
+
+_FILL_RGB = "adjustments/solidcolorfill_rgb.psd"
+_FILL_CMYK = "adjustments/solidcolorfill_cmyk.psd"
+_FILL_GRAY = "adjustments/solidcolorfill_gray.psd"
+_FILL_LAB = "descriptors/lab-color-swatches.psd"
+
+
+def _fill_in(psd: PSDImage, name: str) -> Any:
+    return next(layer for layer in psd.descendants() if layer.name == name)
+
+
+def _fill(path: str, name: str = "plain") -> Any:
+    return _fill_in(PSDImage.open(full_name(path)), name)
+
+
+def _stored(layer: Any) -> dict[bytes, float]:
+    color = layer._data[b"Clr "]
+    return {key: color[key].value for key in color}
+
+
+@pytest.mark.parametrize(
+    ("path", "expected", "stored"),
+    [
+        (_FILL_RGB, (200 / 255, 100 / 255, 50 / 255), (200.0, 100.0, 50.0)),
+        (_FILL_CMYK, (0.2, 0.7, 0.9, 0.95), (80.0, 30.0, 10.0, 5.0)),
+        (_FILL_GRAY, (0.75,), (25.0,)),
+    ],
+)
+def test_the_color_is_what_photoshop_stored(
+    path: str, expected: tuple[float, ...], stored: tuple[float, ...]
+) -> None:
+    layer = _fill(path)
+    assert layer.color == pytest.approx(expected, abs=1e-6)
+    assert tuple(_stored(layer).values()) == pytest.approx(stored, abs=1e-5)
+    block = _block_bytes(layer)
+    layer.color = layer.color
+    assert _block_bytes(layer) == block
+    assert layer._psd.revision == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (_FILL_RGB, (0.2, 0.4, 0.6)),
+        (_FILL_CMYK, (0.1, 0.2, 0.3, 0.4)),
+        (_FILL_GRAY, (0.5,)),
+    ],
+)
+def test_a_color_round_trips_and_renders(path: str, value: tuple[float, ...]) -> None:
+    psd = PSDImage.open(full_name(path))
+    layer: Any = psd[1]
+    layer.color = value
+    reopened = _reopen(psd)
+    again: Any = reopened[1]
+    assert again.color == pytest.approx(value, abs=1e-6)
+    drawn: Any = reopened.composite(force=True).getpixel((4, 4))
+    pixel = drawn if isinstance(drawn, tuple) else (drawn,)
+    ink = len(value) == 4  # PIL CMYK counts ink, the color counts what is left
+    expected = tuple(round((1 - v if ink else v) * 255) for v in value)
+    assert pixel[: len(expected)] == pytest.approx(expected, abs=1)
+
+
+def test_a_lab_color_round_trips() -> None:
+    layer = _fill(_FILL_LAB, "Lab 100 0 0")
+    assert layer.color == pytest.approx((1.0, 128 / 255, 128 / 255))
+    layer.color = (0.5, 0.25, 0.75)
+    again = _fill_in(_reopen(layer._psd), "Lab 100 0 0")
+    assert again.color == pytest.approx((0.5, 0.25, 0.75), abs=1e-6)
+    assert _stored(again)[b"Lmnc"] == pytest.approx(50.0)
+
+
+def test_a_color_edit_changes_only_the_color_values() -> None:
+    layer = _fill(_FILL_CMYK)
+    keys = list(layer._data[b"Clr "])
+    elements = [type(layer._data[b"Clr "][key]) for key in keys]
+    layer.color = (0.0, 0.5, 1.0, 0.25)
+    assert list(layer._data[b"Clr "]) == keys
+    assert [type(layer._data[b"Clr "][key]) for key in keys] == elements
+    assert tuple(_stored(layer).values()) == pytest.approx((100.0, 50.0, 0.0, 75.0))
+
+
+def test_a_color_outside_the_unit_range_is_clamped_with_a_warning() -> None:
+    layer = _fill(_FILL_RGB)
+    with pytest.warns(UserWarning, match="outside 0 to 1") as caught:
+        layer.color = (-1, 0.5, 2)
+    assert all(w.filename == __file__ for w in caught)
+    assert layer.color == pytest.approx((0.0, 0.5, 1.0))
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ((0.1, 0.2), ValueError),
+        ((0.1, 0.2, 0.3, 0.4), ValueError),
+        ((float("nan"), 0, 0), ValueError),
+        ((float("inf"), 0, 0), ValueError),
+        ((True, 0, 0), TypeError),
+        (("a", 0, 0), TypeError),
+        ("abc", TypeError),
+        (b"abc", TypeError),
+        (0.5, TypeError),
+        (None, TypeError),
+        ({0.1, 0.2, 0.3}, TypeError),
+        ({0: 0.1, 1: 0.2, 2: 0.3}, TypeError),
+    ],
+)
+def test_an_invalid_color_raises_before_anything_changes(
+    value: Any, error: type[Exception]
+) -> None:
+    layer = _fill(_FILL_RGB)
+    block = _block_bytes(layer)
+    with pytest.raises(error):
+        layer.color = value
+    assert _block_bytes(layer) == block
+    assert layer._psd.revision == 0
+
+
+def test_a_color_the_document_mode_cannot_hold_is_refused() -> None:
+    layer = _fill(_FILL_RGB)
+    layer._data[b"Clr "].classID = b"HSBC"
+    block = _block_bytes(layer)
+    with pytest.raises(ValueError, match="HSBC"):
+        layer.color = (0.1, 0.2, 0.3)
+    assert _block_bytes(layer) == block
+
+
+def test_a_spot_color_loses_its_swatch_when_the_color_changes() -> None:
+    layer = _fill(_FILL_RGB)
+    color = layer._data[b"Clr "]
+    color[b"Bk  "] = String("PANTONE+ Solid Coated\x00")
+    color[b"Nm  "] = String("PANTONE 395 C\x00")
+    color[b"bookID"] = Integer(3060)
+    layer.color = layer.color
+    assert b"Nm  " in color
+    layer.color = (0.1, 0.2, 0.3)
+    assert list(color) == [b"Rd  ", b"Grn ", b"Bl  "]
+
+
+def test_a_float_rgb_color_is_written_in_its_own_keys() -> None:
+    layer = _fill(_FILL_RGB)
+    color = layer._data[b"Clr "]
+    for old, new in (
+        (b"Rd  ", b"redFloat"),
+        (b"Grn ", b"greenFloat"),
+        (b"Bl  ", b"blueFloat"),
+    ):
+        color[new] = Double(color.pop(old).value / 255)
+    layer.color = (0.25, 0.5, 0.75)
+    assert [color[k].value for k in (b"redFloat", b"greenFloat", b"blueFloat")] == [
+        0.25,
+        0.5,
+        0.75,
+    ]
+    assert layer.color == (0.25, 0.5, 0.75)
+
+
+def test_a_color_edit_marks_the_preview_stale() -> None:
+    psd = PSDImage.open(full_name(_FILL_RGB))
+    layer: Any = psd[1]
+    assert not psd.is_updated()
+    layer.color = (0.0, 1.0, 0.0)
+    assert psd.is_updated()
+    assert psd.revision == 1
+
+
+def test_a_missing_color_reads_none_and_refuses_writes() -> None:
+    layer = _fill(_FILL_RGB)
+    del layer._data[b"Clr "]
+    assert layer.color is None
+    with pytest.raises(ValueError):
+        layer.color = (0, 0, 0)
+    del layer.tagged_blocks[Tag.SOLID_COLOR_SHEET_SETTING]
+    assert layer.color is None
+    with pytest.raises(ValueError):
+        layer.color = (0, 0, 0)
+
+
+def test_the_solid_color_data_getter_warns() -> None:
+    with pytest.deprecated_call(match="SolidColorFill.data"):
+        assert _fill(_FILL_RGB).data is not None
+
+
+@pytest.mark.parametrize("element", [Integer(5), Bool(True)])
+def test_a_color_element_that_cannot_hold_a_float_is_refused_whole(
+    element: Any,
+) -> None:
+    layer = _fill(_FILL_RGB)
+    layer._data[b"Clr "][b"Bl  "] = element
+    before = repr(layer._data)
+    with pytest.raises(ValueError):
+        layer.color = (0.1, 0.2, 0.3)
+    assert repr(layer._data) == before

@@ -28,6 +28,7 @@ from psd_tools.api._descriptor import (
     set_scalar,
     set_text,
 )
+from psd_tools.api._paint import read_color, write_color
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
@@ -398,6 +399,23 @@ class SolidColorFill(FillLayer):
     _kind = "solidcolorfill"
 
     @property
+    def color(self) -> tuple | None:
+        """
+        Fill color in the document's color channels, or `None` if not set.
+
+        Values run from 0 to 1, and a CMYK value counts the ink left, as
+        :py:attr:`~psd_tools.PSDImage.background_color` does. The color keeps the class
+        the file stores it in, so a setter needs the document mode to match it.
+        """
+        return read_color(self._psd.color_mode, self._data)
+
+    @color.setter
+    @_mutates(settings=True)
+    def color(self, value: tuple) -> None:
+        write_color(self._psd.color_mode, self._data, value)
+
+    @property
+    @deprecated_getter("color")
     def data(self) -> Descriptor | None:
         """Color in Descriptor(RGB)."""
         return get_descriptor(self._data, b"Clr ")
