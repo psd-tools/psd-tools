@@ -24,9 +24,10 @@ Changelog
 - [api] The settings of ``Vibrance``, ``Exposure``, ``BlackAndWhite``, ``BrightnessContrast``,
   ``ColorBalance``, ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold``, ``Curves``
   (``points``), ``Levels`` (``levels``), ``HueSaturation`` (``ranges``), ``ChannelMixer``
-  (``coefficients``) and ``SelectiveColor`` (``corrections``) are now settable, except colors,
-  stops and ``tint_color``; a value outside Photoshop's range is clamped with a ``UserWarning``.
-  Flags such as ``monochrome`` read as ``bool``; old ``data`` getters warn. (#1270, #1273-#1281)
+  (``coefficients``), ``SelectiveColor`` (``corrections``) and ``SolidColorFill`` (``color``) are
+  now settable, except other colors and gradient stops; a value outside Photoshop's range is
+  clamped with a ``UserWarning``. Flags such as ``monochrome`` read as ``bool``; old ``data``
+  getters warn. (#1270, #1273-#1282)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``

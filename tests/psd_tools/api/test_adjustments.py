@@ -56,7 +56,9 @@ def set_block() -> Iterator[Callable[[Layer, Any], None]]:
 def test_solid_color_fill() -> None:
     layer = PSDImage.open(full_name("layers/solid-color-fill.psd"))[0]
     assert isinstance(layer, SolidColorFill)
-    assert isinstance(layer.data, Descriptor)
+    assert layer.color == (1.0, 0.0, 0.0)
+    with pytest.deprecated_call(match="SolidColorFill.data"):
+        assert isinstance(layer.data, Descriptor)
 
 
 def test_gradient_fill() -> None:

@@ -691,6 +691,16 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         False,
         [("adjustment", lambda p: setattr(p[8], "saturation", 40), _ADJUSTMENTS)],
     ),
+    "SolidColorFill.color": (
+        True,
+        [
+            (
+                "fill",
+                lambda p: setattr(p[1], "color", (0.0, 1.0, 0.0)),
+                "adjustments/solidcolorfill_rgb.psd",
+            )
+        ],
+    ),
     **{
         f"{cls}.{name}": (
             cls in ("BrightnessContrast", "BlackAndWhite"),
