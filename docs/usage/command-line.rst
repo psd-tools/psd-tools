@@ -17,7 +17,9 @@ Example::
 
 ``show`` prints the layer tree and ``debug`` the low-level structure through
 IPython's pretty printer. Without IPython installed, ``show`` prints only the
-document summary and ``debug`` only the object's default representation::
+document summary and ``debug`` only the object's default representation.
+
+To enable pretty printing::
 
     pip install ipython
 
