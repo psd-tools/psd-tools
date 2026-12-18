@@ -1177,6 +1177,22 @@ class ColorLookup(AdjustmentLayer):
     _color_modes = (ColorMode.RGB,)
 
     @property
+    def _profile(self) -> bytes | None:
+        """The device-link profile Photoshop renders from, if the layer stores one."""
+        raw = getattr(
+            None if self._data is None else self._data.get(b"profile"), "value", None
+        )
+        return raw if isinstance(raw, bytes) else None
+
+    def _drawable(self) -> bool:
+        if not super()._drawable():
+            return False
+        from psd_tools.composite.adjustments import _parse_device_link  # noqa: PLC0415
+
+        profile = self._profile
+        return profile is None or _parse_device_link(profile) is not None
+
+    @property
     def lookup_type(self) -> str | None:
         """Kind of lookup, such as ``"3DLUT"``.
 

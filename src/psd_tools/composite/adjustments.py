@@ -825,6 +825,7 @@ def apply_threshold(
 
 _ICC_HEADER = 128
 _MAB = b"mAB "
+_LINK_CHUNK = 1 << 18  # pixels per interpolation pass, to bound temporaries
 
 
 def _sampled_curve(table: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
@@ -889,20 +890,26 @@ def _icc_curves(data: bytes, offset: int, count: int = 3) -> list[Callable]:
     return curves
 
 
-@functools.lru_cache(maxsize=8)
 def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | None:
     """Build the RGB to RGB function of a profile's ``A2B0`` lutAToB element.
 
     Returns `None` for a profile this renderer cannot evaluate.
     """
+    if profile[12:24] != b"linkRGB RGB ":
+        return None
     try:
         (count,) = struct.unpack_from(">I", profile, _ICC_HEADER)
         for i in range(count):
-            sig, off, _ = struct.unpack_from(">4sII", profile, _ICC_HEADER + 4 + 12 * i)
+            sig, off, size = struct.unpack_from(
+                ">4sII", profile, _ICC_HEADER + 4 + 12 * i
+            )
             if sig == b"A2B0":
                 break
         else:
             return None
+        if off + size > len(profile):
+            return None
+        profile, off = profile[off : off + size], 0
         if profile[off : off + 4] != _MAB or profile[off + 8 : off + 10] != b"\x03\x03":
             return None
         off_b, off_matrix, off_m, off_clut, off_a = struct.unpack_from(
@@ -931,19 +938,33 @@ def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | N
     except (struct.error, ValueError, IndexError):
         return None
 
-    def apply(img: np.ndarray) -> np.ndarray:
-        x = np.nan_to_num(img)
+    def curve(x: np.ndarray, curves: list[Callable]) -> np.ndarray:
+        # A curve is defined on [0, 1]; a matrix can leave it.
+        x = np.clip(x, _0, _1)
+        return np.stack([f(x[..., i]) for i, f in enumerate(curves)], axis=-1)
+
+    def apply_chunk(x: np.ndarray) -> np.ndarray:
+        x = np.nan_to_num(x)
         if curves_a:
-            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_a)], axis=-1)
+            x = curve(x, curves_a)
         if clut is not None:
-            x = _tetrahedral(clut, np.nan_to_num(x))
+            x = _tetrahedral(clut, x)
         if curves_m:
-            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_m)], axis=-1)
+            x = curve(x, curves_m)
         if matrix is not None:
             x = x @ matrix[:3].T + matrix[3]
         if curves_b:
-            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_b)], axis=-1)
+            x = curve(x, curves_b)
         return np.clip(x, _0, _1).astype(np.float32, copy=False)
+
+    def apply(img: np.ndarray) -> np.ndarray:
+        flat = img.reshape(-1, 3)
+        out = np.empty(flat.shape, dtype=np.float32)
+        for start in range(0, len(flat), _LINK_CHUNK):
+            out[start : start + _LINK_CHUNK] = apply_chunk(
+                flat[start : start + _LINK_CHUNK]
+            )
+        return out.reshape(img.shape)
 
     return apply
 
@@ -953,7 +974,7 @@ def _tetrahedral(clut: np.ndarray, x: np.ndarray) -> np.ndarray:
     top = np.array(clut.shape[:3], dtype=np.float32) - _1
     pos = np.clip(x, _0, _1) * top
     base = np.minimum(np.floor(pos), np.maximum(top - _1, _0)).astype(np.intp)
-    frac = pos - base
+    frac = pos - base.astype(np.float32)
     order = np.argsort(-frac, axis=-1)
     ranked = np.take_along_axis(frac, order, axis=-1)
     last = np.array(clut.shape[:3]) - 1
@@ -982,10 +1003,8 @@ def apply_colorlookup(
     Photoshop renders from the device-link profile stored with the layer; a layer
     without one is the identity.
     """
-    data = layer._data
-    profile = None if data is None else data.get(b"profile")
-    raw = getattr(profile, "value", None)
-    if not isinstance(raw, bytes):
+    raw = layer._profile
+    if raw is None:
         return img
     link = _parse_device_link(raw)
     if link is None:
