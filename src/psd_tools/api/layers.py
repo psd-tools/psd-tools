@@ -901,7 +901,7 @@ class Layer(LayerProtocol):
                 self.low_level.channel_info.pop(i)
                 self._channels.pop(i)
                 break
-        self._drop_real_mask(cast(MaskData, self.low_level.mask_data))
+        self._drop_real_mask_channel()
 
         self.low_level.mask_data = None
 
@@ -996,12 +996,15 @@ class Layer(LayerProtocol):
             del self._mask
         return self.mask  # type: ignore[return-value]
 
-    def _drop_real_mask(self, mask_data: MaskData) -> None:
+    def _drop_real_mask_channel(self) -> None:
         for i, ci in enumerate(self.low_level.channel_info):
             if ci.id == ChannelID.REAL_USER_LAYER_MASK:
                 self.low_level.channel_info.pop(i)
                 self._channels.pop(i)
                 break
+
+    def _drop_real_mask(self, mask_data: MaskData) -> None:
+        self._drop_real_mask_channel()
         mask_data.real_flags = None
         mask_data.real_background_color = None
         mask_data.real_top = None

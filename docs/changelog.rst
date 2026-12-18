@@ -5,7 +5,7 @@ Changelog
 -------------------
 
 - [fix] ``Layer.remove_mask()`` also removes a stored real mask channel, which was left
-  behind without the mask block that gives its bounds. The vector mask is kept.
+  behind without the mask block that gives its bounds. The vector mask is kept. (#1319)
 - [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
   Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
   instead of being applied. (#1302, #1309)
