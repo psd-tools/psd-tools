@@ -2,6 +2,7 @@
 
 import functools
 import logging
+import struct
 from collections.abc import Callable
 from typing import Literal, TypeVar, cast
 
@@ -11,6 +12,7 @@ from numpy.typing import NDArray
 from psd_tools.api.adjustments import (
     BlackAndWhite,
     BrightnessContrast,
+    ColorLookup,
     Curves,
     Exposure,
     HueSaturation,
@@ -819,6 +821,179 @@ def apply_threshold(
     return filtered
 
 
+# --- Color lookup -----------------------------------------------------------
+
+_ICC_HEADER = 128
+_MAB = b"mAB "
+
+
+def _sampled_curve(table: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """A ``curv`` element: identity when empty, a gamma when one entry, else a table."""
+    if len(table) == 0:
+        return lambda x: x
+    if len(table) == 1:
+        gamma = np.float32(table[0] * 65535.0 / 256.0)
+        return lambda x: np.power(x, gamma)
+    grid = np.linspace(0.0, 1.0, len(table), dtype=np.float32)
+    return lambda x: np.interp(x, grid, table).astype(np.float32)
+
+
+def _parametric_curve(
+    function: int, values: tuple[float, ...]
+) -> Callable[[np.ndarray], np.ndarray]:
+    """A ``para`` element of function type 0 to 4."""
+    g, a, b, c, d, e, f = (
+        np.float64(v) for v in (*values, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)[:7]
+    )
+
+    def curve(x: np.ndarray) -> np.ndarray:
+        x = x.astype(np.float64)
+        with np.errstate(all="ignore"):
+            if function == 0:
+                y = np.power(x, g)
+            elif function == 1:
+                y = np.where(x >= -b / a, np.power(a * x + b, g), 0.0)
+            elif function == 2:
+                y = np.where(x >= -b / a, np.power(a * x + b, g) + c, c)
+            elif function == 3:
+                y = np.where(x >= d, np.power(a * x + b, g), c * x)
+            else:
+                y = np.where(x >= d, np.power(a * x + b, g) + e, c * x + f)
+        return np.nan_to_num(y).astype(np.float32)
+
+    return curve
+
+
+def _icc_curve(data: bytes, offset: int) -> tuple[Callable, int]:
+    """Parse a ``curv`` or ``para`` element; return its function and padded size."""
+    kind = data[offset : offset + 4]
+    if kind == b"curv":
+        (count,) = struct.unpack_from(">I", data, offset + 8)
+        table = np.frombuffer(data, ">u2", count, offset + 12).astype(np.float32)
+        return _sampled_curve(table / np.float32(65535.0)), (12 + 2 * count + 3) & ~3
+    if kind == b"para":
+        (function,) = struct.unpack_from(">H", data, offset + 8)
+        count = (1, 3, 4, 5, 7)[function]
+        raw = struct.unpack_from(f">{count}i", data, offset + 12)
+        values = tuple(v / 65536.0 for v in raw)
+        return _parametric_curve(function, values), 12 + 4 * count
+    raise ValueError(f"unsupported curve {kind!r}")
+
+
+def _icc_curves(data: bytes, offset: int, count: int = 3) -> list[Callable]:
+    curves = []
+    for _ in range(count):
+        fn, size = _icc_curve(data, offset)
+        curves.append(fn)
+        offset += size
+    return curves
+
+
+@functools.lru_cache(maxsize=8)
+def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | None:
+    """Build the RGB to RGB function of a profile's ``A2B0`` lutAToB element.
+
+    Returns `None` for a profile this renderer cannot evaluate.
+    """
+    try:
+        (count,) = struct.unpack_from(">I", profile, _ICC_HEADER)
+        for i in range(count):
+            sig, off, _ = struct.unpack_from(">4sII", profile, _ICC_HEADER + 4 + 12 * i)
+            if sig == b"A2B0":
+                break
+        else:
+            return None
+        if profile[off : off + 4] != _MAB or profile[off + 8 : off + 10] != b"\x03\x03":
+            return None
+        off_b, off_matrix, off_m, off_clut, off_a = struct.unpack_from(
+            ">5I", profile, off + 12
+        )
+        curves_a = _icc_curves(profile, off + off_a) if off_a else None
+        curves_m = _icc_curves(profile, off + off_m) if off_m else None
+        curves_b = _icc_curves(profile, off + off_b) if off_b else None
+        matrix = None
+        if off_matrix:
+            values = np.array(
+                struct.unpack_from(">12i", profile, off + off_matrix), np.float32
+            )
+            matrix = (values / 65536.0).reshape(4, 3)
+        clut = None
+        if off_clut:
+            base = off + off_clut
+            grid = tuple(profile[base : base + 3])
+            width = profile[base + 16]
+            if min(grid) < 1 or width not in (1, 2):
+                return None
+            size = int(np.prod(grid)) * 3
+            dtype, scale = (">u2", 65535.0) if width == 2 else ("u1", 255.0)
+            table = np.frombuffer(profile, dtype, size, base + 20)
+            clut = (table.astype(np.float32) / np.float32(scale)).reshape(*grid, 3)
+    except (struct.error, ValueError, IndexError):
+        return None
+
+    def apply(img: np.ndarray) -> np.ndarray:
+        x = np.nan_to_num(img)
+        if curves_a:
+            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_a)], axis=-1)
+        if clut is not None:
+            x = _tetrahedral(clut, np.nan_to_num(x))
+        if curves_m:
+            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_m)], axis=-1)
+        if matrix is not None:
+            x = x @ matrix[:3].T + matrix[3]
+        if curves_b:
+            x = np.stack([f(x[..., i]) for i, f in enumerate(curves_b)], axis=-1)
+        return np.clip(x, _0, _1).astype(np.float32, copy=False)
+
+    return apply
+
+
+def _tetrahedral(clut: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Interpolate *x* (last axis of 3 values in [0, 1]) in a 3D table."""
+    top = np.array(clut.shape[:3], dtype=np.float32) - _1
+    pos = np.clip(x, _0, _1) * top
+    base = np.minimum(np.floor(pos), np.maximum(top - _1, _0)).astype(np.intp)
+    frac = pos - base
+    order = np.argsort(-frac, axis=-1)
+    ranked = np.take_along_axis(frac, order, axis=-1)
+    last = np.array(clut.shape[:3]) - 1
+
+    def vertex(offset: np.ndarray) -> np.ndarray:
+        corner = np.minimum(base + offset, last)
+        return clut[corner[..., 0], corner[..., 1], corner[..., 2]]
+
+    offset = np.zeros_like(base)
+    out = (_1 - ranked[..., :1]) * vertex(offset)
+    for step in range(3):
+        np.put_along_axis(offset, order[..., step : step + 1], 1, axis=-1)
+        following = ranked[..., step + 1 : step + 2] if step < 2 else _0
+        out += (ranked[..., step : step + 1] - following) * vertex(offset)
+    return out
+
+
+@_preserve_alpha
+def apply_colorlookup(
+    img: np.ndarray,
+    colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
+    layer: ColorLookup,
+) -> np.ndarray:
+    """Apply a color lookup adjustment to an image.
+
+    Photoshop renders from the device-link profile stored with the layer; a layer
+    without one is the identity.
+    """
+    data = layer._data
+    profile = None if data is None else data.get(b"profile")
+    raw = getattr(profile, "value", None)
+    if not isinstance(raw, bytes):
+        return img
+    link = _parse_device_link(raw)
+    if link is None:
+        logger.info("Color lookup profile is not supported.")
+        return img
+    return link(img)
+
+
 """Adjustment function table."""
 AdjustmentFn = Callable[..., np.ndarray]
 ADJUSTMENT_FUNC: dict[str, AdjustmentFn] = {
@@ -831,4 +1006,5 @@ ADJUSTMENT_FUNC: dict[str, AdjustmentFn] = {
     "blackandwhite": apply_blackandwhite,
     "posterize": apply_posterize,
     "threshold": apply_threshold,
+    "colorlookup": apply_colorlookup,
 }

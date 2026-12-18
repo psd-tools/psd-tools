@@ -1174,7 +1174,6 @@ class ColorLookup(AdjustmentLayer):
     """
 
     _kind = "colorlookup"
-    _rendered = False
     _color_modes = (ColorMode.RGB,)
 
     @property
