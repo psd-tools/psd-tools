@@ -1214,7 +1214,7 @@ class SelectiveColor(AdjustmentLayer):
 
     @property
     def method(self) -> int | None:
-        """Adjustment method: 0 for relative, 1 for absolute.
+        """Adjustment method, 0 for relative or 1 for absolute.
 
         :return: `int`, or `None` if the block is absent
         """
