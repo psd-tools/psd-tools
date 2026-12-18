@@ -3605,14 +3605,13 @@ class AdjustmentLayer(Layer):
     _rendered: ClassVar[bool] = True
     _color_modes: ClassVar[tuple[ColorMode, ...]] = ADJUSTMENT_COLOR_MODES
 
+    def _supports_color_mode(self, mode: ColorMode) -> bool:
+        """Whether Photoshop applies this adjustment in ``mode``."""
+        return mode in self._color_modes
+
     def _drawable(self) -> bool:
         """Whether the compositor draws this layer in the document's color mode."""
-        mode = self._psd.color_mode
-        return (
-            self._rendered
-            and mode in ADJUSTMENT_COLOR_MODES
-            and mode in self._color_modes
-        )
+        return self._rendered and self._supports_color_mode(self._psd.color_mode)
 
     @property
     def _data(self) -> Any:

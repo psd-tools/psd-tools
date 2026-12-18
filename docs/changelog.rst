@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
+  Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
+  instead of being applied. (#1302, #1309)
 - [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
