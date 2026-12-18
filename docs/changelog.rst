@@ -25,7 +25,7 @@ Changelog
   ``ColorBalance``, ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold``, ``Curves``
   (``points``), ``Levels`` (``levels``), ``HueSaturation`` (``ranges``), ``ChannelMixer``
   (``coefficients``), ``SelectiveColor`` (``corrections``) and ``SolidColorFill`` (``color``) are
-  now settable, except ``tint_color`` and gradient stops; a value outside Photoshop's range is
+  now settable, except other colors and gradient stops; a value outside Photoshop's range is
   clamped with a ``UserWarning``. Flags such as ``monochrome`` read as ``bool``; old ``data``
   getters warn. (#1270, #1273-#1282)
 
