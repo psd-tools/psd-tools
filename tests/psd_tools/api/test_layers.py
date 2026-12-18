@@ -618,6 +618,22 @@ def test_remove_mask() -> None:
     assert layer.mask is None
 
 
+def test_moving_a_layer_moves_its_mask() -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(20, 20))
+    layer = psdimage.create_pixel_layer(Image.new("RGB", (10, 10), "red"))
+    layer.create_mask(Image.new("L", (10, 10), 255))
+
+    layer.left = 10
+    layer.top = 4
+    assert layer.mask is not None
+    assert layer.mask.bbox == layer.bbox == (10, 4, 20, 14)
+
+    layer.offset = (5, 6)
+    assert layer.mask.bbox == layer.bbox == (5, 6, 15, 16)
+    image = psdimage.composite(ignore_preview=True).convert("RGBA")
+    assert image.getpixel((10, 10)) == (255, 0, 0, 255)
+
+
 def test_remove_mask_raises_if_no_mask() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(30, 30))
     layer = psdimage.create_pixel_layer(Image.new("RGB", (30, 30)))
