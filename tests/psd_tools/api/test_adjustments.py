@@ -105,14 +105,16 @@ def test_legacy_brightness_contrast(
 def test_levels(psd: PSDImage) -> None:
     layer = psd[5]
     assert isinstance(layer, adjustments.Levels)
-    assert layer.master
+    assert layer.levels
+    with pytest.deprecated_call(match="Levels.master"):
+        assert layer.master
 
 
 def test_curves(psd: PSDImage) -> None:
     layer = psd[6]
     assert isinstance(layer, adjustments.Curves)
-    assert layer.data
-    assert isinstance(layer.extra, CurvesExtraMarker)
+    assert layer.points
+    assert isinstance(layer._data.extra, CurvesExtraMarker)
 
 
 def test_curves_without_extra_records_reads_none(
@@ -121,7 +123,7 @@ def test_curves_without_extra_records_reads_none(
     layer = psd[6]
     assert isinstance(layer, adjustments.Curves)
     set_block(layer, CurvesData(version=4))
-    assert layer.extra is None
+    assert layer.points is None
 
 
 def test_exposure(psd: PSDImage) -> None:
@@ -142,11 +144,13 @@ def test_vibrance(psd: PSDImage) -> None:
 def test_hue_saturation(psd: PSDImage) -> None:
     layer = psd[9]
     assert isinstance(layer, adjustments.HueSaturation)
-    assert layer.enable_colorization == 0
+    assert layer.enable_colorization is False
     assert layer.colorization == (0, 25, 0)
     assert layer.master == (-17, 19, 4)
-    assert layer.data is not None
-    assert len(layer.data) == 6
+    assert layer.ranges is not None
+    assert len(layer.ranges) == 6
+    with pytest.deprecated_call(match="HueSaturation.data"):
+        assert layer.data is not None
 
 
 def test_color_balance(psd: PSDImage) -> None:
@@ -273,8 +277,13 @@ def test_photo_filter(psd: PSDImage) -> None:
 def test_channel_mixer(psd: PSDImage) -> None:
     layer = psd[13]
     assert isinstance(layer, adjustments.ChannelMixer)
-    assert layer.monochrome == 0
-    assert layer.data == [100, 0, 0, 0, 0]
+    assert layer.monochrome is False
+    coefficients = layer.coefficients
+    assert coefficients is not None
+    assert len(coefficients) == 4
+    assert coefficients[0] == [100, 0, 0, 0, 0]
+    with pytest.deprecated_call(match="ChannelMixer.data"):
+        assert layer.data == [100, 0, 0, 0, 0]
 
 
 def test_color_lookup(psd: PSDImage) -> None:
@@ -363,7 +372,7 @@ def test_gradient_kind_reads_as_none_when_unreadable() -> None:
 
 _STRUCT_GETTERS = [
     (5, ("data", "master")),
-    (6, ("data", "extra")),
+    (6, ("points",)),
     (7, ("exposure", "exposure_offset", "gamma")),
     (9, ("data", "enable_colorization", "colorization", "master")),
     (10, ("shadows", "midtones", "highlights", "luminosity")),
@@ -371,7 +380,7 @@ _STRUCT_GETTERS = [
         12,
         ("xyz", "color_space", "color_components", "density", "luminosity"),
     ),
-    (13, ("monochrome", "data")),
+    (13, ("monochrome", "coefficients")),
     (16, ("posterize",)),
     (17, ("threshold",)),
     (18, ("method", "data")),
@@ -418,4 +427,6 @@ def test_levels_without_records_reads_no_master(
     layer = psd[5]
     assert isinstance(layer, adjustments.Levels)
     set_block(layer, LevelsData(version=2))
-    assert layer.master is None
+    with pytest.deprecated_call(match="Levels.master"):
+        assert layer.master is None
+    assert layer.levels == {}

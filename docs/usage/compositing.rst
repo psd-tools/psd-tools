@@ -83,8 +83,9 @@ Effects are drawn when the layer has them enabled.
 Adjustment layers
 -----------------
 
-Brightness/contrast, levels, curves, exposure, hue/saturation, invert,
-posterize and threshold are applied. Other adjustment layers are skipped.
+Brightness/contrast, levels, curves, exposure, hue/saturation, black and white,
+invert, posterize and threshold are applied. Other adjustment layers are skipped.
+Black and white approximates its tint and leaves CMYK and grayscale unchanged.
 
 Type layers draw the pixels Photoshop stored with them; text is not rendered.
 

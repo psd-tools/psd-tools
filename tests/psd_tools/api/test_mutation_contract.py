@@ -98,6 +98,13 @@ def _gray() -> np.ndarray:
     return np.full((6, 8), 0.5, dtype=np.float32)
 
 
+def _colorize(psd: PSDImage) -> None:
+    """Switch colorization on, then edit it, so the edit shows in the render."""
+    layer: Any = psd[9]
+    layer.enable_colorization = True
+    layer.colorization = (10, 50, 30)
+
+
 def _hide_footer(psd: PSDImage) -> None:
     """Hide a group without marking the document, so its descendants hold stale-able boxes."""
     _pick(psd, "Footer").low_level.flags.visible = False
@@ -139,6 +146,7 @@ _ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
             "luminosity": False,
         },
     ),
+    "ChannelMixer": (13, {"monochrome": True, "coefficients": [[1] * 5] * 4}),
     "PhotoFilter": (12, {"density": 60, "luminosity": False}),
     "GradientMap": (
         19,
@@ -607,6 +615,62 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         True,
         [("adjustment", lambda p: setattr(p[7], "gamma", 1.25), _ADJUSTMENTS)],
     ),
+    "Curves.points": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[6], "points", {0: [(0, 0), (90, 40), (255, 255)]}),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "Levels.levels": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[5], "levels", {0: {"input_floor": 9}}),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.master": (
+        True,
+        [("adjustment", lambda p: setattr(p[9], "master", (10, 20, 30)), _ADJUSTMENTS)],
+    ),
+    "HueSaturation.colorization": (
+        True,
+        [
+            (
+                "adjustment",
+                _colorize,
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.enable_colorization": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[9], "enable_colorization", True),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
+    "HueSaturation.ranges": (
+        True,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(
+                    p[9], "ranges", [((315, 345, 15, 45), (0, 80, 0))] * 6
+                ),
+                _ADJUSTMENTS,
+            )
+        ],
+    ),
     "Posterize.posterize": (
         True,
         [("adjustment", lambda p: setattr(p[16], "posterize", 9), _ADJUSTMENTS)],
@@ -625,7 +689,7 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     ),
     **{
         f"{cls}.{name}": (
-            cls == "BrightnessContrast",
+            cls in ("BrightnessContrast", "BlackAndWhite"),
             [
                 (
                     "adjustment",

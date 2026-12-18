@@ -12,7 +12,7 @@ Adobe Photoshop but the detail is unknown.
 
 Pretty printing is the best approach to check the descriptor content::
 
-    from IPython.pretty import pprint
+    from IPython.lib.pretty import pprint
     pprint(descriptor)
 """
 

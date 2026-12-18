@@ -42,8 +42,8 @@ the package does not interpret are kept as bytes on save.
       - Attributes
     * - Adjustment
       - Settings
-      - Brightness/contrast, levels, curves, exposure, hue/saturation, invert,
-        posterize and threshold; others are skipped
+      - Brightness/contrast, levels, curves, exposure, hue/saturation, black and
+        white, invert, posterize and threshold; others are skipped
       - Attributes
 
 "Attributes" are the name, visibility, opacity, blend mode, clipping and fill

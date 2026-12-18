@@ -256,7 +256,7 @@ def test_nested_clipping() -> None:
 
     Structure of the PSD file `clipping-mask.psd` is as follows:
 
-        PSDImage(mode=3 size=360x200 depth=8 channels=3)
+        PSDImage(mode=RGB size=360x200 depth=8 channels=3)
         [0] PixelLayer('Background' size=360x200)
         [1] Group('Group 2' size=238x219)
           [0] Group('Group 1' size=185x219)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import struct
 import warnings
 from collections.abc import Callable
 from fractions import Fraction
@@ -120,16 +121,10 @@ def test_a_setter_marks_the_preview_stale() -> None:
     assert psd.is_updated()
 
 
-@pytest.mark.parametrize(
-    "index, attribute, value",
-    [(_VIBRANCE, "vibrance", 5), (_BLACK_AND_WHITE, "red", 5)],
-)
-def test_an_edit_the_compositor_cannot_draw_counts_without_staling_the_preview(
-    index: int, attribute: str, value: int
-) -> None:
+def test_an_undrawn_edit_counts_without_staling_the_preview() -> None:
     psd = _open()
     revision = psd.revision
-    setattr(_at(psd, index), attribute, value)
+    _at(psd, _VIBRANCE).vibrance = 5
     assert psd.revision > revision
     assert not psd.is_updated()
 
@@ -150,7 +145,7 @@ def test_a_layer_property_of_an_undrawn_adjustment_still_marks_the_preview(
     attribute: str,
 ) -> None:
     psd = _open()
-    layer = _at(psd, _BLACK_AND_WHITE)
+    layer = _at(psd, _VIBRANCE)
     setattr(layer, attribute, not getattr(layer, attribute))
     assert psd.is_updated()
 
@@ -944,3 +939,652 @@ def test_a_threshold_edit_in_cmyk_keeps_the_preview_the_compositor_cannot_redraw
     layer.threshold = 77
     assert psd.revision > revision
     assert not psd.is_updated()
+
+
+_CURVES = 6
+_CURVE_SET = {0: [(0, 0), (64, 100), (255, 255)], 2: [(0, 10), (255, 200)]}
+
+
+def test_curves_round_trip_and_keep_the_block_consistent() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _CURVES)
+    _at(psd, _CURVES).points = _CURVE_SET
+    reopened = _reopen(psd)
+    layer = _at(reopened, _CURVES)
+    assert layer.points == _CURVE_SET
+    assert _other_bytes(reopened, _CURVES) == untouched
+    data = layer._data
+    assert data.count_map == 0b101
+    assert [len(x) for x in data.data] == [3, 2]
+    assert [x.channel_id for x in data.extra] == [0, 2]
+    assert data.data[0][1] == (100, 64)  # stored as (output, input)
+
+
+def test_curves_accept_an_empty_mapping_and_any_channel_order() -> None:
+    layer = _at(_open(), _CURVES)
+    layer.points = {}
+    assert layer.points == {}
+    layer.points = {3: [(0, 0), (9, 9)], 1: [(0, 1), (9, 8)]}
+    assert list(layer.points) == [1, 3]
+
+
+def test_curves_clamp_with_a_warning() -> None:
+    layer = _at(_open(), _CURVES)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.points = {0: [(-5, 0), (300, 2**1400)]}
+    assert caught[0].filename == __file__
+    assert layer.points == {0: [(0, 0), (255, 255)]}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {0: [(5, 5)]},
+        {0: [(i * 10, i) for i in range(17)]},
+        {0: [(0, 0), (9, 9), (5, 5)]},
+        {0: [(0, 0), (5, 1), (5, 9)]},
+        {5: [(0, 0), (9, 9)]},
+        {0: [(0, 0, 0), (9, 9)]},
+        {0: [(0, 0), (9, 4.5)]},
+        {0: [(0, 0), (9, True)]},
+        {0: [(0, 0), (9, float("nan"))]},
+        {0: 7},
+        {"a": [(0, 0), (9, 9)]},
+        [(0, 0), (9, 9)],
+        None,
+    ],
+)
+def test_invalid_curves_leave_the_document_unchanged(value: Any) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises((TypeError, ValueError)):
+        _at(psd, _CURVES).points = value
+    assert psd.low_level.tobytes() == before
+    assert not psd.is_updated()
+
+
+def test_a_curves_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer.points = layer.points
+    assert not psd.is_updated()
+    layer.points = _CURVE_SET
+    assert psd.is_updated()
+
+
+def test_curves_points_are_a_copy() -> None:
+    layer = _at(_open(), _CURVES)
+    layer.points[0].append((1, 1))  # type: ignore[index]
+    layer.points[9] = []  # type: ignore[index]
+    assert len(layer.points[0]) == 3  # type: ignore[index]
+    assert 9 not in layer.points  # type: ignore[operator]
+
+
+def test_curves_without_a_point_block_read_none_and_refuse_writes() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.is_map = True
+    assert layer.points is None
+    with pytest.raises(ValueError, match="version 1 point curves"):
+        layer.points = _CURVE_SET
+    layer._data.is_map = False
+    layer._data.version = 4
+    with pytest.raises(ValueError, match="version 1 point curves"):
+        layer.points = _CURVE_SET
+    del layer.tagged_blocks[adjustments.Curves._KEY]
+    assert layer.points is None
+    with pytest.raises(ValueError, match="no curves block"):
+        layer.points = _CURVE_SET
+
+
+def test_a_curves_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _CURVES).points = {0: [(0, 255), (255, 0)]}
+    assert psd.composite(force=True).tobytes() != before
+
+
+@pytest.mark.parametrize("name", ["data", "extra"])
+def test_the_raw_curves_accessors_warn(name: str) -> None:
+    layer = _at(_open(), _CURVES)
+    with pytest.warns(DeprecationWarning, match=f"Curves.{name} is deprecated") as w:
+        getattr(layer, name)
+    assert w[0].filename == __file__
+
+
+def test_grayscale_curves_take_channel_one_only() -> None:
+    psd = PSDImage.open(full_name("adjustments/curves_grayscale.psd"))
+    layer: Any = next(x for x in psd.descendants() if x.kind == "curves")
+    with pytest.raises(ValueError, match="channel 0"):
+        layer.points = {0: [(0, 255), (255, 0)]}
+    layer.points = {1: [(0, 255), (255, 0)]}
+    assert layer.points == {1: [(0, 255), (255, 0)]}
+
+
+def test_version_one_points_without_extra_records_read_edit_and_reopen() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.extra = None
+    layer._data.count_map = 0b1010
+    layer._data.data[:] = [[(0, 0), (9, 9)], [(3, 1), (200, 250)]]
+    assert layer.points == {1: [(0, 0), (9, 9)], 3: [(1, 3), (250, 200)]}
+    layer.points = {1: [(0, 0), (9, 9)], 3: [(1, 4), (250, 200)]}
+    reopened = _at(_reopen(psd), _CURVES)
+    assert reopened.points == {1: [(0, 0), (9, 9)], 3: [(1, 4), (250, 200)]}
+    assert [x.channel_id for x in reopened._data.extra] == [1, 3]
+
+
+def test_assigning_the_same_points_to_an_extra_less_block_changes_nothing() -> None:
+    psd = _open()
+    layer = _at(psd, _CURVES)
+    layer._data.extra = None
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    layer.points = layer.points
+    assert layer._data.extra is None
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+_LEVELS = 5
+
+
+def test_levels_round_trip_and_keep_the_other_records_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _LEVELS)
+    layer = _at(psd, _LEVELS)
+    before = layer.levels
+    data = layer._data
+    tail = [r.tobytes() for r in list(data)[4:]]
+    version, extra_version, count = data.version, data.extra_version, len(data)
+    layer.levels = {
+        0: {"input_floor": 10, "gamma": 1.5},
+        2: {"output_ceiling": 200, "input_ceiling": 240},
+    }
+    expected = {ch: dict(fields) for ch, fields in before.items()}
+    expected[0].update(input_floor=10, gamma=1.5)
+    expected[2].update(output_ceiling=200, input_ceiling=240)
+    assert [r.tobytes() for r in list(data)[4:]] == tail
+    reopened = _reopen(psd)
+    layer = _at(reopened, _LEVELS)
+    assert layer.levels == expected
+    assert _other_bytes(reopened, _LEVELS) == untouched
+    assert [r.tobytes() for r in list(layer._data)[4:]] == tail
+    assert layer._data.version == version
+    assert layer._data.extra_version == extra_version
+    assert len(layer._data) == count
+
+
+def test_levels_gamma_is_a_float_stored_in_hundredths() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer.levels = {0: {"gamma": 2.55}}
+    assert layer._data[0].gamma == 255
+    assert layer.levels[0]["gamma"] == pytest.approx(2.55)  # type: ignore[index]
+
+
+def test_levels_clamp_with_a_warning() -> None:
+    layer = _at(_open(), _LEVELS)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.levels = {0: {"gamma": 50, "input_floor": -3, "output_ceiling": 999}}
+    assert caught[0].filename == __file__
+    record = layer.levels[0]  # type: ignore[index]
+    assert (record["gamma"], record["input_floor"], record["output_ceiling"]) == (
+        9.99,
+        0,
+        255,
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {0: {"input_floor": 200, "input_ceiling": 100}},
+        {0: {"input_floor": 100, "input_ceiling": 100}},
+        {0: {"bogus": 1}},
+        {0: {"gamma": True}},
+        {0: {"gamma": float("nan")}},
+        {0: {"input_floor": 1.5}},
+        {0: {"input_floor": 9}, 7: {"input_floor": 9}},
+        {0: 5},
+        {"a": {"input_floor": 9}},
+        [(0, 1)],
+        None,
+    ],
+)
+def test_invalid_levels_leave_the_document_unchanged(value: Any) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    with pytest.raises((TypeError, ValueError)):
+        _at(psd, _LEVELS).levels = value
+    assert psd.low_level.tobytes() == before
+    assert not psd.is_updated()
+
+
+def test_a_levels_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
+    psd = _open()
+    layer = _at(psd, _LEVELS)
+    layer.levels = layer.levels
+    assert not psd.is_updated()
+    layer.levels = {0: {"input_floor": 9}}
+    assert psd.is_updated()
+
+
+def test_levels_are_a_copy() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer.levels[0]["input_floor"] = 99  # type: ignore[index]
+    layer.levels[9] = {}  # type: ignore[index]
+    assert layer.levels[0]["input_floor"] != 99  # type: ignore[index]
+    assert 9 not in layer.levels  # type: ignore[operator]
+
+
+def test_levels_without_a_block_read_none_and_refuse_writes() -> None:
+    layer = _at(_open(), _LEVELS)
+    del layer.tagged_blocks[adjustments.Levels._KEY]
+    assert layer.levels is None
+    with pytest.raises(ValueError, match="no levels block"):
+        layer.levels = {0: {"input_floor": 9}}
+
+
+def test_a_levels_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _LEVELS).levels = {0: {"output_floor": 255, "output_ceiling": 0}}
+    assert psd.composite(force=True).tobytes() != before
+
+
+@pytest.mark.parametrize("name", ["data", "master"])
+def test_the_raw_levels_accessors_warn(name: str) -> None:
+    layer = _at(_open(), _LEVELS)
+    with pytest.warns(DeprecationWarning, match=f"Levels.{name} is deprecated") as w:
+        getattr(layer, name)
+    assert w[0].filename == __file__
+
+
+def test_grayscale_levels_take_channel_one_only() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer._psd.low_level.header.color_mode = ColorMode.GRAYSCALE
+    assert list(layer.levels) == [1]  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="channel 0"):
+        layer.levels = {0: {"input_floor": 9}}
+    layer.levels = {1: {"input_floor": 9}}
+    assert layer.levels[1]["input_floor"] == 9  # type: ignore[index]
+
+
+def test_cmyk_levels_take_the_master_and_four_channels() -> None:
+    layer = _at(_open(), _LEVELS)
+    layer._psd.low_level.header.color_mode = ColorMode.CMYK
+    assert list(layer.levels) == [0, 1, 2, 3, 4]  # type: ignore[arg-type]
+    layer.levels = {4: {"input_floor": 9}}
+    assert layer.levels[4]["input_floor"] == 9  # type: ignore[index]
+    with pytest.raises(ValueError, match="channel 5"):
+        layer.levels = {5: {"input_floor": 9}}
+
+
+def test_levels_with_fewer_records_than_a_channel_refuse_the_channel() -> None:
+    layer = _at(_open(), _LEVELS)
+    del layer._data[2:]  # a hand-built block; a read always yields 29 records
+    assert list(layer.levels) == [0, 1]  # type: ignore[arg-type]
+    before = [r.input_floor for r in layer._data]
+    with pytest.raises(ValueError, match="channel 2"):
+        layer.levels = {2: {"input_floor": 9}}
+    assert [r.input_floor for r in layer._data] == before
+
+
+_HUE_SATURATION = 9
+_TAILED = "adjustments/huesaturation_rgb.psd"  # carries the midpoint triples
+
+
+def _tailed() -> PSDImage:
+    return PSDImage.open(full_name(_TAILED))
+
+
+def _hue_layer(psd: PSDImage) -> Any:
+    return next(layer for layer in psd.descendants() if layer.kind == "huesaturation")
+
+
+def _midpoints(layer: Any) -> tuple[int, ...]:
+    return struct.unpack(">18h", layer._data.unknown[:36])[0::3]
+
+
+def test_hue_saturation_round_trips_and_keeps_the_rest_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _HUE_SATURATION)
+    layer = _at(psd, _HUE_SATURATION)
+    ranges = layer.ranges
+    layer.enable_colorization = True
+    layer.colorization = (-120, 50, 10)
+    layer.master = [10, -20, 30]
+    layer.ranges = [((10, 20, 30, 40), (1, 2, 3)), *ranges[1:]]
+    reopened = _reopen(psd)
+    layer = _at(reopened, _HUE_SATURATION)
+    assert layer.enable_colorization is True
+    assert layer.colorization == (-120, 50, 10)
+    assert layer.master == (10, -20, 30)
+    assert layer.ranges == [((10, 20, 30, 40), (1, 2, 3)), *ranges[1:]]
+    assert _other_bytes(reopened, _HUE_SATURATION) == untouched
+
+
+def test_a_moved_range_moves_its_midpoint_and_nothing_else_in_the_tail() -> None:
+    psd = _tailed()
+    layer = _hue_layer(psd)
+    before = layer._data.unknown
+    ranges = layer.ranges
+    # 347 to 42 spans the wrap; its 27.5 degrees past 347 round up to 15.
+    ranges[2] = ((330, 347, 42, 65), ranges[2][1])
+    layer.ranges = ranges
+    after = _hue_layer(_reopen(psd))._data.unknown
+    assert _midpoints(layer)[2] == 15
+    assert after == layer._data.unknown
+    unchanged = [i for i in range(36) if not 12 <= i < 14]
+    assert all(after[i] == before[i] for i in unchanged)
+
+
+def test_a_settings_only_edit_leaves_the_tail_untouched() -> None:
+    layer = _hue_layer(_tailed())
+    before = layer._data.unknown
+    layer.ranges = [(band, (5, 6, 7)) for band, _ in layer.ranges]
+    layer.master = (1, 2, 3)
+    assert layer._data.unknown == before
+
+
+def test_a_block_without_a_tail_stays_without_one() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    assert layer._data.unknown == b""
+    layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+    assert layer._data.unknown == b""
+
+
+def test_the_hue_saturation_tail_past_the_midpoints_survives() -> None:
+    psd = PSDImage.open(full_name("clipping-alpha/adjustment_clip_huesaturation.psd"))
+    layer = _hue_layer(psd)
+    rest = layer._data.unknown[36:]
+    assert rest
+    layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+    assert _hue_layer(_reopen(psd))._data.unknown[36:] == rest
+
+
+def test_hue_saturation_values_are_clamped_with_a_warning() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.master = (500, -500, 101)
+        layer.colorization = (0, -5, 0)
+        layer.ranges = [((-1, 360, 5, 6), (181, 0, 0))] * 6
+    assert all(w.filename == __file__ for w in caught)
+    assert layer.master == (180, -100, 100)
+    assert layer.colorization == (0, 0, 0)
+    assert layer.ranges[0] == ((0, 359, 5, 6), (180, 0, 0))
+
+
+def test_the_hue_saturation_getters_read_copies() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    ranges = layer.ranges
+    assert isinstance(ranges, list)
+    ranges[0] = ((1, 2, 3, 4), (9, 9, 9))
+    assert layer.ranges[0] != ranges[0]
+    assert isinstance(layer.ranges[0][0], tuple)
+
+
+@pytest.mark.parametrize(
+    "name, value, error",
+    [
+        ("master", (1, 2), ValueError),
+        ("master", (1, 2, 3, 4), ValueError),
+        ("master", (1, 2, float("nan")), ValueError),
+        ("master", (1, 2, 1.5), TypeError),
+        ("master", (1, 2, True), TypeError),
+        ("master", 5, TypeError),
+        ("colorization", (1, 2), ValueError),
+        ("enable_colorization", 1, TypeError),
+        ("ranges", [((1, 2, 3, 4), (0, 0, 0))] * 5, ValueError),
+        ("ranges", [((1, 2, 3, 4), (0, 0, 0))] * 7, ValueError),
+        ("ranges", 5, TypeError),
+        ("ranges", [((1, 2, 3), (0, 0, 0))] * 6, ValueError),
+        ("ranges", [((1, 2, 3, 4), (0, 0))] * 6, ValueError),
+        ("ranges", [((1, 2, 3, 4),)] * 6, TypeError),
+        (
+            "ranges",
+            [((1, 2, 3, 4), (0, 0, 0))] * 5 + [((1, 2, 3, 4.5), (0, 0, 0))],
+            TypeError,
+        ),
+    ],
+)
+def test_an_invalid_hue_saturation_value_leaves_the_document_unchanged(
+    name: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _tailed()
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    with pytest.raises(error):
+        setattr(_hue_layer(psd), name, value)
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+def test_a_hue_saturation_edit_marks_the_preview_stale_and_an_equal_one_does_not() -> (
+    None
+):
+    psd = _open()
+    layer = _at(psd, _HUE_SATURATION)
+    layer.master = layer.master
+    layer.ranges = layer.ranges
+    assert not psd.is_updated()
+    layer.master = (1, 2, 3)
+    assert psd.is_updated()
+
+
+def test_a_missing_hue_saturation_block_reads_none_and_refuses_writes() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    del layer.tagged_blocks[Tag.HUE_SATURATION]
+    assert layer.ranges is None
+    assert layer.master is None
+    with pytest.raises(ValueError):
+        layer.master = (1, 2, 3)
+    with pytest.raises(ValueError):
+        layer.ranges = [((1, 2, 3, 4), (0, 0, 0))] * 6
+
+
+def test_a_hue_saturation_edit_changes_the_composite() -> None:
+    pytest.importorskip("scipy")
+    psd = _open()
+    before = psd.composite(force=True).tobytes()
+    _at(psd, _HUE_SATURATION).master = (90, 0, 0)
+    assert psd.composite(force=True).tobytes() != before
+
+
+def test_the_hue_saturation_data_getter_warns() -> None:
+    layer = _at(_open(), _HUE_SATURATION)
+    with pytest.deprecated_call(match="HueSaturation.data"):
+        assert layer.data == layer._data.items
+
+
+@pytest.mark.parametrize("mode", [ColorMode.CMYK, ColorMode.GRAYSCALE])
+def test_a_hue_saturation_edit_keeps_the_preview_in_modes_the_compositor_skips(
+    mode: ColorMode,
+) -> None:
+    psd = _open()
+    psd.low_level.header.color_mode = mode
+    revision = psd.revision
+    _at(psd, _HUE_SATURATION).master = (1, 2, 3)
+    assert psd.revision > revision
+    assert not psd.is_updated()
+
+
+_BANDS = "adjustments/huesaturation_bands_rgb.psd"  # one edited band per layer, from Photoshop
+
+
+def test_a_set_band_stores_the_midpoint_photoshop_stored_for_it() -> None:
+    probe = PSDImage.open(full_name(_BANDS))
+    layers: list[Any] = [x for x in probe.descendants() if x.kind == "huesaturation"]
+    edited = [(x, i) for x in layers for i, (b, s) in enumerate(x.ranges) if any(s)]
+    assert len(edited) >= 8
+    for source, i in edited:
+        target = _hue_layer(PSDImage.open(full_name(_BANDS)))
+        ranges = target.ranges
+        ranges[i] = (source.ranges[i][0], ranges[i][1])
+        target.ranges = ranges
+        assert _midpoints(target)[i] == _midpoints(source)[i], source.name
+
+
+_CHANNEL_MIXER = 13
+_MIXER_RGB = "adjustments/channelmixer_rgb.psd"
+_MIXER_CMYK = "adjustments/channelmixer_cmyk.psd"
+
+
+def _mixer(path: str, name: str) -> Any:
+    psd = PSDImage.open(full_name(path))
+    return next(layer for layer in psd if layer.name == name)
+
+
+def test_channel_mixer_round_trips_and_keeps_the_rest_byte_identical() -> None:
+    psd = _open()
+    untouched = _other_bytes(psd, _CHANNEL_MIXER)
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer.monochrome = True
+    layer.coefficients = [[i * 5 + j - 10 for j in range(5)] for i in range(4)]
+    reopened = _reopen(psd)
+    layer = _at(reopened, _CHANNEL_MIXER)
+    assert layer.monochrome is True
+    assert layer.coefficients == [[i * 5 + j - 10 for j in range(5)] for i in range(4)]
+    assert _other_bytes(reopened, _CHANNEL_MIXER) == untouched
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "mono", "rows"),
+    [
+        (
+            _MIXER_RGB,
+            "color",
+            False,
+            [[11, 12, 13, 0, 14], [21, 22, 23, 0, 24], [31, 32, 33, 0, 34], [0] * 5],
+        ),
+        (_MIXER_RGB, "mono", True, [[41, 42, 43, 0, 44], *([[0] * 5] * 3)]),
+        (
+            _MIXER_CMYK,
+            "color",
+            False,
+            [[r * 10 + c for c in range(1, 6)] for r in range(1, 5)],
+        ),
+        (_MIXER_CMYK, "mono", True, [[51, 52, 53, 54, 55], *([[0] * 5] * 3)]),
+    ],
+)
+def test_the_coefficients_are_what_photoshop_stored(
+    path: str, name: str, mono: bool, rows: list[list[int]]
+) -> None:
+    layer = _mixer(path, name)
+    assert layer.monochrome is mono
+    assert layer.coefficients == rows
+    block = _block_bytes(layer)
+    layer.coefficients = rows
+    assert _block_bytes(layer) == block
+
+
+def test_the_coefficients_clamp_to_the_range_photoshop_stores() -> None:
+    limits = _mixer(_MIXER_RGB, "limits")
+    mine = _mixer(_MIXER_RGB, "color")
+    with pytest.warns(UserWarning, match="outside") as caught:
+        mine.coefficients = [
+            [300, -300, 250, 0, 201],
+            [-201, 200, -200, 0, 0],
+            [1, 2, 3, 0, 4],
+            [0] * 5,
+        ]
+    assert all(w.filename == __file__ for w in caught)
+    assert mine.coefficients == limits.coefficients
+    assert _block_bytes(mine) == _block_bytes(limits)
+
+
+def test_the_channel_mixer_getters_read_copies() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    before = layer._data.data[:], layer._data.unknown
+    layer.coefficients[0][0] = 99
+    layer.coefficients.append([1] * 5)
+    assert (layer._data.data, layer._data.unknown) == before
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [
+        ("monochrome", 1, TypeError),
+        ("monochrome", None, TypeError),
+        ("coefficients", [[0] * 5] * 3, ValueError),
+        ("coefficients", [[0] * 5] * 5, ValueError),
+        ("coefficients", 5, TypeError),
+        ("coefficients", [[0] * 4] * 4, ValueError),
+        ("coefficients", [[0] * 6] * 4, ValueError),
+        ("coefficients", [[0] * 5] * 3 + [[0, 0, 0, 0, 1.5]], TypeError),
+        ("coefficients", [[0] * 5] * 3 + [5], TypeError),
+        ("coefficients", [[0] * 5] * 3 + [[True, 0, 0, 0, 0]], TypeError),
+    ],
+)
+def test_an_invalid_channel_mixer_value_leaves_the_document_unchanged(
+    name: str, value: Any, error: type[Exception]
+) -> None:
+    psd = _open()
+    before = psd.low_level.tobytes()
+    revision = psd.revision
+    with pytest.raises(error):
+        setattr(_at(psd, _CHANNEL_MIXER), name, value)
+    assert psd.low_level.tobytes() == before
+    assert psd.revision == revision
+    assert not psd.is_updated()
+
+
+def test_a_channel_mixer_edit_counts_as_an_edit_but_keeps_the_stored_preview() -> None:
+    psd = _open()
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer.coefficients = layer.coefficients
+    layer.monochrome = layer.monochrome
+    assert psd.revision == 0
+    revision = psd.revision
+    layer.monochrome = True
+    layer.coefficients = [[1] * 5] * 4
+    assert psd.revision == revision + 2
+    assert not psd.is_updated()
+
+
+def test_a_block_without_a_matrix_tail_reads_one_row_and_keeps_that_shape() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown = b""
+    assert layer.coefficients == [[100, 0, 0, 0, 0]]
+    layer.coefficients = [[1, 2, 3, 4, 5]]
+    assert layer._data.data == [1, 2, 3, 4, 5]
+    assert layer._data.unknown == b""
+    with pytest.raises(ValueError):
+        layer.coefficients = [[1, 2, 3, 4, 5]] * 4
+
+
+def test_bytes_past_the_matrix_survive_a_write() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown += b"\x01\x02\x03"
+    layer.coefficients = [[7] * 5] * 4
+    assert layer._data.unknown[-3:] == b"\x01\x02\x03"
+    assert layer.coefficients == [[7] * 5] * 4
+
+
+def test_a_missing_channel_mixer_block_reads_none_and_refuses_writes() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    del layer.tagged_blocks[Tag.CHANNEL_MIXER]
+    assert layer.coefficients is None
+    assert layer.monochrome is None
+    with pytest.raises(ValueError):
+        layer.monochrome = True
+    with pytest.raises(ValueError):
+        layer.coefficients = [[0] * 5] * 4
+
+
+def test_the_channel_mixer_data_getter_warns() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    with pytest.deprecated_call(match="ChannelMixer.data"):
+        assert layer.data == layer.coefficients[0]
+
+
+def test_bytes_beyond_four_rows_are_not_read_as_coefficients() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown += b"\x00\x07" * 5
+    assert len(layer.coefficients) == 4
+    layer.coefficients = [[9] * 5] * 4
+    assert layer._data.unknown[30:] == b"\x00\x07" * 5

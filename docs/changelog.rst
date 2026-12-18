@@ -7,6 +7,9 @@ Changelog
 - [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
   Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
   instead of being applied. (#1302, #1309)
+- [fix] ``repr(PSDImage)`` names the colour mode, ``mode=RGB``, rather than printing its number. (#1310)
+- [fix] ``composite()`` and a regenerated preview now draw ``BlackAndWhite`` adjustment layers in RGB.
+  Tint is approximate; CMYK and grayscale are left as they are. (#1290)
 - [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
   ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
   is deprecated and warns; it returns the same effects as before. (#1193, #1257)
@@ -18,12 +21,12 @@ Changelog
   ``ParagraphStyle``. ``Mask.data``, ``Effect.descriptor`` and the private ``_data`` and
   ``_config`` holders still work but warn. (#1226)
 
-- [api] ``Vibrance``, ``Exposure``, ``BlackAndWhite``, ``BrightnessContrast``, ``ColorBalance``,
-  ``PhotoFilter``, ``GradientMap``, ``Posterize`` and ``Threshold`` settings are now settable, except colors, stops and
-  ``tint_color``; a value outside Photoshop's range is clamped with a ``UserWarning``. Editing an
-  adjustment the compositor cannot draw keeps the stored preview. Adjustment and fill layers read
-  their block live, and assigning ``_data`` raises. ``luminosity``, ``reversed`` and the other
-  ``GradientMap`` flags now read as ``bool``. (#1270, #1273, #1274, #1275, #1276)
+- [api] The settings of ``Vibrance``, ``Exposure``, ``BlackAndWhite``, ``BrightnessContrast``,
+  ``ColorBalance``, ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold``, ``Curves``
+  (``points``), ``Levels`` (``levels``), ``HueSaturation`` (``ranges``) and ``ChannelMixer``
+  (``coefficients``) are now settable, except colors, stops and ``tint_color``; a value outside
+  Photoshop's range is clamped with a ``UserWarning``. Layers read their block live; flags such
+  as ``monochrome`` read as ``bool``; old ``data`` getters warn. (#1270, #1273-#1280)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``

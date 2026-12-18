@@ -11,12 +11,14 @@ Example::
 """
 
 import copy
+import itertools
 import logging
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from numbers import Real
 from typing import Any
 
+from psd_tools.api._deprecation import deprecated_getter
 from psd_tools.api._descriptor import (
     clamp,
     get_descriptor,
@@ -30,7 +32,7 @@ from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
-from psd_tools.psd.adjustments import CurvesExtraMarker, LevelRecord
+from psd_tools.psd.adjustments import CurvesExtraItem, CurvesExtraMarker, LevelRecord
 from psd_tools.psd.adjustments import Levels as LevelsData
 from psd_tools.psd.descriptor import Bool, Descriptor, Integer
 from psd_tools.registry import new_registry
@@ -50,12 +52,34 @@ _CONTRAST_RANGE = (-50, 100)
 _LEGACY_BRIGHTNESS_RANGE = (-100, 100)
 _BLACK_AND_WHITE_RANGE = (-200, 300)  # the dialog's range; Photoshop stores any value
 _COLOR_BALANCE_RANGE = (-100, 100)
+_COLOR_BALANCE_BOUNDS = (_COLOR_BALANCE_RANGE,) * 3
 _PHOTO_FILTER_DENSITY_RANGE = (0, 100)  # the dialog's 1 to 100; the field is unsigned
 _GRADIENT_MAP_ROUGHNESS_RANGE = (0, 4096)
 _GRADIENT_MAP_INTERPOLATION_RANGE = (0.0, 1.0)
 _GRADIENT_MAP_SEED_RANGE = (0, 2**32 - 1)  # the field's storage; Photoshop has no limit
 _POSTERIZE_RANGE = (2, 255)
 _THRESHOLD_RANGE = (1, 255)
+_CURVE_COORDINATE_RANGE = (0, 255)
+_CURVE_POINT_COUNT = (2, 16)  # Photoshop rejects a curve outside this
+_CURVE_CHANNELS = range(5)  # 0 is the composite curve, then one per channel
+_LEVEL_RANGES = {
+    "input_floor": (0, 253),
+    "input_ceiling": (2, 255),
+    "output_floor": (0, 255),
+    "output_ceiling": (0, 255),
+}
+_LEVEL_GAMMA_RANGE = (0.1, 9.99)
+_HUE_ANGLE_RANGE = (0, 359)  # the colour-range sliders
+_HUE_SHIFT_RANGE = (-180, 180)
+_HUE_PERCENT_RANGE = (-100, 100)
+_COLORIZE_SATURATION_RANGE = (0, 100)
+_HUE_SETTINGS = (_HUE_SHIFT_RANGE, _HUE_PERCENT_RANGE, _HUE_PERCENT_RANGE)
+_COLORIZE_SETTINGS = (_HUE_SHIFT_RANGE, _COLORIZE_SATURATION_RANGE, _HUE_PERCENT_RANGE)
+_HUE_RANGE_COUNT = 6
+_HUE_MIDPOINT_BYTES = 36  # six (hue, 100, 50) triples open `unknown`
+_MIXER_RANGE = (-200, 200)  # Photoshop limits the constant too
+_MIXER_COLUMNS = 5  # four input channels, then the constant
+_MIXER_ROWS = 4
 
 
 _FLOAT32_MAX = 3.4e38
@@ -68,17 +92,13 @@ def _float32(value: float) -> float:
 def _set_exposure_field(
     data: Any, field: str, value: float, bounds: tuple[float, float]
 ) -> None:
-    if data is None:
-        raise ValueError("The layer has no exposure block")
-    if not isinstance(value, Real) or isinstance(value, bool):
-        raise TypeError(f"Cannot write {value!r} as a float")
-    if not is_finite(value):
-        raise ValueError(f"Cannot write {value!r} as a float")
+    _require(data, "exposure")
+    number = _as_float(value, field)
     # The block stores float32, so compare and store what a reopened file reads back.
     low, high = _float32(bounds[0]), _float32(bounds[1])
-    if abs(value) < _FLOAT32_MAX:
-        value = _float32(value)
-    setattr(data, field, _float32(clamp(value, (low, high), field)))
+    if abs(number) < _FLOAT32_MAX:
+        number = _float32(number)
+    setattr(data, field, _float32(clamp(number, (low, high), field)))
 
 
 def _require(data: Any, label: str) -> Any:
@@ -95,6 +115,32 @@ def _as_int(value: Any, label: str) -> int:
     if value != int(value):  # type: ignore[call-overload]
         raise TypeError(f"Cannot write {value!r} as an integer to {label}")
     return int(value)  # type: ignore[call-overload]
+
+
+def _as_float(value: Any, label: str) -> Any:
+    """Validate a finite real; the value is returned as given, so a huge int clamps."""
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"Cannot write {value!r} as a float to {label}")
+    if not is_finite(value):
+        raise ValueError(f"Cannot write {value!r} to {label}")
+    return value
+
+
+def _field(data: Any, name: str, cast: Callable[[Any], Any] | None = None) -> Any:
+    """Read a struct field, or `None` if the block or the value is absent."""
+    value = None if data is None else getattr(data, name)
+    return value if value is None or cast is None else cast(value)
+
+
+def _rows(value: Any, count: int, label: str) -> list[Any]:
+    """Return *value* as a list of exactly *count* entries."""
+    try:
+        entries = list(value)
+    except TypeError:
+        raise TypeError(f"Cannot write {value!r} as {label}") from None
+    if len(entries) != count:
+        raise ValueError(f"Cannot write {value!r}: need {count} entries for {label}")
+    return entries
 
 
 def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
@@ -119,32 +165,183 @@ def _set_struct_flag(data: Any, field: str, value: Any) -> None:
     setattr(data, field, int(value))
 
 
-def _set_struct_levels(
-    data: Any, field: str, value: Any, bounds: tuple[int, int]
-) -> None:
-    _require(data, field)
+def _ints(value: Any, label: str, count: int) -> list[int]:
+    """Validate a sequence of *count* integers, unclamped."""
     try:
-        numbers = [_as_int(item, field) for item in value]
+        numbers = [_as_int(item, label) for item in value]
     except TypeError:
         raise TypeError(
-            f"Cannot write {value!r} as three integers to {field}"
+            f"Cannot write {value!r} as {count} integers to {label}"
         ) from None
-    if len(numbers) != 3:
-        raise ValueError(f"Cannot write {value!r} to {field}: need three values")
-    levels = []
+    if len(numbers) != count:
+        raise ValueError(f"Cannot write {value!r} to {label}: need {count} values")
+    return numbers
+
+
+def _set_struct_triple(
+    data: Any, field: str, value: Any, bounds: tuple[tuple[int, int], ...]
+) -> None:
+    _require(data, field)
+    numbers = _ints(value, field, 3)
+    staged = []
     # A loop, not a generator, keeps clamp()'s warning on the caller.
-    for number in numbers:
-        levels.append(int(clamp(number, bounds, field)))
-    setattr(data, field, tuple(levels))
+    for number, bound in zip(numbers, bounds, strict=True):
+        staged.append(int(clamp(number, bound, field)))
+    setattr(data, field, tuple(staged))
+
+
+def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
+    """Write the point curves to the block and its extra records, in channel order."""
+    data = _require(layer._data, "curves")
+    if data.is_map or data.version != 1:
+        raise ValueError("Only version 1 point curves can be written")
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Cannot write {value!r} as curves per channel")
+    channels_allowed = (
+        range(1, 2) if layer._psd.color_mode == ColorMode.GRAYSCALE else _CURVE_CHANNELS
+    )
+    staged: dict[int, list[tuple[int, int]]] = {}
+    for key, curve in value.items():
+        channel = _as_int(key, "curves channel")
+        if channel not in channels_allowed:
+            raise ValueError(f"Cannot write curves for channel {key!r}")
+        try:
+            pairs = [tuple(point) for point in curve]
+        except TypeError:
+            raise TypeError(f"Cannot write {curve!r} as a list of points") from None
+        if not _CURVE_POINT_COUNT[0] <= len(pairs) <= _CURVE_POINT_COUNT[1]:
+            raise ValueError(
+                f"A curve takes {_CURVE_POINT_COUNT[0]} to {_CURVE_POINT_COUNT[1]} "
+                f"points, got {len(pairs)}"
+            )
+        points: list[tuple[int, int]] = []
+        # A loop, not a generator, keeps clamp()'s warning on the caller.
+        for pair in pairs:
+            if len(pair) != 2:
+                raise ValueError(f"Cannot write {pair!r} as an (input, output) point")
+            x = int(clamp(_as_int(pair[0], "curve"), _CURVE_COORDINATE_RANGE, "curve"))
+            y = int(clamp(_as_int(pair[1], "curve"), _CURVE_COORDINATE_RANGE, "curve"))
+            points.append((x, y))
+        if any(a[0] >= b[0] for a, b in itertools.pairwise(points)):
+            raise ValueError("Curve inputs must be strictly increasing")
+        staged[channel] = points
+
+    if staged == getattr(layer, "points", None):
+        return  # an equal value must not materialize the extra records
+    channels = sorted(staged)
+    data.count_map = sum(1 << channel for channel in channels)
+    stored = [[(y, x) for x, y in staged[channel]] for channel in channels]
+    data.data[:] = stored
+    if not isinstance(data.extra, CurvesExtraMarker):
+        data.extra = CurvesExtraMarker()
+    data.extra[:] = [
+        CurvesExtraItem(channel, points)  # type: ignore[call-arg, arg-type]
+        for channel, points in zip(channels, stored, strict=True)
+    ]
+
+
+def _mixer_values(data: Any) -> list[int]:
+    """Return the matrix as stored: the first row in its field, the rest in `unknown`."""
+    count = min(len(data.unknown) // 2, _MIXER_COLUMNS * (_MIXER_ROWS - 1))
+    return [*data.data, *struct.unpack(f">{count}h", data.unknown[: count * 2])]
+
+
+def _set_mixer_coefficients(layer: AdjustmentLayer, value: Any) -> None:
+    """Write every row of the matrix; bytes past the matrix in `unknown` stay."""
+    data = _require(layer._data, "channel mixer")
+    stored = _mixer_values(data)
+    rows = len(stored) // _MIXER_COLUMNS
+    entries = _rows(value, rows, "channel mixer rows")
+    staged: list[int] = []
+    for entry in entries:
+        for number in _ints(entry, "channel mixer", _MIXER_COLUMNS):
+            # A loop, not a generator, keeps clamp()'s warning on the caller.
+            staged.append(int(clamp(number, _MIXER_RANGE, "channel mixer")))
+    tail = staged[_MIXER_COLUMNS:]
+    data.data[:] = staged[:_MIXER_COLUMNS]
+    data.unknown = struct.pack(f">{len(tail)}h", *tail) + data.unknown[len(tail) * 2 :]
+
+
+def _level_channels(layer: AdjustmentLayer) -> range:
+    """Channels whose record Photoshop reads: 0 is the master, then one per channel."""
+    mode = layer._psd.color_mode
+    if mode == ColorMode.GRAYSCALE:
+        return range(1, 2)
+    return range(ColorMode.channels(mode) + 1)
+
+
+def _set_levels(layer: AdjustmentLayer, value: Any) -> None:
+    """Merge the given fields into the channel records, validating all first."""
+    data = _require(layer._data, "levels")
+    if not isinstance(value, Mapping):
+        raise TypeError(f"Cannot write {value!r} as levels per channel")
+    allowed = _level_channels(layer)
+    staged: dict[int, dict[str, int]] = {}
+    for key, fields in value.items():
+        channel = _as_int(key, "levels channel")
+        if channel not in allowed or channel >= len(data):
+            raise ValueError(f"Cannot write levels for channel {key!r}")
+        if not isinstance(fields, Mapping):
+            raise TypeError(f"Cannot write {fields!r} as the levels of a channel")
+        record = data[channel]
+        merged = {name: getattr(record, name) for name in (*_LEVEL_RANGES, "gamma")}
+        for name, item in fields.items():
+            if name == "gamma":
+                gamma = clamp(_as_float(item, "gamma"), _LEVEL_GAMMA_RANGE, "gamma")
+                merged["gamma"] = round(gamma * 100)
+            elif name in _LEVEL_RANGES:
+                number = _as_int(item, name)
+                merged[name] = int(clamp(number, _LEVEL_RANGES[name], name))
+            else:
+                raise ValueError(f"Unknown levels field {name!r}")
+        if merged["input_floor"] >= merged["input_ceiling"]:
+            raise ValueError("input_floor must be below input_ceiling")
+        staged[channel] = merged
+
+    for channel, merged in staged.items():
+        for name, number in merged.items():
+            setattr(data[channel], name, number)
+
+
+def _set_hue_ranges(layer: AdjustmentLayer, value: Any) -> None:
+    """Replace the six ranges in place; a moved range moves its midpoint triple."""
+    data = _require(layer._data, "huesaturation")
+    entries = _rows(value, _HUE_RANGE_COUNT, "hue ranges")
+    staged = []
+    for entry in entries:
+        try:
+            band, settings = entry
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"Cannot write {entry!r} as a range and its settings"
+            ) from None
+        angles = _ints(band, "range", 4)
+        shifts = _ints(settings, "range settings", 3)
+        # Loops, not generators, keep clamp()'s warning on the caller.
+        for i, number in enumerate(angles):
+            angles[i] = int(clamp(number, _HUE_ANGLE_RANGE, "range"))
+        for i, (number, bound) in enumerate(zip(shifts, _HUE_SETTINGS, strict=True)):
+            shifts[i] = int(clamp(number, bound, "range settings"))
+        staged.append((tuple(angles), tuple(shifts)))
+
+    midpoints = bytearray(data.unknown[:_HUE_MIDPOINT_BYTES])
+    track = len(midpoints) == _HUE_MIDPOINT_BYTES
+    for i, (band, settings) in enumerate(staged):
+        if track and tuple(data.items[i][0]) != band:
+            floor, ceiling = band[1], band[2]
+            # Half a degree rounds up, as Photoshop stores a whole-degree band.
+            hue = (floor + ((ceiling - floor) % 360 + 1) // 2) % 360
+            struct.pack_into(">h", midpoints, i * 6, hue)
+        data.items[i][0] = band
+        data.items[i][1] = settings
+    if track:
+        data.unknown = bytes(midpoints) + data.unknown[_HUE_MIDPOINT_BYTES:]
 
 
 def _set_interpolation(data: Any, value: Any) -> None:
     _require(data, "interpolation")
-    if isinstance(value, bool) or not isinstance(value, Real):
-        raise TypeError(f"Cannot write {value!r} as a float to interpolation")
-    if not is_finite(value):
-        raise ValueError(f"Cannot write {value!r} to interpolation")
-    stored = clamp(value, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
+    number = _as_float(value, "interpolation")
+    stored = clamp(number, _GRADIENT_MAP_INTERPOLATION_RANGE, "interpolation")
     data.interpolation = round(stored * 4096)
 
 
@@ -319,11 +516,49 @@ class BrightnessContrast(AdjustmentLayer):
 
 @register(Tag.CURVES)
 class Curves(AdjustmentLayer):
-    """Curves adjustment."""
+    """Curves adjustment.
+
+    :py:attr:`points` is settable. A coordinate outside 0 to 255 is limited to it with a
+    ``UserWarning``; a curve of fewer than 2 or more than 16 points, or one whose inputs
+    do not increase, raises ``ValueError``.
+    """
 
     _kind = "curves"
 
     @property
+    def points(self) -> dict[int, list[tuple[int, int]]] | None:
+        """Curve points per channel, as (input, output) pairs from 0 to 255.
+
+        Channel 0 is the composite curve and the rest follow the channel order; a
+        grayscale document has only channel 1.
+
+        :return: `dict` of channel to points, or `None` if the block is absent or
+            does not store points
+        """
+        data = self._data
+        if data is None or data.is_map:
+            return None
+        if isinstance(data.extra, CurvesExtraMarker):
+            return {
+                item.channel_id: [(x, y) for y, x in item.points] for item in data.extra
+            }
+        if data.version != 1:
+            return None
+        channels = [c for c in range(32) if data.count_map >> c & 1]
+        if len(channels) != len(data.data):
+            return None
+        return {
+            channel: [(x, y) for y, x in curve]
+            for channel, curve in zip(channels, data.data, strict=True)
+        }
+
+    @points.setter
+    @_mutates(settings=True)
+    def points(self, value: Mapping[int, Any]) -> None:
+        _set_curves(self, value)
+
+    @property
+    @deprecated_getter("points")
     def data(self) -> CurvesData | None:
         """
         Raw data.
@@ -334,6 +569,7 @@ class Curves(AdjustmentLayer):
         return self._data
 
     @property
+    @deprecated_getter("points")
     def extra(self) -> CurvesExtraMarker | None:
         """Extra curves records, or `None` if the file has none."""
         if self._data is None:
@@ -360,7 +596,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.exposure)
+        return _field(self._data, "exposure", float)
 
     @exposure.setter
     @_mutates(settings=True)
@@ -373,7 +609,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.offset)
+        return _field(self._data, "offset", float)
 
     @exposure_offset.setter
     @_mutates(settings=True)
@@ -386,7 +622,7 @@ class Exposure(AdjustmentLayer):
 
         :return: `float`, or `None` if the block is absent
         """
-        return None if self._data is None else float(self._data.gamma)
+        return _field(self._data, "gamma", float)
 
     @gamma.setter
     @_mutates(settings=True)
@@ -396,16 +632,49 @@ class Exposure(AdjustmentLayer):
 
 @register(Tag.LEVELS)
 class Levels(AdjustmentLayer):
-    """
-    Levels adjustment.
+    """Levels adjustment.
 
-    Levels contain a list of
-    :py:class:`~psd_tools.psd.adjustments.LevelRecord`.
+    :py:attr:`levels` is settable. A value outside its range is limited to it with a
+    ``UserWarning``; an ``input_floor`` that is not below ``input_ceiling``, an unknown
+    channel or an unknown field raises ``ValueError``.
     """
 
     _kind = "levels"
 
     @property
+    def levels(self) -> dict[int, dict[str, int | float]] | None:
+        """Levels per channel.
+
+        Channel 0 is the master and the rest follow the channel order; a grayscale
+        document has only channel 1. Each channel has ``input_floor`` (0 to 253),
+        ``input_ceiling`` (2 to 255), ``output_floor`` and ``output_ceiling`` (0 to 255)
+        and ``gamma`` as a `float` (0.1 to 9.99). Assigning a mapping updates only the
+        channels and fields it names.
+
+        :return: `dict` of channel to settings, or `None` if the block is absent
+        """
+        data = self._data
+        if data is None:
+            return None
+        return {
+            channel: {
+                "input_floor": data[channel].input_floor,
+                "input_ceiling": data[channel].input_ceiling,
+                "output_floor": data[channel].output_floor,
+                "output_ceiling": data[channel].output_ceiling,
+                "gamma": data[channel].gamma / 100,
+            }
+            for channel in _level_channels(self)
+            if channel < len(data)
+        }
+
+    @levels.setter
+    @_mutates(settings=True)
+    def levels(self, value: Mapping[int, Any]) -> None:
+        _set_levels(self, value)
+
+    @property
+    @deprecated_getter("levels")
     def data(self) -> LevelsData | None:
         """
         List of level records. The first record is the master.
@@ -416,6 +685,7 @@ class Levels(AdjustmentLayer):
         return self._data
 
     @property
+    @deprecated_getter("levels")
     def master(self) -> LevelRecord | None:
         """Master record, or `None` if the block is absent or empty."""
         return self._data[0] if self._data else None
@@ -465,44 +735,83 @@ class HueSaturation(AdjustmentLayer):
     """
     Hue/Saturation adjustment.
 
-    HueSaturation contains a list of data.
+    Every property is settable. A value outside its range is limited to it with a
+    :py:class:`UserWarning`.
     """
 
     _kind = "huesaturation"
     _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
+    def _drawable(self) -> bool:
+        return super()._drawable() and self._psd.color_mode == ColorMode.RGB
+
     @property
+    def ranges(self) -> list[tuple[tuple, tuple]] | None:
+        """Six color ranges, each ``(band, settings)``.
+
+        ``band`` is four hue angles, the outer and inner edges of the range, and
+        ``settings`` is its ``(hue, saturation, lightness)``. Moving a band
+        moves the midpoint Photoshop keeps alongside it.
+
+        :return: `list` of six pairs of `tuple`, or `None` if the block is absent
+        """
+        if self._data is None:
+            return None
+        return [(tuple(band), tuple(settings)) for band, settings in self._data.items]
+
+    @ranges.setter
+    @_mutates(settings=True)
+    def ranges(self, value: list) -> None:
+        _set_hue_ranges(self, value)
+
+    @property
+    @deprecated_getter("ranges")
     def data(self) -> list | None:
         """
         List of Hue/Saturation records.
 
         :return: `list`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.items
+        return _field(self._data, "items")
 
     @property
-    def enable_colorization(self) -> int | None:
+    def enable_colorization(self) -> bool | None:
         """Enable colorization.
 
-        :return: `int`, or `None` if the block is absent
+        :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else int(self._data.enable)
+        return _field(self._data, "enable", bool)
+
+    @enable_colorization.setter
+    @_mutates(settings=True)
+    def enable_colorization(self, value: bool) -> None:
+        _set_struct_flag(self._data, "enable", value)
 
     @property
     def colorization(self) -> tuple | None:
-        """Colorization.
+        """Colorization ``(hue, saturation, lightness)``.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.colorization
+        return _field(self._data, "colorization")
+
+    @colorization.setter
+    @_mutates(settings=True)
+    def colorization(self, value: tuple) -> None:
+        _set_struct_triple(self._data, "colorization", value, _COLORIZE_SETTINGS)
 
     @property
     def master(self) -> tuple | None:
-        """Master record.
+        """Master ``(hue, saturation, lightness)``.
 
-        :return: `tuple`, or `None` if the block is absent
+        :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.master
+        return _field(self._data, "master")
+
+    @master.setter
+    @_mutates(settings=True)
+    def master(self, value: tuple) -> None:
+        _set_struct_triple(self._data, "master", value, _HUE_SETTINGS)
 
 
 @register(Tag.COLOR_BALANCE)
@@ -523,12 +832,12 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.shadows
+        return _field(self._data, "shadows")
 
     @shadows.setter
     @_mutates(settings=True)
     def shadows(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "shadows", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "shadows", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def midtones(self) -> tuple | None:
@@ -536,12 +845,12 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.midtones
+        return _field(self._data, "midtones")
 
     @midtones.setter
     @_mutates(settings=True)
     def midtones(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "midtones", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "midtones", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def highlights(self) -> tuple | None:
@@ -549,12 +858,12 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None` if the block is absent
         """
-        return None if self._data is None else self._data.highlights
+        return _field(self._data, "highlights")
 
     @highlights.setter
     @_mutates(settings=True)
     def highlights(self, value: tuple) -> None:
-        _set_struct_levels(self._data, "highlights", value, _COLOR_BALANCE_RANGE)
+        _set_struct_triple(self._data, "highlights", value, _COLOR_BALANCE_BOUNDS)
 
     @property
     def luminosity(self) -> bool | None:
@@ -562,7 +871,7 @@ class ColorBalance(AdjustmentLayer):
 
         :return: `bool`, or `None` if the block is absent
         """
-        return None if self._data is None else bool(self._data.luminosity)
+        return _field(self._data, "luminosity", bool)
 
     @luminosity.setter
     @_mutates(settings=True)
@@ -579,7 +888,6 @@ class BlackAndWhite(AdjustmentLayer):
     """
 
     _kind = "blackandwhite"
-    _rendered = False
     _color_modes = (ColorMode.RGB,)
 
     @property
@@ -700,22 +1008,22 @@ class PhotoFilter(AdjustmentLayer):
 
         :return: `tuple` of three `int`, or `None`
         """
-        return None if self._data is None else self._data.xyz
+        return _field(self._data, "xyz")
 
     @property
     def color_space(self) -> int | None:
         """Color space of the filter color, or `None` for a version 3 record."""
-        return None if self._data is None else self._data.color_space
+        return _field(self._data, "color_space")
 
     @property
     def color_components(self) -> tuple | None:
         """Components of the filter color in `color_space`, or `None` for a version 3 record."""
-        return None if self._data is None else self._data.color_components
+        return _field(self._data, "color_components")
 
     @property
     def density(self) -> int | None:
         """Density of the filter, or `None` if not set."""
-        return None if self._data is None else self._data.density
+        return _field(self._data, "density")
 
     @density.setter
     @_mutates(settings=True)
@@ -725,8 +1033,7 @@ class PhotoFilter(AdjustmentLayer):
     @property
     def luminosity(self) -> bool | None:
         """Whether to preserve luminosity, or `None` if not set."""
-        lum = None if self._data is None else self._data.luminosity
-        return None if lum is None else bool(lum)
+        return _field(self._data, "luminosity", bool)
 
     @luminosity.setter
     @_mutates(settings=True)
@@ -736,21 +1043,57 @@ class PhotoFilter(AdjustmentLayer):
 
 @register(Tag.CHANNEL_MIXER)
 class ChannelMixer(AdjustmentLayer):
-    """Channel mixer adjustment."""
+    """Channel mixer adjustment.
+
+    Every property is settable. A coefficient outside -200 to 200 is limited to it
+    with a :py:class:`UserWarning`.
+    """
 
     _kind = "channelmixer"
     _rendered = False
     _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
-    def monochrome(self) -> int | None:
-        """Monochrome setting, or `None` if not set."""
-        return None if self._data is None else self._data.monochrome
+    def monochrome(self) -> bool | None:
+        """Monochrome setting.
+
+        :return: `bool`, or `None` if the block is absent
+        """
+        return _field(self._data, "monochrome", bool)
+
+    @monochrome.setter
+    @_mutates(settings=True)
+    def monochrome(self, value: bool) -> None:
+        _set_struct_flag(self._data, "monochrome", value)
 
     @property
+    def coefficients(self) -> list[list[int]] | None:
+        """Channel mixer coefficients, one row per output channel.
+
+        Rows and columns follow the document's channel order, and the last column
+        is the constant. In RGB the fourth column and the fourth row are unused, and
+        monochrome reads the first row only.
+
+        :return: `list` of four rows of five `int`, or `None` if the block is absent
+        """
+        if self._data is None:
+            return None
+        values = _mixer_values(self._data)
+        return [
+            values[start : start + _MIXER_COLUMNS]
+            for start in range(0, len(values) - _MIXER_COLUMNS + 1, _MIXER_COLUMNS)
+        ]
+
+    @coefficients.setter
+    @_mutates(settings=True)
+    def coefficients(self, value: list) -> None:
+        _set_mixer_coefficients(self, value)
+
+    @property
+    @deprecated_getter("coefficients")
     def data(self) -> list | None:
-        """Channel mixer coefficients, or `None` if not set."""
-        return None if self._data is None else self._data.data
+        """Coefficients of the first output channel, or `None` if not set."""
+        return _field(self._data, "data")
 
 
 @register(Tag.COLOR_LOOKUP)
@@ -831,12 +1174,12 @@ class SelectiveColor(AdjustmentLayer):
     @property
     def method(self) -> int | None:
         """Adjustment method, or `None` if not set."""
-        return None if self._data is None else self._data.method
+        return _field(self._data, "method")
 
     @property
     def data(self) -> list | None:
         """Adjustment values per color range, or `None` if not set."""
-        return None if self._data is None else self._data.data
+        return _field(self._data, "data")
 
 
 @register(Tag.GRADIENT_MAP)
@@ -855,8 +1198,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def reversed(self) -> bool | None:
         """Whether the gradient is reversed, or `None` if not set."""
-        value = None if self._data is None else self._data.is_reversed
-        return None if value is None else bool(value)
+        return _field(self._data, "is_reversed", bool)
 
     @reversed.setter
     @_mutates(settings=True)
@@ -866,8 +1208,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def dithered(self) -> bool | None:
         """Whether the gradient is dithered, or `None` if not set."""
-        value = None if self._data is None else self._data.is_dithered
-        return None if value is None else bool(value)
+        return _field(self._data, "is_dithered", bool)
 
     @dithered.setter
     @_mutates(settings=True)
@@ -907,7 +1248,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def expansion(self) -> int | None:
         """Expansion of the gradient, or `None` if not set."""
-        return None if self._data is None else self._data.expansion
+        return _field(self._data, "expansion")
 
     @property
     def interpolation(self) -> float | None:
@@ -922,17 +1263,17 @@ class GradientMap(AdjustmentLayer):
     @property
     def length(self) -> int | None:
         """Byte count of the parameter block, or `None` if not set."""
-        return None if self._data is None else self._data.length
+        return _field(self._data, "length")
 
     @property
     def mode(self) -> int | None:
         """Mode of the gradient, or `None` if not set."""
-        return None if self._data is None else self._data.mode
+        return _field(self._data, "mode")
 
     @property
     def random_seed(self) -> int | None:
         """Random seed of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.random_seed
+        return _field(self._data, "random_seed")
 
     @random_seed.setter
     @_mutates(settings=True)
@@ -942,8 +1283,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def show_transparency(self) -> bool | None:
         """Whether a noise gradient shows transparency, or `None` if not set."""
-        value = None if self._data is None else self._data.show_transparency
-        return None if value is None else bool(value)
+        return _field(self._data, "show_transparency", bool)
 
     @show_transparency.setter
     @_mutates(settings=True)
@@ -953,8 +1293,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def use_vector_color(self) -> bool | None:
         """Whether a noise gradient uses vector color, or `None` if not set."""
-        value = None if self._data is None else self._data.use_vector_color
-        return None if value is None else bool(value)
+        return _field(self._data, "use_vector_color", bool)
 
     @use_vector_color.setter
     @_mutates(settings=True)
@@ -964,7 +1303,7 @@ class GradientMap(AdjustmentLayer):
     @property
     def roughness(self) -> int | None:
         """Roughness of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.roughness
+        return _field(self._data, "roughness")
 
     @roughness.setter
     @_mutates(settings=True)
@@ -974,14 +1313,14 @@ class GradientMap(AdjustmentLayer):
     @property
     def color_model(self) -> int | None:
         """Color model of a noise gradient, or `None` if not set."""
-        return None if self._data is None else self._data.color_model
+        return _field(self._data, "color_model")
 
     @property
     def min_color(self) -> list | None:
         """Minimum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else list(self._data.minimum_color)
+        return _field(self._data, "minimum_color", list)
 
     @property
     def max_color(self) -> list | None:
         """Maximum color of a noise gradient, or `None` if not set."""
-        return None if self._data is None else list(self._data.maximum_color)
+        return _field(self._data, "maximum_color", list)
