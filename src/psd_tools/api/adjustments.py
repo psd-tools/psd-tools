@@ -1206,14 +1206,14 @@ class ColorLookup(AdjustmentLayer):
 
     @property
     def dither(self) -> bool | None:
-        """Whether the lookup dithers.
+        """Whether the lookup dithers, which the compositor does not draw.
 
         :return: `bool`, or `None` if the block has no lookup
         """
         return get_scalar(self._data, b"Dthr", bool, None)
 
     @dither.setter
-    @_mutates(settings=True)
+    @_mutates(visual=False)
     def dither(self, value: bool) -> None:
         set_scalar(self._data, b"Dthr", value, bool)
 

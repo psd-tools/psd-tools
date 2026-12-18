@@ -2002,12 +2002,12 @@ def test_the_dither_setter_keeps_the_lookup_data() -> None:
     assert all(layer._data[key] is value for key, value in stored.items())
 
 
-def test_a_lookup_dither_edit_marks_the_preview_stale() -> None:
+def test_a_lookup_dither_edit_counts_without_a_stale_preview() -> None:
     psd = PSDImage.open(full_name(_LOOKUP))
     revision = psd.revision
     _lookup_in(psd).dither = False
     assert psd.revision > revision
-    assert psd.is_updated()
+    assert not psd.is_updated()
 
 
 def test_the_dither_needs_a_lookup() -> None:
