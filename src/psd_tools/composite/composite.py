@@ -1024,16 +1024,6 @@ def _fill_scale(layer: Layer, alpha: np.ndarray) -> float | np.ndarray | None:
     return fill
 
 
-def _clips_beyond_bbox(layer: Layer) -> bool:
-    """Whether the layer's clips can paint outside its own box (#1212)."""
-    return (
-        layer.kind == "pixel"
-        and layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
-        and layer.tagged_blocks.get_data(Tag.BLEND_CLIPPING_ELEMENTS) == 0
-        and bool(layer.clip_layers)
-    )
-
-
 def _composites_as_passthrough(source: _Source, blend_mode: BlendMode) -> bool:
     """Whether this source goes on by interpolation rather than by compositing.
 
@@ -1574,9 +1564,12 @@ class Compositor:
         for clip_layer in clip_layers:
             scratch.apply(clip_layer, clip_compositing=True)
         coverage = everywhere * source.mask if ignores_shape else source.alpha
+        shape_coverage = (
+            everywhere * source.shape_mask if ignores_shape else source.shape
+        )
         alpha_b, color_b = self._alpha, self._color
         self._shape_g = cast(
-            np.ndarray, utils.union(self._shape_g, scratch.shape * source.shape)
+            np.ndarray, utils.union(self._shape_g, scratch.shape * shape_coverage)
         )
         self._alpha_g = cast(
             np.ndarray, utils.union(self._alpha_g, scratch.alpha * coverage)
@@ -1608,7 +1601,7 @@ class Compositor:
         if not (
             isinstance(layer, AdjustmentLayer)
             or layer.is_group()
-            or _clips_beyond_bbox(layer)
+            or reach.clips_beyond_bbox(layer)
         ) and utils.intersect(self._viewport, reach.effect_reach(layer)) == (
             0,
             0,

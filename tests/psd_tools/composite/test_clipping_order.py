@@ -4,6 +4,7 @@ The repository's MIT LICENSE applies to these self-authored fixtures.
 """
 
 import copy
+import io
 from typing import Any, Literal
 
 import numpy as np
@@ -15,15 +16,16 @@ from psd_tools.api.effects import ColorOverlay, Satin
 pytest.importorskip("aggdraw")
 pytest.importorskip("scipy")
 
-from psd_tools.api.layers import Group, PixelLayer
+from psd_tools.api.layers import Artboard, Group, PixelLayer
 from psd_tools.api.psd_image import PSDImage
+from psd_tools.composite import reach
 from psd_tools.composite.composite import (
     _OVERLAY_DRAWS,
     Compositor,
     _clips_after_overlay,
 )
 from psd_tools.constants import BlendMode, Tag
-from psd_tools.psd.descriptor import Bool, Descriptor, List
+from psd_tools.psd.descriptor import Bool, Descriptor, Double, List
 from psd_tools.terminology import Key
 
 from ..utils import full_name
@@ -633,3 +635,165 @@ def test_group_option_keeps_stroke_and_overlay_bases_on_previous_order(
     monkeypatch.setattr(Compositor, "_composite_with_independent_clips", spy)
     render(psd, force)
     assert bool(reached) == independent
+
+
+@pytest.mark.parametrize("blend_mode", [BlendMode.PASS_THROUGH, BlendMode.NORMAL])
+@pytest.mark.parametrize(
+    "case", ["small", "normal", "half", "mask", "opacity", "flag1"]
+)
+def test_isolated_group_independent_clips_without_transparency_shapes(
+    case: str, blend_mode: BlendMode, force: bool
+) -> None:
+    psd = PSDImage.open(
+        full_name(f"clipping-order/clipping-independent-no-shapes-{case}.psd")
+    )
+    expected = render(psd, force)
+    # Wrap base and clip(s) (everything above the bottom background layer) in a group.
+    base_and_clips = list(psd)[1:]
+    base_bbox = base_and_clips[0].bbox
+    group = psd.create_group(base_and_clips, name="wrap", blend_mode=blend_mode)
+    assert group.bbox == base_bbox
+    np.testing.assert_allclose(
+        render(psd, force).astype(float), expected.astype(float), atol=1
+    )
+
+
+def test_isolated_group_clips_beyond_small_base_without_backdrop(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    # Remove the background layer so the isolated group composites over transparency.
+    psd.remove(psd[0])
+    expected = render(psd, force)
+    base, clip = psd[0], psd[1]
+    assert base.bbox != clip.bbox
+    group = psd.create_group([base, clip], name="isolated", blend_mode=BlendMode.NORMAL)
+    assert group.bbox == base.bbox
+    assert reach.content_bbox(group) == clip.bbox
+    np.testing.assert_array_equal(render(psd, force), expected)
+
+
+def test_nested_isolated_groups_keep_clips_beyond_small_base(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    expected = render(psd, force)
+    base_and_clips = list(psd)[1:]
+    inner = psd.create_group(base_and_clips, name="inner", blend_mode=BlendMode.NORMAL)
+    outer = psd.create_group([inner], name="outer", blend_mode=BlendMode.NORMAL)
+    assert outer.bbox == base_and_clips[0].bbox
+    np.testing.assert_allclose(
+        render(psd, force).astype(float), expected.astype(float), atol=1
+    )
+
+
+def test_artboard_clips_isolated_group_with_clips_beyond_small_base(
+    force: bool,
+) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd.remove(psd[0])
+    full = render(psd, force)
+    base, clip = psd[0], psd[1]
+    inner = psd.create_group([base, clip], name="inner", blend_mode=BlendMode.NORMAL)
+    wrapper = psd.create_group([inner], name="board", blend_mode=BlendMode.NORMAL)
+    rect = Descriptor(classID=b"FRct")
+    rect[b"Left"] = Double(4.0)
+    rect[b"Top "] = Double(4.0)
+    rect[b"Rght"] = Double(28.0)
+    rect[b"Btom"] = Double(28.0)
+    ab_data = Descriptor(classID=b"artb")
+    ab_data[b"artboardRect"] = rect
+    wrapper.tagged_blocks.set_data(Tag.ARTBOARD_DATA1, ab_data)
+    artboard = Artboard._move(wrapper)
+    assert reach.content_bbox(artboard) == (4, 4, 28, 28)
+    actual = render(psd, force)
+    # Inside the artboard (including outside the small base), the clip paints normally.
+    np.testing.assert_array_equal(actual[4:28, 4:28], full[4:28, 4:28])
+    # Outside the artboard stays transparent.
+    assert not actual[:4, :, 3].any()
+    assert not actual[28:, :, 3].any()
+    assert not actual[:, :4, 3].any()
+    assert not actual[:, 28:, 3].any()
+
+
+def test_isolated_group_small_base_mask_limits_clips(force: bool) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd.remove(psd[0])
+    base, clip = psd[0], psd[1]
+    mask = np.zeros((psd.height, psd.width), dtype=np.uint8)
+    mask[:, : psd.width // 2] = 255
+    base.create_mask(Image.fromarray(mask, mode="L"), top=0, left=0)
+    expected = render(psd, force)
+    group = psd.create_group([base, clip], name="masked", blend_mode=BlendMode.NORMAL)
+    assert group.bbox == base.bbox
+    actual = render(psd, force)
+    np.testing.assert_array_equal(actual, expected)
+    # Left half paints even outside the small base; right half is masked out.
+    assert actual[0, 0, 3] == 255
+    assert not actual[:, psd.width // 2 :, 3].any()
+
+
+def test_paint_bbox_clips_beyond_bbox_controls(force: bool) -> None:
+    del force
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    base, clip = psd[1], psd[2]
+    assert reach.clips_beyond_bbox(base)
+    assert reach.paint_bbox(base, {}) == clip.bbox
+
+    # Hidden clips do not widen paint_bbox.
+    clip.visible = False
+    assert reach.paint_bbox(base, {}) == base.bbox
+    clip.visible = True
+
+    # Grouped clips do not widen paint_bbox.
+    base.tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 1)
+    assert not reach.clips_beyond_bbox(base)
+    assert reach.paint_bbox(base, {}) == base.bbox
+    base.tagged_blocks.set_data(Tag.BLEND_CLIPPING_ELEMENTS, 0)
+
+    # Transparency Shapes Layer on does not widen paint_bbox.
+    base.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1)
+    assert not reach.clips_beyond_bbox(base)
+    assert reach.paint_bbox(base, {}) == base.bbox
+
+
+def test_isolated_group_adjustment_reaches_clips_beyond_small_base(
+    force: bool,
+) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd.remove(psd[0])
+    base, clip = psd[0], psd[1]
+    group = psd.create_group([base, clip], name="isolated", blend_mode=BlendMode.NORMAL)
+    # A fill below 100% isolates the adjustment, which then follows the group's shape.
+    group.tagged_blocks.set_data(Tag.BLEND_FILL_OPACITY, 128)
+    invert = group.create_pixel_layer(
+        Image.new("RGBA", psd.size, (0, 0, 0, 255)), name="invert", top=0, left=0
+    )
+    invert.tagged_blocks.set_data(Tag.INVERT)
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    psd = PSDImage.open(buffer)
+    reopened = psd[0]
+    assert isinstance(reopened, Group)
+    reopened_invert = reopened[-1]
+    assert reopened_invert.kind == "invert"
+
+    inverted = render(psd, force)
+    reopened_invert.visible = False
+    plain = render(psd, force)
+    left, top, right, bottom = base.bbox
+    assert not (left <= 1 < right and top <= 1 < bottom)
+    for y, x in [((top + bottom) // 2, (left + right) // 2), (1, 1)]:
+        assert plain[y, x, 0] != 127
+        np.testing.assert_allclose(
+            inverted[y, x, :3].astype(int), 255 - plain[y, x, :3].astype(int), atol=1
+        )
