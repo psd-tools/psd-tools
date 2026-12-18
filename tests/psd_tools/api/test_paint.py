@@ -176,3 +176,33 @@ def test_a_book_survives_a_write_in_another_space() -> None:
     layer.color = Color((1, 0, 0), "rgb", book)
     assert layer.color.space == "cmyk"
     assert layer.color.book == book
+
+
+def test_an_unbooked_color_clears_the_book_of_the_same_channels() -> None:
+    layer = _fill(_FILL_RGB)
+    book = Book("b", "n", 3, b"k")
+    layer.color = Color((0.1, 0.2, 0.3), "rgb", book)
+    revision = layer._psd.revision
+    layer.color = Color.rgb(0.1, 0.2, 0.3)
+    assert layer.color.book is None
+    assert layer._psd.revision == revision + 1
+
+
+def test_a_plain_tuple_of_the_same_channels_keeps_the_book() -> None:
+    layer = _fill(_FILL_RGB)
+    book = Book("b", "n", 3, b"k")
+    layer.color = Color((0.1, 0.2, 0.3), "rgb", book)
+    layer.color = (0.1, 0.2, 0.3)
+    assert layer.color.book == book
+
+
+def test_equality_includes_the_book_between_colors_only() -> None:
+    book = Book("b", "n", 3, b"k")
+    spot = Color((0.1, 0.2, 0.3), "rgb", book)
+    assert spot != Color.rgb(0.1, 0.2, 0.3)
+    assert spot == (0.1, 0.2, 0.3)
+
+
+def test_to_clamps_out_of_range_channels() -> None:
+    assert Color.rgb(-1, 0, 0).to("cmyk") == (0.0, 0.0, 0.0, 1.0)
+    assert Color.rgb(2, 0.5, 0).to("rgb") == (2.0, 0.5, 0.0)

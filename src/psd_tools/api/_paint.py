@@ -161,7 +161,7 @@ def write_color(color_mode: ColorMode, data: Descriptor | None, value: Any) -> N
     if (
         current is not None
         and tuple(values) == tuple(current)
-        and (values.book is None or values.book == current.book)
+        and (not isinstance(value, Color) or values.book == current.book)
     ):
         return
     native = tuple(values) if keys == _RGB_FLOAT_KEYS else _native_values(space, values)

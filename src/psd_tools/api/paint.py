@@ -67,7 +67,8 @@ class Color(tuple):
     - ``lab``: L* 0 to 100, then a and b signed, nominally -128 to 127.
     - ``hsb``: hue in degrees 0 to 360, then saturation and brightness 0 to 1.
 
-    A colour compares equal to the plain tuple of its channels. It has no alpha;
+    A colour compares equal to the plain tuple of its channels, and to another
+    colour of the same space and book. It has no alpha;
     opacity is a separate property wherever Photoshop has one.
 
     Conversion with :py:meth:`to` uses fixed formulas with no ICC profile, so
@@ -152,10 +153,13 @@ class Color(tuple):
             return self
         if space not in self._LENGTHS:
             raise ValueError(f"Unknown color space {space!r}")
-        return Color(_from_rgb(space, _to_rgb(self)), space)
+        rgb = tuple(min(1.0, max(0.0, v)) for v in _to_rgb(self))
+        return _from_rgb(space, (rgb[0], rgb[1], rgb[2]))
 
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, Color) and other.space != self.space:
+        if isinstance(other, Color) and (
+            other.space != self.space or other.book != self.book
+        ):
             return False
         return tuple.__eq__(self, other)
 
