@@ -147,6 +147,10 @@ _ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
         },
     ),
     "ChannelMixer": (13, {"monochrome": True, "coefficients": [[1] * 5] * 4}),
+    "SelectiveColor": (
+        18,
+        {"method": 1, "corrections": {"reds": (1, 2, 3, 4), "blacks": (5, 6, 7, 8)}},
+    ),
     "PhotoFilter": (12, {"density": 60, "luminosity": False}),
     "GradientMap": (
         19,
