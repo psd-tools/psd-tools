@@ -77,6 +77,9 @@ _HUE_SETTINGS = (_HUE_SHIFT_RANGE, _HUE_PERCENT_RANGE, _HUE_PERCENT_RANGE)
 _COLORIZE_SETTINGS = (_HUE_SHIFT_RANGE, _COLORIZE_SATURATION_RANGE, _HUE_PERCENT_RANGE)
 _HUE_RANGE_COUNT = 6
 _HUE_MIDPOINT_BYTES = 36  # six (hue, 100, 50) triples open `unknown`
+_MIXER_RANGE = (-200, 200)  # Photoshop limits the constant too
+_MIXER_COLUMNS = 5  # four input channels, then the constant
+_MIXER_ROWS = 4
 
 
 _FLOAT32_MAX = 3.4e38
@@ -213,6 +216,33 @@ def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
         CurvesExtraItem(channel, points)  # type: ignore[call-arg, arg-type]
         for channel, points in zip(channels, stored, strict=True)
     ]
+
+
+def _mixer_values(data: Any) -> list[int]:
+    """Return the matrix as stored: the first row in its field, the rest in `unknown`."""
+    count = min(len(data.unknown) // 2, _MIXER_COLUMNS * (_MIXER_ROWS - 1))
+    return [*data.data, *struct.unpack(f">{count}h", data.unknown[: count * 2])]
+
+
+def _set_mixer_coefficients(layer: AdjustmentLayer, value: Any) -> None:
+    """Write every row of the matrix; bytes past the matrix in `unknown` stay."""
+    data = _require(layer._data, "channel mixer")
+    stored = _mixer_values(data)
+    rows = len(stored) // _MIXER_COLUMNS
+    try:
+        entries = list(value)
+    except TypeError:
+        raise TypeError(f"Cannot write {value!r} as channel mixer rows") from None
+    if len(entries) != rows:
+        raise ValueError(f"Cannot write {value!r}: need {rows} rows")
+    staged: list[int] = []
+    for entry in entries:
+        for number in _ints(entry, "channel mixer", _MIXER_COLUMNS):
+            # A loop, not a generator, keeps clamp()'s warning on the caller.
+            staged.append(int(clamp(number, _MIXER_RANGE, "channel mixer")))
+    tail = staged[_MIXER_COLUMNS:]
+    data.data[:] = staged[:_MIXER_COLUMNS]
+    data.unknown = struct.pack(f">{len(tail)}h", *tail) + data.unknown[len(tail) * 2 :]
 
 
 def _level_channels(layer: AdjustmentLayer) -> range:
@@ -1003,19 +1033,55 @@ class PhotoFilter(AdjustmentLayer):
 
 @register(Tag.CHANNEL_MIXER)
 class ChannelMixer(AdjustmentLayer):
-    """Channel mixer adjustment."""
+    """Channel mixer adjustment.
+
+    Every property is settable. A coefficient outside -200 to 200 is limited to it
+    with a :py:class:`UserWarning`.
+    """
 
     _kind = "channelmixer"
     _rendered = False
 
     @property
-    def monochrome(self) -> int | None:
-        """Monochrome setting, or `None` if not set."""
-        return None if self._data is None else self._data.monochrome
+    def monochrome(self) -> bool | None:
+        """Monochrome setting.
+
+        :return: `bool`, or `None` if the block is absent
+        """
+        return None if self._data is None else bool(self._data.monochrome)
+
+    @monochrome.setter
+    @_mutates(settings=True)
+    def monochrome(self, value: bool) -> None:
+        _set_struct_flag(self._data, "monochrome", value)
 
     @property
+    def coefficients(self) -> list[list[int]] | None:
+        """Channel mixer coefficients, one row per output channel.
+
+        Rows and columns follow the document's channel order, and the last column
+        is the constant. In RGB the fourth column and the fourth row are unused, and
+        monochrome reads the first row only.
+
+        :return: `list` of four rows of five `int`, or `None` if the block is absent
+        """
+        if self._data is None:
+            return None
+        values = _mixer_values(self._data)
+        return [
+            values[start : start + _MIXER_COLUMNS]
+            for start in range(0, len(values) - _MIXER_COLUMNS + 1, _MIXER_COLUMNS)
+        ]
+
+    @coefficients.setter
+    @_mutates(settings=True)
+    def coefficients(self, value: list) -> None:
+        _set_mixer_coefficients(self, value)
+
+    @property
+    @deprecated_getter("coefficients")
     def data(self) -> list | None:
-        """Channel mixer coefficients, or `None` if not set."""
+        """Coefficients of the first output channel, or `None` if not set."""
         return None if self._data is None else self._data.data
 
 

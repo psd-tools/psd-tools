@@ -277,8 +277,13 @@ def test_photo_filter(psd: PSDImage) -> None:
 def test_channel_mixer(psd: PSDImage) -> None:
     layer = psd[13]
     assert isinstance(layer, adjustments.ChannelMixer)
-    assert layer.monochrome == 0
-    assert layer.data == [100, 0, 0, 0, 0]
+    assert layer.monochrome is False
+    coefficients = layer.coefficients
+    assert coefficients is not None
+    assert len(coefficients) == 4
+    assert coefficients[0] == [100, 0, 0, 0, 0]
+    with pytest.deprecated_call(match="ChannelMixer.data"):
+        assert layer.data == [100, 0, 0, 0, 0]
 
 
 def test_color_lookup(psd: PSDImage) -> None:
@@ -375,7 +380,7 @@ _STRUCT_GETTERS = [
         12,
         ("xyz", "color_space", "color_components", "density", "luminosity"),
     ),
-    (13, ("monochrome", "data")),
+    (13, ("monochrome", "coefficients")),
     (16, ("posterize",)),
     (17, ("threshold",)),
     (18, ("method", "data")),
