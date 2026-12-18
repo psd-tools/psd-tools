@@ -4,6 +4,10 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [api] Add ``Color``, an immutable tuple of channels tagged with its colour space (``rgb``,
+  ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
+  returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
+  native units. (#1316)
 - [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
   Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
   instead of being applied. (#1302, #1309)

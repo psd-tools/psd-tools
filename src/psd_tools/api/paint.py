@@ -1,0 +1,207 @@
+"""Value types for colour.
+
+A :py:class:`Color` is an immutable tuple of channels tagged with its colour space.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from numbers import Real
+from typing import Any, ClassVar, Literal, Self
+
+from psd_tools.color_convert import (
+    cmyk_to_rgb,
+    gray_to_rgb,
+    hsb_to_rgb,
+    lab_to_rgb,
+    rgb_to_cmyk,
+    rgb_to_grayscale,
+    rgb_to_hsb,
+    rgb_to_lab,
+)
+
+__all__ = ["Book", "Color", "Space"]
+
+Space = Literal["rgb", "cmyk", "gray", "lab", "hsb"]
+
+
+@dataclass(frozen=True)
+class Book:
+    """Swatch book entry that names a spot colour."""
+
+    book: str
+    """Name of the swatch book."""
+    name: str
+    """Name of the colour in the book."""
+    id: int
+    """Numeric id of the book."""
+    key: bytes
+    """Key of the colour in the book."""
+
+    def __post_init__(self) -> None:
+        for label, value in (("book", self.book), ("name", self.name)):
+            if not isinstance(value, str):
+                raise TypeError(f"Book {label} must be str, not {value!r}")
+            try:
+                value.encode("utf-16-be")
+            except UnicodeEncodeError:
+                raise ValueError(f"Book {label} cannot be encoded as UTF-16") from None
+        if isinstance(self.id, bool) or not isinstance(self.id, int):
+            raise TypeError(f"Book id must be int, not {self.id!r}")
+        if not -(2**31) <= self.id < 2**31:
+            raise ValueError("The book id does not fit a 32-bit integer")
+        if not isinstance(self.key, bytes):
+            raise TypeError(f"Book key must be bytes, not {self.key!r}")
+
+
+class Color(tuple):
+    r"""
+    Immutable colour: a tuple of float channels and the :py:attr:`space` they are in.
+
+    Channel units by space:
+
+    - ``rgb``: red, green, blue, each 0 to 1.
+    - ``cmyk``: cyan, magenta, yellow, black as ink amount, each 0 to 1; 0 is no ink.
+    - ``gray``: luminance 0 to 1; 1 is white.
+    - ``lab``: L* 0 to 100, then a and b signed, nominally -128 to 127.
+    - ``hsb``: hue in degrees 0 to 360, then saturation and brightness 0 to 1.
+
+    A colour compares equal to the plain tuple of its channels. It has no alpha;
+    opacity is a separate property wherever Photoshop has one.
+
+    Conversion with :py:meth:`to` uses fixed formulas with no ICC profile, so
+    the result can differ from Photoshop's, which follows the document's colour
+    settings, and a round trip is not exact.
+    """
+
+    space: Space
+    """Colour space of the channels."""
+    book: Book | None
+    """Swatch book entry when the colour is a spot colour, else `None`."""
+
+    _LENGTHS: ClassVar[dict[str, int]] = {
+        "rgb": 3,
+        "cmyk": 4,
+        "gray": 1,
+        "lab": 3,
+        "hsb": 3,
+    }
+
+    def __new__(
+        cls, channels: Iterable[float], space: Space, book: Book | None = None
+    ) -> Self:
+        """Build a colour from *channels* in *space*; prefer the named constructors."""
+        length = cls._LENGTHS.get(space)
+        if length is None:
+            raise ValueError(f"Unknown color space {space!r}")
+        if isinstance(channels, (str, bytes)):
+            raise TypeError(f"Cannot read {channels!r} as color channels")
+        values: list[float] = []
+        for item in channels:
+            if isinstance(item, bool) or not isinstance(item, Real):
+                raise TypeError(f"Cannot use {item!r} as a color channel")
+            try:
+                values.append(float(item))
+            except OverflowError:
+                raise ValueError("A color channel must be finite") from None
+        if len(values) != length:
+            raise ValueError(f"A {space} color needs {length} channels")
+        if not all(v - v == 0 for v in values):
+            raise ValueError("A color channel must be finite")
+        if book is not None and not isinstance(book, Book):
+            raise TypeError(f"Cannot use {book!r} as a swatch book entry")
+        self = super().__new__(cls, values)
+        object.__setattr__(self, "space", space)
+        object.__setattr__(self, "book", book)
+        return self
+
+    @classmethod
+    def rgb(cls, r: float, g: float, b: float) -> Self:
+        """RGB colour, each channel 0 to 1."""
+        return cls((r, g, b), "rgb")
+
+    @classmethod
+    def from_8bit(cls, r: int, g: int, b: int) -> Self:
+        """RGB colour from channels 0 to 255."""
+        return cls((r / 255.0, g / 255.0, b / 255.0), "rgb")
+
+    @classmethod
+    def cmyk(cls, c: float, m: float, y: float, k: float) -> Self:
+        """CMYK colour as ink amounts, each 0 to 1."""
+        return cls((c, m, y, k), "cmyk")
+
+    @classmethod
+    def gray(cls, value: float) -> Self:
+        """Grey colour as luminance 0 to 1, where 1 is white."""
+        return cls((value,), "gray")
+
+    @classmethod
+    def lab(cls, lightness: float, a: float, b: float) -> Self:
+        """CIE L*a*b* colour in native units: L 0 to 100, a and b signed."""
+        return cls((lightness, a, b), "lab")
+
+    @classmethod
+    def hsb(cls, hue: float, saturation: float, brightness: float) -> Self:
+        """HSB colour: hue in degrees, saturation and brightness 0 to 1."""
+        return cls((hue, saturation, brightness), "hsb")
+
+    def to(self, space: Space) -> Color:
+        """Return the colour in *space*; a conversion drops its :py:attr:`book`."""
+        if space == self.space:
+            return self
+        if space not in self._LENGTHS:
+            raise ValueError(f"Unknown color space {space!r}")
+        return Color(_from_rgb(space, _to_rgb(self)), space)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Color) and other.space != self.space:
+            return False
+        return tuple.__eq__(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    __hash__ = tuple.__hash__
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("A Color is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("A Color is immutable")
+
+    def __getnewargs__(self) -> tuple[Any, ...]:  # type: ignore[override]
+        return (tuple(self), self.space, self.book)
+
+    def __repr__(self) -> str:
+        channels = ", ".join(repr(v) for v in self)
+        return f"Color.{self.space}({channels})"
+
+
+def _to_rgb(color: Color) -> tuple[float, float, float]:
+    match color.space:
+        case "rgb":
+            return (color[0], color[1], color[2])
+        case "cmyk":
+            return cmyk_to_rgb(*color)
+        case "gray":
+            return gray_to_rgb(color[0])
+        case "lab":
+            return lab_to_rgb(*color)
+        case _:
+            return hsb_to_rgb(color[0] / 360.0, color[1], color[2])
+
+
+def _from_rgb(space: str, rgb: tuple[float, float, float]) -> Color:
+    match space:
+        case "rgb":
+            return Color(rgb, "rgb")
+        case "cmyk":
+            return Color(rgb_to_cmyk(*rgb), "cmyk")
+        case "gray":
+            return Color((rgb_to_grayscale(*rgb),), "gray")
+        case "lab":
+            return Color(rgb_to_lab(*rgb), "lab")
+        case _:
+            hue, saturation, brightness = rgb_to_hsb(*rgb)
+            return Color((hue * 360.0, saturation, brightness), "hsb")

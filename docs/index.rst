@@ -46,6 +46,7 @@ Check out the :doc:`usage` documentation for more examples, and
     reference/psd_tools.api.effects
     reference/psd_tools.api.layers
     reference/psd_tools.api.mask
+    reference/psd_tools.api.paint
     reference/psd_tools.api.protocols
     reference/psd_tools.api.shape
     reference/psd_tools.api.smart_object
