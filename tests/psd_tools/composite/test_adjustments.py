@@ -451,6 +451,7 @@ def _device_link(
     width: int = 2,
     matrix: bytes = b"",
     b_curves: bytes = b"",
+    m_curves: bytes = b"",
 ) -> bytes:
     """An RGB link profile whose ``A2B0`` is a lutAToB of A curves, CLUT, matrix, B curves."""
     grid = clut.shape[0]
@@ -463,13 +464,16 @@ def _device_link(
     head = 32
     b_off = head if b_curves else 0
     m_off = head + len(b_curves) if matrix else 0
-    a_off = head + len(b_curves) + len(matrix) if curves else 0
-    c_off = head + len(b_curves) + len(matrix) + len(curves)
+    mc_off = head + len(b_curves) + len(matrix) if m_curves else 0
+    after = len(b_curves) + len(matrix) + len(m_curves)
+    a_off = head + after if curves else 0
+    c_off = head + after + len(curves)
     element = (
         b"mAB \0\0\0\0\x03\x03\0\0"
-        + struct.pack(">5I", b_off, m_off, 0, c_off, a_off)
+        + struct.pack(">5I", b_off, m_off, mc_off, c_off, a_off)
         + b_curves
         + matrix
+        + m_curves
         + curves
         + clut_block
     )
@@ -620,13 +624,14 @@ def test_a_lookup_profile_the_compositor_cannot_read_is_not_drawn() -> None:
 def test_colorlookup_keeps_an_extreme_parametric_curve_finite() -> None:
     values = struct.pack(">3i", 255 * 65536, 1000 * 65536, 0)
     curve = struct.pack(">4sIHH", b"para", 0, 1, 0) + values
-    identity = struct.pack(">12i", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    # 1000 ** 255 overflows; its zero off-diagonal matrix terms must not make NaN.
+    identity = struct.pack(">12i", 65536, 0, 0, 0, 65536, 0, 0, 0, 65536, 0, 0, 0)
     link = _parse_device_link(
-        _device_link(_identity_clut(2), matrix=identity, b_curves=curve * 3)
+        _device_link(_identity_clut(2), matrix=identity, m_curves=curve * 3)
     )
     assert link is not None
     out = link(np.full((1, 1, 3), 1.0, dtype=np.float32))
-    assert np.isfinite(out).all()
+    np.testing.assert_allclose(out[0, 0], 1.0)
 
 
 def test_colorlookup_rejects_stages_that_share_a_block() -> None:
