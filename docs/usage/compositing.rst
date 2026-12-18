@@ -84,8 +84,16 @@ Adjustment layers
 -----------------
 
 Brightness/contrast, levels, curves, exposure, hue/saturation, black and white,
-invert, posterize and threshold are applied. Other adjustment layers are skipped.
-Black and white approximates its tint and leaves CMYK and grayscale unchanged.
+invert, posterize, threshold and color lookup are applied. Other adjustment layers
+are skipped. Black and white approximates its tint and leaves CMYK and grayscale
+unchanged. Color lookup draws from the profile stored with the layer.
+
+Dithering
+---------
+
+Photoshop's dither option, on gradients and on color lookup, is not drawn. Photoshop
+adds a small noise to hide banding, so a render can differ from the stored preview by
+a level or so at single pixels. The ``dither`` setting is still read and written.
 
 Type layers draw the pixels Photoshop stored with them; text is not rendered.
 
