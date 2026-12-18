@@ -615,3 +615,24 @@ def test_a_lookup_profile_the_compositor_cannot_read_is_not_drawn() -> None:
     assert layer._drawable()
     layer._data[b"profile"].value = b"not a profile"
     assert not layer._drawable()
+
+
+def test_colorlookup_keeps_an_extreme_parametric_curve_finite() -> None:
+    values = struct.pack(">3i", 255 * 65536, 1000 * 65536, 0)
+    curve = struct.pack(">4sIHH", b"para", 0, 1, 0) + values
+    identity = struct.pack(">12i", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    link = _parse_device_link(
+        _device_link(_identity_clut(2), matrix=identity, b_curves=curve * 3)
+    )
+    assert link is not None
+    out = link(np.full((1, 1, 3), 1.0, dtype=np.float32))
+    assert np.isfinite(out).all()
+
+
+def test_colorlookup_rejects_stages_that_share_a_block() -> None:
+    profile = bytearray(_device_link(_identity_clut(2), curves=b"\0" * 0))
+    element = 128 + 16
+    # Point the A curves at the CLUT block the helper wrote.
+    clut_off = struct.unpack_from(">I", profile, element + 12 + 12)[0]
+    struct.pack_into(">I", profile, element + 12 + 16, clut_off)
+    assert _parse_device_link(bytes(profile)) is None

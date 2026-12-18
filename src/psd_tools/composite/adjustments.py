@@ -860,12 +860,14 @@ def _parametric_curve(
                 y = np.where(x >= d, np.power(a * x + b, g), c * x)
             else:
                 y = np.where(x >= d, np.power(a * x + b, g) + e, c * x + f)
-        return np.nan_to_num(y).astype(np.float32)
+        # Curves map [0, 1] to [0, 1]; keep an extreme parameter from reaching inf.
+        y = np.nan_to_num(y, nan=0.0, posinf=1.0, neginf=0.0)
+        return np.clip(y, 0.0, 1.0).astype(np.float32)
 
     return curve
 
 
-def _icc_curve(data: bytes, offset: int) -> tuple[Callable, int]:
+def _icc_curve(data: bytes | memoryview, offset: int) -> tuple[Callable, int]:
     """Parse a ``curv`` or ``para`` element; return its function and padded size."""
     kind = data[offset : offset + 4]
     if kind == b"curv":
@@ -881,7 +883,9 @@ def _icc_curve(data: bytes, offset: int) -> tuple[Callable, int]:
     raise ValueError(f"unsupported curve {kind!r}")
 
 
-def _icc_curves(data: bytes, offset: int, count: int = 3) -> list[Callable]:
+def _icc_curves(
+    data: bytes | memoryview, offset: int, count: int = 3
+) -> list[Callable]:
     curves = []
     for _ in range(count):
         fn, size = _icc_curve(data, offset)
@@ -890,13 +894,14 @@ def _icc_curves(data: bytes, offset: int, count: int = 3) -> list[Callable]:
     return curves
 
 
-def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | None:
+def _parse_device_link(raw: bytes) -> Callable[[np.ndarray], np.ndarray] | None:
     """Build the RGB to RGB function of a profile's ``A2B0`` lutAToB element.
 
     Returns `None` for a profile this renderer cannot evaluate.
     """
-    if profile[12:24] != b"linkRGB RGB ":
+    if raw[12:24] != b"linkRGB RGB ":
         return None
+    profile = memoryview(raw)
     try:
         (count,) = struct.unpack_from(">I", profile, _ICC_HEADER)
         for i in range(count):
@@ -915,6 +920,9 @@ def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | N
         off_b, off_matrix, off_m, off_clut, off_a = struct.unpack_from(
             ">5I", profile, off + 12
         )
+        stages = [o for o in (off_b, off_matrix, off_m, off_clut, off_a) if o]
+        if len(set(stages)) != len(stages):
+            return None  # overlapping stages would decode one block several times
         curves_a = _icc_curves(profile, off + off_a) if off_a else None
         curves_m = _icc_curves(profile, off + off_m) if off_m else None
         curves_b = _icc_curves(profile, off + off_b) if off_b else None
@@ -955,7 +963,7 @@ def _parse_device_link(profile: bytes) -> Callable[[np.ndarray], np.ndarray] | N
             x = x @ matrix[:3].T + matrix[3]
         if curves_b:
             x = curve(x, curves_b)
-        return np.clip(x, _0, _1).astype(np.float32, copy=False)
+        return np.clip(np.nan_to_num(x), _0, _1).astype(np.float32, copy=False)
 
     def apply(img: np.ndarray) -> np.ndarray:
         flat = img.reshape(-1, 3)
