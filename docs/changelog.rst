@@ -28,6 +28,8 @@ Changelog
   now settable, except other colors and gradient stops; a value outside Photoshop's range is
   clamped with a ``UserWarning``. Flags such as ``monochrome`` read as ``bool``; old ``data``
   getters warn. (#1270, #1273-#1282)
+- [api] ``ColorLookup`` reads its settings (``lookup_type``, ``lut_format``, ``lut_path``,
+  ``dither``); ``dither`` is settable, the lookup table is not. (#1270, #1285)
 
 - [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
   "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``

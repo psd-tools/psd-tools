@@ -691,6 +691,16 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
         False,
         [("adjustment", lambda p: setattr(p[8], "saturation", 40), _ADJUSTMENTS)],
     ),
+    "ColorLookup.dither": (
+        False,
+        [
+            (
+                "adjustment",
+                lambda p: setattr(p[1], "dither", False),
+                "adjustments/colorlookup_look.psd",
+            )
+        ],
+    ),
     "SolidColorFill.color": (
         True,
         [

@@ -121,6 +121,12 @@ def _require(data: Any, label: str) -> Any:
     return data
 
 
+def _enum_token(data: Any, key: bytes) -> str | None:
+    """Read the ``Enumerated`` at *key* as its stored token, or `None` if absent."""
+    token = getattr(None if data is None else data.get(key), "enum", None)
+    return token.decode("latin-1") if isinstance(token, bytes) else None
+
+
 def _as_int(value: Any, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"Cannot write {value!r} as an integer to {label}")
@@ -1162,11 +1168,55 @@ class ChannelMixer(AdjustmentLayer):
 
 @register(Tag.COLOR_LOOKUP)
 class ColorLookup(AdjustmentLayer):
-    """Color lookup adjustment."""
+    """Color lookup adjustment.
+
+    :py:attr:`dither` is settable. The lookup table itself is read-only.
+    """
 
     _kind = "colorlookup"
     _rendered = False
     _color_modes = (ColorMode.RGB,)
+
+    @property
+    def lookup_type(self) -> str | None:
+        """Kind of lookup, such as ``"3DLUT"``.
+
+        :return: `str`, or `None` if the block has no lookup
+        """
+        return _enum_token(self._data, b"lookupType")
+
+    @property
+    def lut_format(self) -> str | None:
+        """Format of the 3D lookup table file, such as ``"LUTFormat3DL"``.
+
+        :return: `str`, or `None` if the block has no lookup table
+        """
+        return _enum_token(self._data, b"LUTFormat")
+
+    @property
+    def lut_path(self) -> str | None:
+        """Path of the lookup table file the layer was loaded from.
+
+        :return: `str`, or `None` if the block has no lookup table
+        """
+        for key in (b"LUT3DFileName", b"Nm  "):
+            path = (get_scalar(self._data, key, str, None) or "").rstrip("\x00")
+            if path:
+                return path
+        return None
+
+    @property
+    def dither(self) -> bool | None:
+        """Whether the lookup dithers.
+
+        :return: `bool`, or `None` if the block has no lookup
+        """
+        return get_scalar(self._data, b"Dthr", bool, None)
+
+    @dither.setter
+    @_mutates(settings=True)
+    def dither(self, value: bool) -> None:
+        set_scalar(self._data, b"Dthr", value, bool)
 
 
 @register(Tag.INVERT)
