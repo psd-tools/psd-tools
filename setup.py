@@ -1,11 +1,84 @@
 #!/usr/bin/env python
 """Build script for the Cython extension."""
 
+import os
 import sys
 import sysconfig
+import warnings
 
 from Cython.Build import cythonize
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
+from setuptools.errors import CCompilerError, ExecError, PlatformError
+
+_BUILD_ERRORS = (CCompilerError, ExecError, PlatformError, ValueError)
+
+
+def _require_extensions() -> bool:
+    """Return True when failing to compile Cython extensions must be a hard error."""
+    return os.environ.get("CIBUILDWHEEL", "").lower() not in ("", "0", "false")
+
+
+class OptionalBuildExt(build_ext):
+    """Allow development installs to fall back to the pure-Python RLE codec.
+
+    When compiling an extension fails outside of ``cibuildwheel``, warn and
+    continue so contributors without a C compiler can still install and test
+    the package. Release builds under ``cibuildwheel`` keep failures fatal.
+    """
+
+    def run(self) -> None:
+        """Build extensions, tolerating compiler failures outside release builds."""
+        try:
+            super().run()
+        except _BUILD_ERRORS as exc:
+            if _require_extensions():
+                raise
+            warnings.warn(
+                f"Failed to build Cython extensions ({exc}); "
+                "falling back to the pure-Python RLE implementation.",
+                stacklevel=2,
+            )
+
+    def build_extension(self, ext: Extension) -> None:
+        """Build a single extension, warning instead of failing outside release builds."""
+        try:
+            super().build_extension(ext)
+        except _BUILD_ERRORS as exc:
+            if _require_extensions():
+                raise
+            warnings.warn(
+                f"Failed to build extension {ext.name!r} ({exc}); "
+                "falling back to the pure-Python RLE implementation.",
+                stacklevel=2,
+            )
+
+    def copy_extensions_to_source(self) -> None:
+        """Copy built extensions into the source tree, skipping any that were not built."""
+        build_py = self.get_finalized_command("build_py")
+        original_extensions = self.extensions
+        self.extensions = [
+            ext
+            for ext in original_extensions
+            if os.path.exists(self._get_inplace_equivalent(build_py, ext)[1])
+        ]
+        try:
+            super().copy_extensions_to_source()
+        finally:
+            self.extensions = original_extensions
+
+    def get_outputs(self) -> list[str]:
+        """Return only extension outputs that were actually built."""
+        return [path for path in super().get_outputs() if os.path.exists(path)]
+
+    def get_output_mapping(self) -> dict[str, str]:
+        """Return output mappings only for extension files that exist on disk."""
+        return {
+            dest: src
+            for dest, src in super().get_output_mapping().items()
+            if os.path.exists(src)
+        }
+
 
 # Free-threaded Python (cp314t) does not support the Limited API / stable ABI.
 # Each cp314t version needs its own version-specific wheel.
@@ -32,4 +105,8 @@ extensions = [
 ]
 
 
-setup(ext_modules=cythonize(extensions))
+if __name__ == "__main__":
+    setup(
+        ext_modules=cythonize(extensions),
+        cmdclass={"build_ext": OptionalBuildExt},
+    )
