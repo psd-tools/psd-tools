@@ -266,7 +266,7 @@ ContentBBoxes = dict[int, tuple[int, int, int, int]]
 
 
 def clips_beyond_bbox(layer: Layer) -> bool:
-    """Whether the layer's clips can paint outside its own box (#1212, #1217)."""
+    """Whether the layer's clips can paint outside its own box."""
     return (
         layer.kind == "pixel"
         and layer.tagged_blocks.get_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1) == 0
@@ -308,7 +308,7 @@ def content_bbox(
     box can only grow and never move. Clipping children are normally bounded
     by the base layer they clip to, except when :py:func:`clips_beyond_bbox`
     holds, in which case :py:func:`paint_bbox` counts their extents through
-    the base child (#1217).
+    the base child.
 
     Visibility is read the way ``Group.bbox`` reads it and not the way
     ``layer_filter`` does, so a child the filter excludes is measured here, as

@@ -14,9 +14,8 @@ Changelog
 - [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
   ``alpha`` other than the default. It used to ignore them and return the stored preview.
   (#1221)
-- [fix] Isolated groups now preserve independent clip layers outside a smaller pixel base when
-  Transparency Shapes Layer is off, extending ``reach.paint_bbox()`` and group shape coverage
-  while keeping ``Group.bbox`` unchanged. (#1217)
+- [fix] Clips outside a smaller pixel base are no longer dropped in an isolated group when
+  Transparency Shapes Layer is off. (#1217, #1233)
 
 1.28.0 (2026-12-11)
 -------------------

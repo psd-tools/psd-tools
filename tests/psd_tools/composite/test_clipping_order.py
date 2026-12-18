@@ -4,6 +4,7 @@ The repository's MIT LICENSE applies to these self-authored fixtures.
 """
 
 import copy
+import io
 from typing import Any, Literal
 
 import numpy as np
@@ -758,3 +759,39 @@ def test_paint_bbox_clips_beyond_bbox_controls(force: bool) -> None:
     base.tagged_blocks.set_data(Tag.TRANSPARENCY_SHAPES_LAYER, 1)
     assert not reach.clips_beyond_bbox(base)
     assert reach.paint_bbox(base, {}) == base.bbox
+
+
+def test_isolated_group_adjustment_reaches_clips_beyond_small_base(
+    force: bool,
+) -> None:
+    psd = PSDImage.open(
+        full_name("clipping-order/clipping-independent-no-shapes-small.psd")
+    )
+    psd.remove(psd[0])
+    base, clip = psd[0], psd[1]
+    group = psd.create_group([base, clip], name="isolated", blend_mode=BlendMode.NORMAL)
+    # A fill below 100% isolates the adjustment, which then follows the group's shape.
+    group.tagged_blocks.set_data(Tag.BLEND_FILL_OPACITY, 128)
+    invert = group.create_pixel_layer(
+        Image.new("RGBA", psd.size, (0, 0, 0, 255)), name="invert", top=0, left=0
+    )
+    invert.tagged_blocks.set_data(Tag.INVERT)
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    psd = PSDImage.open(buffer)
+    reopened = psd[0]
+    assert isinstance(reopened, Group)
+    reopened_invert = reopened[-1]
+    assert reopened_invert.kind == "invert"
+
+    inverted = render(psd, force)
+    reopened_invert.visible = False
+    plain = render(psd, force)
+    left, top, right, bottom = base.bbox
+    assert not (left <= 1 < right and top <= 1 < bottom)
+    for y, x in [((top + bottom) // 2, (left + right) // 2), (1, 1)]:
+        assert plain[y, x, 0] != 127
+        np.testing.assert_allclose(
+            inverted[y, x, :3].astype(int), 255 - plain[y, x, :3].astype(int), atol=1
+        )
