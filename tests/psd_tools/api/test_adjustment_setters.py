@@ -1945,3 +1945,95 @@ def test_a_color_element_that_cannot_hold_a_float_is_refused_whole(
     with pytest.raises(ValueError):
         layer.color = (0.1, 0.2, 0.3)
     assert repr(layer._data) == before
+
+
+_LOOKUP = "adjustments/colorlookup_look.psd"
+_LOOKUP_PRESET = "Soft_Warming.look"
+_COLOR_LOOKUP = 14
+
+
+def _lookup_in(psd: PSDImage) -> Any:
+    return psd[1]
+
+
+def _lookup() -> Any:
+    return _lookup_in(PSDImage.open(full_name(_LOOKUP)))
+
+
+def test_the_lookup_is_what_photoshop_stored() -> None:
+    layer = _lookup()
+    assert isinstance(layer, adjustments.ColorLookup)
+    assert layer.lookup_type == "3DLUT"
+    assert layer.lut_format == "LUTFormatLOOK"
+    assert layer.lut_path is not None
+    assert layer.lut_path.endswith("/" + _LOOKUP_PRESET)
+    assert layer.dither is True
+
+
+def test_a_lookup_without_settings_reads_as_none() -> None:
+    layer = _at(_open(), _COLOR_LOOKUP)
+    assert isinstance(layer, adjustments.ColorLookup)
+    assert len(layer._data) == 0
+    assert (layer.lookup_type, layer.lut_format, layer.lut_path, layer.dither) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_the_dither_round_trips_and_changes_one_byte() -> None:
+    psd = PSDImage.open(full_name(_LOOKUP))
+    before = _lookup_in(psd).low_level.tagged_blocks.tobytes()
+    _lookup_in(psd).dither = False
+    reopened = _reopen(psd)
+    after = _lookup_in(reopened).low_level.tagged_blocks.tobytes()
+    assert _lookup_in(reopened).dither is False
+    assert len(after) == len(before)
+    assert sum(a != b for a, b in zip(before, after, strict=True)) == 1
+    assert _lookup_in(reopened).lut_path == _lookup_in(psd).lut_path
+
+
+def test_the_dither_setter_keeps_the_lookup_data() -> None:
+    layer = _lookup()
+    stored = {key: layer._data[key] for key in layer._data}
+    layer.dither = False
+    assert list(layer._data) == list(stored)
+    assert all(layer._data[key] is value for key, value in stored.items())
+
+
+def test_a_lookup_dither_edit_counts_without_a_stale_preview() -> None:
+    psd = PSDImage.open(full_name(_LOOKUP))
+    revision = psd.revision
+    _lookup_in(psd).dither = False
+    assert psd.revision > revision
+    assert not psd.is_updated()
+
+
+def test_the_dither_needs_a_lookup() -> None:
+    psd = _open()
+    layer = _at(psd, _COLOR_LOOKUP)
+    before = layer.low_level.tagged_blocks.tobytes()
+    revision = psd.revision
+    with pytest.raises(ValueError, match="Dthr"):
+        layer.dither = True
+    assert layer.low_level.tagged_blocks.tobytes() == before
+    assert psd.revision == revision
+
+
+def test_an_invalid_dither_leaves_the_lookup_untouched() -> None:
+    psd = PSDImage.open(full_name(_LOOKUP))
+    before = _lookup_in(psd).low_level.tagged_blocks.tobytes()
+    with pytest.raises(TypeError):
+        _lookup_in(psd).dither = "no"
+    assert _lookup_in(psd).low_level.tagged_blocks.tobytes() == before
+    assert _lookup_in(psd).dither is True
+
+
+def test_the_lookup_path_falls_back_to_the_name() -> None:
+    layer = _lookup()
+    path = layer.lut_path
+    del layer._data[b"LUT3DFileName"]
+    assert layer.lut_path == path
+    layer._data[b"Nm  "] = String("\x00")
+    assert layer.lut_path is None
