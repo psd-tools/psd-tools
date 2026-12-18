@@ -1,3 +1,4 @@
+import io
 import logging
 from collections.abc import Callable
 from typing import Any, Literal
@@ -6,6 +7,7 @@ import numpy as np
 import pytest
 
 from psd_tools.api import adjustments
+from psd_tools.api.layers import ADJUSTMENT_COLOR_MODES, AdjustmentLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite.adjustments import (
     _legacy_brightnesscontrast_lut,
@@ -17,7 +19,7 @@ from psd_tools.composite.adjustments import (
     apply_posterize,
     apply_threshold,
 )
-from psd_tools.constants import BlendMode, ColorMode
+from psd_tools.constants import BlendMode, ColorMode, Tag
 from psd_tools.psd.adjustments import Curves as CurvesData
 from psd_tools.psd.adjustments import HueSaturation as HueSaturationData
 
@@ -333,3 +335,94 @@ def test_adjustment_clipping() -> None:
     filename = "adjustments/adjustment_clipping"
     check_icc_composite_quality(filename, 0.0005)
     check_composite_quality(f"{filename}.psd", 0.0005, False)
+
+
+RGB, CMYK, GRAY = ColorMode.RGB, ColorMode.CMYK, ColorMode.GRAYSCALE
+
+# Modes in which Photoshop offers the adjustment; classes absent here accept every
+# mode the compositor handles.
+ADJUSTMENT_MODES = {
+    adjustments.Exposure: {GRAY, RGB},
+    adjustments.Vibrance: {RGB},
+    adjustments.HueSaturation: {CMYK, RGB},
+    adjustments.ColorBalance: {CMYK, RGB},
+    adjustments.BlackAndWhite: {RGB},
+    adjustments.PhotoFilter: {CMYK, RGB},
+    adjustments.ChannelMixer: {CMYK, RGB},
+    adjustments.ColorLookup: {RGB},
+    adjustments.SelectiveColor: {CMYK, RGB},
+}
+ALL_ADJUSTMENTS = [
+    cls
+    for cls in vars(adjustments).values()
+    if isinstance(cls, type)
+    and issubclass(cls, AdjustmentLayer)
+    and cls.__module__ == adjustments.__name__
+]
+
+
+@pytest.mark.parametrize("cls", ALL_ADJUSTMENTS, ids=lambda cls: cls.__name__)
+def test_adjustment_color_modes(cls: type[AdjustmentLayer]) -> None:
+    expected = ADJUSTMENT_MODES.get(cls, set(ADJUSTMENT_COLOR_MODES))
+    assert set(cls._color_modes) == expected
+
+
+def _forge(base: str, donor: str, old_tag: Tag, new_tag: Tag) -> PSDImage:
+    """Swap the adjustment of ``base`` for the ``new_tag`` block of ``donor``."""
+    donor_psd = PSDImage.open(full_name(f"adjustments/{donor}"))
+    donor_layer = next(
+        layer for layer in donor_psd.descendants() if isinstance(layer, AdjustmentLayer)
+    )
+    donor_block = donor_layer.tagged_blocks[new_tag]
+
+    psd = PSDImage.open(full_name(f"adjustments/{base}"))
+    for layer in psd.descendants():
+        if isinstance(layer, AdjustmentLayer):
+            del layer.tagged_blocks[old_tag]
+            layer.tagged_blocks[new_tag] = donor_block
+            layer.blend_mode = BlendMode.MULTIPLY
+
+    buf = io.BytesIO()
+    psd.save(buf)
+    buf.seek(0)
+    return PSDImage.open(buf)
+
+
+@pytest.mark.parametrize(
+    "base, donor, old_tag, new_tag, kind",
+    [
+        ("posterize_cmyk", "exposure_rgb", Tag.POSTERIZE, Tag.EXPOSURE, "exposure"),
+        (
+            "posterize_grayscale",
+            "huesaturation_rgb",
+            Tag.POSTERIZE,
+            Tag.HUE_SATURATION,
+            "huesaturation",
+        ),
+    ],
+)
+def test_unsupported_color_mode_is_skipped_before_blend(
+    base: str, donor: str, old_tag: Tag, new_tag: Tag, kind: str
+) -> None:
+    psd = _forge(f"{base}.psd", f"{donor}.psd", old_tag, new_tag)
+    layers = [
+        layer
+        for layer in psd.descendants()
+        if isinstance(layer, AdjustmentLayer) and layer.kind == kind
+    ]
+    assert layers
+    assert not any(layer._drawable() for layer in layers)
+
+    shown = np.asarray(psd.composite(force=True))
+    for layer in layers:
+        layer.visible = False
+    hidden = np.asarray(psd.composite(force=True))
+    assert np.array_equal(shown, hidden)
+
+
+def test_unsupported_color_mode_edit_keeps_preview() -> None:
+    psd = _forge("posterize_cmyk.psd", "exposure_rgb.psd", Tag.POSTERIZE, Tag.EXPOSURE)
+    for layer in psd.descendants():
+        if isinstance(layer, adjustments.Exposure):
+            layer.exposure = 1.5
+    assert not psd.is_updated()

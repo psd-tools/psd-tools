@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
+  Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
+  instead of being applied. (#1302, #1309)
 - [fix] ``repr(PSDImage)`` names the colour mode, ``mode=RGB``, rather than printing its number. (#1310)
 - [fix] ``composite()`` and a regenerated preview now draw ``BlackAndWhite`` adjustment layers in RGB.
   Tint is approximate; CMYK and grayscale are left as they are. (#1290)
