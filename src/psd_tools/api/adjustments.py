@@ -1174,8 +1174,23 @@ class ColorLookup(AdjustmentLayer):
     """
 
     _kind = "colorlookup"
-    _rendered = False
     _color_modes = (ColorMode.RGB,)
+
+    @property
+    def _profile(self) -> bytes | None:
+        """The device-link profile Photoshop renders from, if the layer stores one."""
+        raw = getattr(
+            None if self._data is None else self._data.get(b"profile"), "value", None
+        )
+        return raw if isinstance(raw, bytes) else None
+
+    def _drawable(self) -> bool:
+        if not super()._drawable():
+            return False
+        from psd_tools.composite.adjustments import _parse_device_link  # noqa: PLC0415
+
+        profile = self._profile
+        return profile is None or _parse_device_link(profile) is not None
 
     @property
     def lookup_type(self) -> str | None:
@@ -1207,14 +1222,14 @@ class ColorLookup(AdjustmentLayer):
 
     @property
     def dither(self) -> bool | None:
-        """Whether the lookup dithers.
+        """Whether the lookup dithers, which the compositor does not draw.
 
         :return: `bool`, or `None` if the block has no lookup
         """
         return get_scalar(self._data, b"Dthr", bool, None)
 
     @dither.setter
-    @_mutates(settings=True)
+    @_mutates(visual=False)
     def dither(self, value: bool) -> None:
         set_scalar(self._data, b"Dthr", value, bool)
 

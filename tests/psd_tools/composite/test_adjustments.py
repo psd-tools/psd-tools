@@ -1,5 +1,6 @@
 import io
 import logging
+import struct
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -11,7 +12,9 @@ from psd_tools.api.layers import ADJUSTMENT_COLOR_MODES, AdjustmentLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite.adjustments import (
     _legacy_brightnesscontrast_lut,
+    _parse_device_link,
     apply_blackandwhite,
+    apply_colorlookup,
     apply_curves,
     apply_exposure,
     apply_huesaturation,
@@ -426,3 +429,215 @@ def test_unsupported_color_mode_edit_keeps_preview() -> None:
         if isinstance(layer, adjustments.Exposure):
             layer.exposure = 1.5
     assert not psd.is_updated()
+
+
+# Color Lookup
+# Photoshop applies it in RGB only. Dither is a one-level noise that is not drawn.
+colorlookup_tests = {
+    "colorlookup_rgb": ACCURATE,
+    "colorlookup_16bits_rgb": ACCURATE,
+}
+
+
+@pytest.mark.parametrize("name", colorlookup_tests.keys())
+def test_colorlookup_composite_matches_the_stored_preview(name: str) -> None:
+    psd = PSDImage.open(full_name(f"adjustments/{name}.psd"))
+    composite_error(psd, colorlookup_tests[name], force=True)
+
+
+def _device_link(
+    clut: np.ndarray,
+    curves: bytes = b"",
+    width: int = 2,
+    matrix: bytes = b"",
+    b_curves: bytes = b"",
+    m_curves: bytes = b"",
+) -> bytes:
+    """An RGB link profile whose ``A2B0`` is a lutAToB of A curves, CLUT, matrix, B curves."""
+    grid = clut.shape[0]
+    if width == 2:
+        table = np.round(clut * 65535).astype(">u2").tobytes()
+    else:
+        table = np.round(clut * 255).astype("u1").tobytes()
+    clut_block = bytes([grid] * 3 + [0] * 13) + bytes([width, 0, 0, 0]) + table
+    clut_block += b"\0" * (-len(clut_block) % 4)
+    head = 32
+    b_off = head if b_curves else 0
+    m_off = head + len(b_curves) if matrix else 0
+    mc_off = head + len(b_curves) + len(matrix) if m_curves else 0
+    after = len(b_curves) + len(matrix) + len(m_curves)
+    a_off = head + after if curves else 0
+    c_off = head + after + len(curves)
+    element = (
+        b"mAB \0\0\0\0\x03\x03\0\0"
+        + struct.pack(">5I", b_off, m_off, mc_off, c_off, a_off)
+        + b_curves
+        + matrix
+        + m_curves
+        + curves
+        + clut_block
+    )
+    tag_at = 128 + 4 + 12
+    header = bytearray(128)
+    header[12:24] = b"linkRGB RGB "
+    return (
+        bytes(header)
+        + struct.pack(">I", 1)
+        + struct.pack(">4sII", b"A2B0", tag_at, len(element))
+        + element
+    )
+
+
+def _identity_clut(grid: int) -> np.ndarray:
+    axis = np.linspace(0, 1, grid)
+    return np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), axis=-1)
+
+
+def test_colorlookup_reproduces_a_linear_table_exactly() -> None:
+    clut = _identity_clut(3) * np.array([0.5, 1.0, 0.25])
+    link = _parse_device_link(_device_link(clut))
+    assert link is not None
+    rng = np.random.default_rng(0)
+    img = rng.random((6, 5, 3)).astype(np.float32)
+    np.testing.assert_allclose(link(img), img * np.array([0.5, 1.0, 0.25]), atol=2e-5)
+
+
+def test_colorlookup_reads_a_one_byte_table_and_a_gamma_curve() -> None:
+    gamma = struct.pack(">4sIIH", b"curv", 0, 1, 2 * 256) + b"\0\0"
+    link = _parse_device_link(
+        _device_link(_identity_clut(2), curves=gamma * 3, width=1)
+    )
+    assert link is not None
+    out = link(np.full((1, 1, 3), 0.5, dtype=np.float32))
+    np.testing.assert_allclose(out, 0.25, atol=2e-3)
+
+
+@pytest.mark.parametrize(
+    "profile", [b"", bytes(200), _device_link(_identity_clut(2))[:150]]
+)
+def test_colorlookup_ignores_a_profile_it_cannot_read(profile: bytes) -> None:
+    assert _parse_device_link(profile) is None
+
+
+def test_colorlookup_without_a_profile_is_the_identity() -> None:
+    psd = PSDImage.open(full_name("fill_adjustments.psd"))
+    layer = next(x for x in psd.descendants() if isinstance(x, adjustments.ColorLookup))
+    img = np.random.default_rng(1).random((4, 4, 4)).astype(np.float32)
+    out = apply_colorlookup(img, ColorMode.RGB, layer)
+    np.testing.assert_array_equal(out, img)
+
+
+def test_colorlookup_reads_a_parametric_curve() -> None:
+    gamma_two = struct.pack(">4sIHHi", b"para", 0, 0, 0, 2 * 65536)
+    link = _parse_device_link(_device_link(_identity_clut(2), curves=gamma_two * 3))
+    assert link is not None
+    out = link(np.full((1, 1, 3), 0.5, dtype=np.float32))
+    np.testing.assert_allclose(out, 0.25, atol=1e-4)
+
+
+def test_colorlookup_interpolates_tetrahedrally_across_channels() -> None:
+    clut = _identity_clut(2).copy()
+    clut[..., 1] = clut[..., 0] * clut[..., 2]  # green is driven by red and blue
+    link = _parse_device_link(_device_link(clut))
+    assert link is not None
+    out = link(np.array([[[0.5, 0.0, 0.25]]], dtype=np.float32))
+    # Corners (0,0,0), (1,0,0), (1,0,1) weigh 0.5, 0.25 and 0.25.
+    np.testing.assert_allclose(out[0, 0], [0.5, 0.25, 0.25], atol=2e-5)
+
+
+@pytest.mark.parametrize("a", [0, 2 * 65536])
+@pytest.mark.parametrize("function", [1, 2])
+def test_colorlookup_survives_a_degenerate_parametric_curve(
+    function: int, a: int
+) -> None:
+    values = [2 * 65536, a, 0, 0][: 3 if function == 1 else 4]
+    curve = struct.pack(">4sIHH", b"para", 0, function, 0)
+    curve += struct.pack(f">{len(values)}i", *values)
+    link = _parse_device_link(_device_link(_identity_clut(2), curves=curve * 3))
+    assert link is not None
+    assert np.isfinite(link(np.full((1, 1, 3), 0.5, dtype=np.float32))).all()
+
+
+def test_colorlookup_treats_nan_as_zero() -> None:
+    link = _parse_device_link(_device_link(_identity_clut(2)))
+    assert link is not None
+    out = link(np.array([[[np.nan, 1.0, 0.0]]], dtype=np.float32))
+    np.testing.assert_allclose(out[0, 0], [0.0, 1.0, 0.0], atol=2e-5)
+
+
+@pytest.mark.parametrize(("offset", "value"), [(0, 0), (16, 4)])
+def test_colorlookup_ignores_an_empty_grid_or_unknown_precision(
+    offset: int, value: int
+) -> None:
+    profile = bytearray(_device_link(_identity_clut(2)))
+    clut = 128 + 16 + 32
+    profile[clut + offset] = value
+    assert _parse_device_link(bytes(profile)) is None
+
+
+def test_colorlookup_limits_a_curve_input_to_its_domain() -> None:
+    gamma_two = struct.pack(">4sIHH", b"para", 0, 0, 0) + struct.pack(">i", 2 * 65536)
+    # A matrix that subtracts 0.5, so the B curve sees negative values.
+    matrix = struct.pack(">12i", 65536, 0, 0, 0, 65536, 0, 0, 0, 65536, *[-32768] * 3)
+    link = _parse_device_link(
+        _device_link(_identity_clut(2), matrix=matrix, b_curves=gamma_two * 3)
+    )
+    assert link is not None
+    out = link(np.array([[[0.0, 0.5, 1.0]]], dtype=np.float32))
+    np.testing.assert_allclose(out[0, 0], [0.0, 0.0, 0.25], atol=2e-5)
+
+
+def test_colorlookup_rejects_a_profile_that_is_not_an_rgb_link() -> None:
+    profile = bytearray(_device_link(_identity_clut(2)))
+    profile[12:24] = b"prtrRGB Lab "
+    assert _parse_device_link(bytes(profile)) is None
+
+
+def test_colorlookup_rejects_a_tag_that_runs_past_its_extent() -> None:
+    profile = bytearray(_device_link(_identity_clut(2)))
+    tag_size = 128 + 4 + 8
+    # Declare a size too short to hold the table the element points at.
+    struct.pack_into(">I", profile, tag_size, 40)
+    assert _parse_device_link(bytes(profile)) is None
+
+
+def test_colorlookup_chunks_give_the_same_pixels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clut = _identity_clut(3) ** 2
+    link = _parse_device_link(_device_link(clut))
+    assert link is not None
+    img = np.random.default_rng(2).random((7, 9, 3)).astype(np.float32)
+    whole = link(img)
+    monkeypatch.setattr("psd_tools.composite.adjustments._LINK_CHUNK", 5)
+    np.testing.assert_array_equal(link(img), whole)
+
+
+def test_a_lookup_profile_the_compositor_cannot_read_is_not_drawn() -> None:
+    psd = PSDImage.open(full_name("adjustments/colorlookup_rgb.psd"))
+    layer = next(x for x in psd.descendants() if isinstance(x, adjustments.ColorLookup))
+    assert layer._drawable()
+    layer._data[b"profile"].value = b"not a profile"
+    assert not layer._drawable()
+
+
+def test_colorlookup_keeps_an_extreme_parametric_curve_finite() -> None:
+    values = struct.pack(">3i", 255 * 65536, 1000 * 65536, 0)
+    curve = struct.pack(">4sIHH", b"para", 0, 1, 0) + values
+    # 1000 ** 255 overflows; its zero off-diagonal matrix terms must not make NaN.
+    identity = struct.pack(">12i", 65536, 0, 0, 0, 65536, 0, 0, 0, 65536, 0, 0, 0)
+    link = _parse_device_link(
+        _device_link(_identity_clut(2), matrix=identity, m_curves=curve * 3)
+    )
+    assert link is not None
+    out = link(np.full((1, 1, 3), 1.0, dtype=np.float32))
+    np.testing.assert_allclose(out[0, 0], 1.0)
+
+
+def test_colorlookup_rejects_stages_that_share_a_block() -> None:
+    profile = bytearray(_device_link(_identity_clut(2), curves=b"\0" * 0))
+    element = 128 + 16
+    # Point the A curves at the CLUT block the helper wrote.
+    clut_off = struct.unpack_from(">I", profile, element + 12 + 12)[0]
+    struct.pack_into(">I", profile, element + 12 + 16, clut_off)
+    assert _parse_device_link(bytes(profile)) is None
