@@ -79,6 +79,7 @@ _HUE_RANGE_COUNT = 6
 _HUE_MIDPOINT_BYTES = 36  # six (hue, 100, 50) triples open `unknown`
 _MIXER_RANGE = (-200, 200)  # Photoshop limits the constant too
 _MIXER_COLUMNS = 5  # four input channels, then the constant
+_MIXER_ROWS = 4
 
 
 _FLOAT32_MAX = 3.4e38
@@ -219,7 +220,7 @@ def _set_curves(layer: AdjustmentLayer, value: Any) -> None:
 
 def _mixer_values(data: Any) -> list[int]:
     """Return the matrix as stored: the first row in its field, the rest in `unknown`."""
-    count = len(data.unknown) // 2
+    count = min(len(data.unknown) // 2, _MIXER_COLUMNS * (_MIXER_ROWS - 1))
     return [*data.data, *struct.unpack(f">{count}h", data.unknown[: count * 2])]
 
 

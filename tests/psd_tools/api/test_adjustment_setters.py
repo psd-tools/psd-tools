@@ -1580,3 +1580,11 @@ def test_the_channel_mixer_data_getter_warns() -> None:
     layer = _at(_open(), _CHANNEL_MIXER)
     with pytest.deprecated_call(match="ChannelMixer.data"):
         assert layer.data == layer.coefficients[0]
+
+
+def test_bytes_beyond_four_rows_are_not_read_as_coefficients() -> None:
+    layer = _at(_open(), _CHANNEL_MIXER)
+    layer._data.unknown += b"\x00\x07" * 5
+    assert len(layer.coefficients) == 4
+    layer.coefficients = [[9] * 5] * 4
+    assert layer._data.unknown[30:] == b"\x00\x07" * 5
