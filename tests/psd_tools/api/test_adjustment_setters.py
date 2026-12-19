@@ -91,6 +91,28 @@ def test_vibrance_round_trips() -> None:
     assert type(layer.tagged_blocks[type(layer)._KEY].data.get(b"vibrance")) is Integer
 
 
+def test_vibrance_sets_a_key_photoshop_omits() -> None:
+    # Photoshop leaves a zero setting out of the block: this one is empty.
+    psd = PSDImage.open(full_name("layers/vibrance.psd"))
+    layer = psd[0]
+    assert isinstance(layer, adjustments.Vibrance)
+    assert len(layer.tagged_blocks[type(layer)._KEY].data) == 0
+    layer.vibrance = 0
+    assert len(layer.tagged_blocks[type(layer)._KEY].data) == 0
+    assert psd.revision == 0
+    layer.vibrance = -30
+    layer.saturation = 12
+    with pytest.warns(UserWarning, match="outside") as caught:
+        layer.saturation = 500
+    assert caught[0].filename == __file__
+    reopened = _reopen(psd)[0]
+    assert isinstance(reopened, adjustments.Vibrance)
+    assert (reopened.vibrance, reopened.saturation) == (-30, 100)
+    data = reopened.tagged_blocks[type(reopened)._KEY].data
+    assert type(data.get(b"vibrance")) is Integer
+    assert type(data.get(b"Strt")) is Integer
+
+
 def test_exposure_round_trips() -> None:
     def edit(layer: adjustments.Exposure) -> None:
         layer.exposure = 1.5

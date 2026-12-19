@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``Vibrance.vibrance`` and ``Vibrance.saturation`` can be set on a layer whose block
+  leaves the setting out, as Photoshop does for a zero, instead of raising ``ValueError``. (#1326)
 - [fix] ``Layer.remove_mask()`` also removes a stored real mask channel, which was left
   behind without the mask block that gives its bounds. The vector mask is kept. (#1319)
 - [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as

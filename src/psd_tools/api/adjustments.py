@@ -163,6 +163,22 @@ def _rows(value: Any, count: int, label: str) -> list[Any]:
     return entries
 
 
+def _vibrance_slot(data: Any, key: bytes) -> Any:
+    """Return the mapping a Vibrance setter writes *key* into.
+
+    Photoshop leaves a zero setting out of the block, so a missing key is written
+    into a scratch mapping first; :py:func:`_add_vibrance_slot` then adds it.
+    """
+    if data is None or key in data:
+        return data
+    return {key: Integer(0)}
+
+
+def _add_vibrance_slot(data: Any, slot: Any, key: bytes) -> None:
+    if slot is not data and slot[key].value != 0:
+        data[key] = slot[key]
+
+
 def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
     _require(data, field)
     number = _as_int(value, field)
@@ -784,7 +800,9 @@ class Vibrance(AdjustmentLayer):
     @vibrance.setter
     @_mutates(settings=True)
     def vibrance(self, value: int) -> None:
-        set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
+        slot = _vibrance_slot(self._data, b"vibrance")
+        set_scalar(slot, b"vibrance", value, int, _VIBRANCE_RANGE)
+        _add_vibrance_slot(self._data, slot, b"vibrance")
 
     @property
     def saturation(self) -> int:
@@ -797,7 +815,9 @@ class Vibrance(AdjustmentLayer):
     @saturation.setter
     @_mutates(settings=True)
     def saturation(self, value: int) -> None:
-        set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
+        slot = _vibrance_slot(self._data, b"Strt")
+        set_scalar(slot, b"Strt", value, int, _VIBRANCE_RANGE)
+        _add_vibrance_slot(self._data, slot, b"Strt")
 
 
 @register(Tag.HUE_SATURATION)
