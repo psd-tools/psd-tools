@@ -106,6 +106,7 @@ def test_vibrance_sets_a_key_photoshop_omits() -> None:
         layer.saturation = 500
     assert caught[0].filename == __file__
     reopened = _reopen(psd)[0]
+    assert isinstance(reopened, adjustments.Vibrance)
     assert (reopened.vibrance, reopened.saturation) == (-30, 100)
     data = reopened.tagged_blocks[type(reopened)._KEY].data
     assert type(data.get(b"vibrance")) is Integer
