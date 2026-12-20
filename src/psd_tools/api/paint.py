@@ -187,7 +187,8 @@ def _to_rgb(color: Color) -> tuple[float, float, float]:
         case "rgb":
             return (color[0], color[1], color[2])
         case "cmyk":
-            return cmyk_to_rgb(*color)
+            ink = tuple(min(1.0, max(0.0, v)) for v in color)
+            return cmyk_to_rgb(ink[0], ink[1], ink[2], ink[3])
         case "gray":
             return gray_to_rgb(color[0])
         case "lab":

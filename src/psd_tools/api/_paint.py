@@ -61,7 +61,10 @@ def _read_book(color: Descriptor) -> Book | None:
         getattr(key, "value", None), bytes
     ):
         return None
-    return Book(book, name, number.value, key.value)
+    try:
+        return Book(book, name, number.value, key.value)
+    except (TypeError, ValueError):
+        return None
 
 
 def read_color(data: Descriptor | None) -> Color | None:

@@ -51,6 +51,17 @@ def test_from_8bit_reads_0_to_255() -> None:
     assert Color.from_8bit(255, 0, 51) == pytest.approx((1.0, 0.0, 0.2))
 
 
+def test_an_invalid_book_leaves_the_color_readable() -> None:
+    layer = _fill(_FILL_RGB)
+    color = layer._data[b"Clr "]
+    color[b"Bk  "] = String("Book\x00")
+    color[b"Nm  "] = String("Name\x00")
+    color[b"bookID"] = Integer(2**31)
+    color[b"bookKey"] = RawData(b"key")
+    assert layer.color.book is None
+    assert layer.color.space == "rgb"
+
+
 @pytest.mark.parametrize(
     ("args", "error"),
     [
@@ -206,3 +217,4 @@ def test_equality_includes_the_book_between_colors_only() -> None:
 def test_to_clamps_out_of_range_channels() -> None:
     assert Color.rgb(-1, 0, 0).to("cmyk") == (0.0, 0.0, 0.0, 1.0)
     assert Color.rgb(2, 0.5, 0).to("rgb") == (2.0, 0.5, 0.0)
+    assert Color.cmyk(-1, 0, 0, 0.5).to("rgb") == pytest.approx((0.5, 0.5, 0.5))
