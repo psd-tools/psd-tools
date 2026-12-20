@@ -1,3 +1,4 @@
+import io
 import logging
 
 import numpy as np
@@ -131,3 +132,28 @@ def test_update_mask_drops_real_mask(
     topil = updated.topil()
     assert topil is not None and topil.size == (9, 7)
     assert set(topil.tobytes()) == {128}
+
+
+def test_remove_mask_drops_real_mask(layer_mask_data: PSDImage) -> None:
+    layer = layer_mask_data[4]
+    assert ChannelID.REAL_USER_LAYER_MASK in [
+        c.id for c in layer.low_level.channel_info
+    ]
+    has_vector_mask = layer.has_vector_mask()
+
+    layer.remove_mask()
+
+    ids = [c.id for c in layer.low_level.channel_info]
+    assert ChannelID.USER_LAYER_MASK not in ids
+    assert ChannelID.REAL_USER_LAYER_MASK not in ids
+    assert len(layer._channels) == len(layer.low_level.channel_info)
+    assert layer.has_vector_mask() == has_vector_mask
+
+    stream = io.BytesIO()
+    layer_mask_data.save(stream)
+    stream.seek(0)
+    reopened = PSDImage.open(stream)[4]
+    assert not reopened.has_mask()
+    assert ChannelID.REAL_USER_LAYER_MASK not in [
+        c.id for c in reopened.low_level.channel_info
+    ]
