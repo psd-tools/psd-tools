@@ -634,6 +634,35 @@ def test_moving_a_layer_moves_its_mask() -> None:
     assert image.getpixel((10, 10)) == (255, 0, 0, 255)
 
 
+def test_moving_a_layer_moves_its_real_mask() -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(30, 30))
+    layer = psdimage.create_pixel_layer(Image.new("RGB", (10, 10)), left=3, top=2)
+    layer.create_mask(Image.new("L", (10, 10), 255))
+    mask_data = layer.low_level.mask_data
+    assert mask_data is not None
+    mask_data.real_left, mask_data.real_top = 3, 2
+    mask_data.real_right, mask_data.real_bottom = 13, 12
+
+    layer.offset = (10, 9)
+    assert (mask_data.left, mask_data.top) == (10, 9)
+    assert (mask_data.real_left, mask_data.real_top) == (10, 9)
+    assert (mask_data.real_right, mask_data.real_bottom) == (20, 19)
+
+
+def test_moving_a_layer_keeps_a_layer_relative_mask() -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(30, 30))
+    layer = psdimage.create_pixel_layer(Image.new("RGB", (10, 10)), left=3, top=2)
+    layer.create_mask(Image.new("L", (10, 10), 255))
+    mask_data = layer.low_level.mask_data
+    assert mask_data is not None
+    assert mask_data.flags is not None
+    mask_data.flags.pos_relative_to_layer = True
+    before = (mask_data.left, mask_data.top, mask_data.right, mask_data.bottom)
+
+    layer.offset = (10, 9)
+    assert (mask_data.left, mask_data.top, mask_data.right, mask_data.bottom) == before
+
+
 def test_remove_mask_raises_if_no_mask() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(30, 30))
     layer = psdimage.create_pixel_layer(Image.new("RGB", (30, 30)))
