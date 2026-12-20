@@ -8,6 +8,8 @@ Changelog
   ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
   returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
   native units. (#1316, #1320)
+- [fix] Setting ``left``, ``top`` or ``offset`` on a layer now moves its pixel and real masks with it.
+  The masks stayed at the old position, so a moved layer was clipped or hidden. (#1322)
 - [fix] ``Layer.remove_mask()`` also removes a stored real mask channel, which was left
   behind without the mask block that gives its bounds. The vector mask is kept. (#1319)
 - [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as

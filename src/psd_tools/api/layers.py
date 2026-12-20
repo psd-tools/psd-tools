@@ -580,6 +580,7 @@ class Layer(LayerProtocol):
     @_mutates(bbox="up")
     def left(self, value: int) -> None:
         w = self.width
+        self._translate_mask(int(value) - self.left, 0)
         self.low_level.left = int(value)
         self.low_level.right = int(value) + w
 
@@ -596,6 +597,7 @@ class Layer(LayerProtocol):
     @_mutates(bbox="up")
     def top(self, value: int) -> None:
         h = self.height
+        self._translate_mask(0, int(value) - self.top)
         self.low_level.top = int(value)
         self.low_level.bottom = int(value) + h
 
@@ -1675,15 +1677,7 @@ class Layer(LayerProtocol):
             record.right += dx
             record.top += dy
             record.bottom += dy
-        mask = record.mask_data
-        if mask is not None:
-            for prefix, flags in (("", mask.flags), ("real_", mask.real_flags)):
-                sides = [getattr(mask, prefix + side) for side in _SIDES]
-                if any(sides) and not (flags and flags.pos_relative_to_layer):
-                    for side, value in zip(_SIDES, sides, strict=True):
-                        if value is not None:
-                            shift = dx if side in ("left", "right") else dy
-                            setattr(mask, prefix + side, value + shift)
+        self._translate_mask(dx, dy)
         blocks = self.tagged_blocks
         unmoved = {"legacy type data"} if Tag.TYPE_TOOL_INFO in blocks else set()
         reference = blocks.get_data(Tag.REFERENCE_POINT)
@@ -1739,6 +1733,19 @@ class Layer(LayerProtocol):
                 "which duplicate() cannot move; it stays at the source position",
                 stacklevel=2,
             )
+
+    def _translate_mask(self, dx: int, dy: int) -> None:
+        """Move the stored pixel mask boxes by ``(dx, dy)`` pixels."""
+        mask = self.low_level.mask_data
+        if mask is None:
+            return
+        for prefix, flags in (("", mask.flags), ("real_", mask.real_flags)):
+            sides = [getattr(mask, prefix + side) for side in _SIDES]
+            if any(sides) and not (flags and flags.pos_relative_to_layer):
+                for side, value in zip(_SIDES, sides, strict=True):
+                    if value is not None:
+                        shift = dx if side in ("left", "right") else dy
+                        setattr(mask, prefix + side, value + shift)
 
     def _resolve_placement(self, parent: "GroupMixin", index: int | None) -> int:
         """Validate placing this layer in ``parent`` and return its final index.
