@@ -11,7 +11,7 @@ import pytest
 from psd_tools import PatternRef, PSDImage
 from psd_tools.api.adjustments import PatternFill
 from psd_tools.constants import Tag
-from psd_tools.psd.descriptor import Double
+from psd_tools.psd.descriptor import Double, Integer
 from psd_tools.terminology import Unit
 
 from ..utils import full_name
@@ -240,3 +240,21 @@ def test_the_pattern_list_skips_repeated_ids() -> None:
     records = blocks.get_data(Tag.PATTERNS1)
     records.append(copy.deepcopy(records[0]))
     assert psd.patterns == [_GRASS]
+
+
+def test_a_tiny_scale_stays_positive() -> None:
+    layer = _layer(_open(), "custom")
+    layer.scale = 1e-12
+    assert layer.scale > 0
+    assert layer._data[b"Scl "].value > 0
+
+
+def test_a_phase_that_fails_on_the_second_coordinate_writes_neither() -> None:
+    psd = _open()
+    layer = _layer(psd, "custom")
+    layer._data[b"phase"][b"Vrtc"] = Integer(20)
+    before = _bytes(layer)
+    with pytest.raises(TypeError):
+        layer.phase = (3.0, 4.5)
+    assert _bytes(layer) == before
+    assert psd.revision == 0

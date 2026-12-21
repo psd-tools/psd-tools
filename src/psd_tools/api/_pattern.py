@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterable
+from decimal import Decimal
 from numbers import Real
 from typing import Any
 
@@ -82,7 +84,7 @@ def write_scale(data: Descriptor | None, value: Any) -> None:
     number = _number(value, "a scale")
     if number <= 0:
         raise ValueError(f"A scale must be above zero, not {value!r}")
-    percent = _number(round(number * 100.0, 9), "a scale")
+    percent = _number(float(Decimal(repr(number)) * 100), "a scale")
     _put(_require(data), b"Scl ", percent, Unit.Percent, 100.0)
 
 
@@ -122,9 +124,13 @@ def write_phase(data: Descriptor | None, value: Any) -> None:
         return
     if not isinstance(phase, Descriptor):
         raise ValueError("The layer's phase is not a descriptor")
-    for key, number in ((b"Hrzn", horizontal), (b"Vrtc", vertical)):
+    wanted = ((b"Hrzn", horizontal), (b"Vrtc", vertical))
+    staged = copy.deepcopy(phase)  # a bad second element must not leave the first moved
+    for key, number in wanted:
+        if key in staged:
+            set_scalar(staged, key, number, float)
+    for key, number in wanted:
         if key in phase:
-            set_scalar(phase, key, number, float)  # raises before any write
-    for key, number in ((b"Hrzn", horizontal), (b"Vrtc", vertical)):
-        if key not in phase:
+            set_scalar(phase, key, number, float)
+        else:
             phase[key] = Double(number)
