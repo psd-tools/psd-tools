@@ -13,6 +13,7 @@ from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import (
     BooleanElement,
     Descriptor,
+    Double,
     Integer,
     IntegerElement,
     RawData,
@@ -105,6 +106,17 @@ def read_color(data: Descriptor | None) -> Color | None:
         return None
 
 
+def blank_color(color_mode: ColorMode) -> Descriptor:
+    """Return a zeroed colour descriptor of the class *color_mode* stores."""
+    for (klass, mode), keys in _NATIVE.items():
+        if mode == color_mode:
+            color = Descriptor(classID=klass)
+            for key in keys:
+                color[key] = Double(0.0)
+            return color
+    raise ValueError(f"Cannot write a color in {color_mode.name}")
+
+
 def _native_values(space: Space, value: Color) -> tuple[float, ...]:
     if space == "cmyk":
         return tuple(v * 100.0 for v in value)
@@ -125,7 +137,9 @@ def _as_color(color_mode: ColorMode, value: Any) -> Color:
     return Color(value, _MODE_SPACES[color_mode])
 
 
-def write_color(color_mode: ColorMode, data: Descriptor | None, value: Any) -> None:
+def write_color(
+    color_mode: ColorMode, data: Descriptor | None, value: Any, frames: int = 0
+) -> None:
     """Write *value* into the colour descriptor at ``data[b"Clr "]`` in place.
 
     Call it straight from the setter: the clamp warning points at the setter's
@@ -136,7 +150,7 @@ def write_color(color_mode: ColorMode, data: Descriptor | None, value: Any) -> N
     ``ValueError``, as does a missing colour or a value of the wrong length or
     type. A spot colour's book keys are removed unless *value* carries a
     :py:class:`~psd_tools.api.paint.Book`. Nothing is written when an error is
-    raised.
+    raised. *frames* counts the helper frames between the setter and this call.
     """
     color = None if data is None else data.get(Key.Color)
     if not isinstance(color, Descriptor):
@@ -154,11 +168,11 @@ def write_color(color_mode: ColorMode, data: Descriptor | None, value: Any) -> N
     if space == "lab":
         limited = []  # a loop, not a generator: clamp's warning counts frames
         for item, bounds in zip(converted, _LAB_BOUNDS, strict=True):
-            limited.append(clamp(item, bounds, "color"))
+            limited.append(clamp(item, bounds, "color", frames))
     else:
         limited = []
         for item in converted:
-            limited.append(clamp(item, _UNIT, "color"))
+            limited.append(clamp(item, _UNIT, "color", frames))
     values = Color(limited, space, source.book)
     current = read_color(data)
     if (
