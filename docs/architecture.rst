@@ -86,6 +86,20 @@ A layer moves between groups of one document, and is copied between documents.
   and ``create_group(layer_list=...)`` raise ``ValueError`` and leave both documents
   unchanged.
 
+Unsupported operations
+----------------------
+
+Operations that the library does not support regardless of what a valid document
+contains raise ``NotImplementedError``. Examples in :py:mod:`psd_tools.api` are
+setting ``left``, ``top`` or ``offset`` (via ``_move_by()``) on ``Group``,
+``Artboard`` and ``ShapeLayer``.
+
+``SmartObject.open()`` is an existing exception: it raises ``ValueError`` for
+alias-linked smart objects, as noted in its docstring.
+
+Errors caused by malformed input when reading a document raise ``ValueError`` or
+``OSError``; see :doc:`untrusted`.
+
 Property getters
 ----------------
 
