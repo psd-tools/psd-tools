@@ -1723,14 +1723,20 @@ class Layer(LayerProtocol):
         return plan, unmoved
 
     def _translate_data(self, dx: int, dy: int, *, stacklevel: int) -> None:
-        """Move everything but the record bounds; raise before writing if a path cannot move."""
+        """Move everything but the record bounds; raise or warn before writing anything."""
         plan, unmoved = self._plan_vector_shift(dx, dy)
-        for knot, point, position in plan:
-            setattr(knot, point, position)
-        self._translate_mask(dx, dy)
         blocks = self.tagged_blocks
         if Tag.TYPE_TOOL_INFO in blocks:
             unmoved.add("legacy type data")
+        if unmoved:
+            warnings.warn(
+                f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
+                "which cannot be moved; it stays at its old position",
+                stacklevel=stacklevel,
+            )
+        for knot, point, position in plan:
+            setattr(knot, point, position)
+        self._translate_mask(dx, dy)
         reference = blocks.get_data(Tag.REFERENCE_POINT)
         if reference is not None:
             reference[0] += dx
@@ -1757,12 +1763,6 @@ class Layer(LayerProtocol):
             transform[4] += dx
             transform[5] += dy
             text.transform = tuple(transform)
-        if unmoved:
-            warnings.warn(
-                f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
-                "which cannot be moved; it stays at its old position",
-                stacklevel=stacklevel,
-            )
 
     def _translate_mask(self, dx: int, dy: int) -> None:
         """Move the stored pixel mask boxes by ``(dx, dy)`` pixels."""

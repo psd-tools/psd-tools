@@ -185,3 +185,20 @@ def test_layers_without_a_writable_position_refuse_to_move(
     value: Any = (1, 1) if name == "offset" else 1
     with pytest.raises(NotImplementedError):
         setattr(layer, name, value)
+
+
+@pytest.mark.parametrize("name", ["left", "top", "offset"])
+def test_a_warning_raised_as_an_error_changes_nothing(name: str) -> None:
+    psd, layer = _pick(VECTOR_MASKED)
+    layer.tagged_blocks[Tag.TYPE_TOOL_INFO] = TaggedBlock(
+        key=Tag.TYPE_TOOL_INFO, data=b"opaque"
+    )
+    before = (_geometry(layer), layer.offset, layer.bbox, psd.revision)
+    value: Any = (layer.left + 3, layer.top + 3) if name == "offset" else 3
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(UserWarning, match="legacy type data"):
+            setattr(layer, name, value)
+
+    assert (_geometry(layer), layer.offset, layer.bbox, psd.revision) == before
