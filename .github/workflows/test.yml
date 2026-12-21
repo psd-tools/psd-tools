@@ -40,7 +40,7 @@ jobs:
           AGGDRAW_FREETYPE_ROOT: ''
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run pytest --no-cov
 
   lint:
     name: Lint and type check
@@ -90,7 +90,7 @@ jobs:
 
       - name: Run core tests (excluding composite-dependent tests)
         run: |
-          uv run --no-dev pytest \
+          uv run --no-dev pytest --no-cov \
             --ignore=tests/psd_tools/composite/ \
             -m "not composite"
 
