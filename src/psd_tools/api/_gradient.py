@@ -6,6 +6,8 @@ import copy
 import math
 from typing import Any
 
+import attrs
+
 from psd_tools.api._descriptor import get_descriptor, get_scalar, set_scalar, set_text
 from psd_tools.api._paint import blank_color, read_color, write_color
 from psd_tools.api.paint import ColorStop, Gradient, OpacityStop, StopKind
@@ -193,11 +195,44 @@ def write_gradient(color_mode: ColorMode, data: Descriptor | None, value: Any) -
         set_text(scalars, b"Nm  ", value.name)
     elif value.name:
         scalars[b"Nm  "] = String(value.name + "\x00")
-    grad[b"Clrs"][:] = colors
-    grad[b"Trns"][:] = opacities
+    grad[b"Clrs"][:] = _commit(color_stops, colors)
+    grad[b"Trns"][:] = _commit(opacity_stops, opacities)
     for key in (b"Intr", b"Nm  "):
-        if key in scalars and scalars.get(key) != grad.get(key):
-            grad[key] = scalars[key]
+        if key in scalars:
+            grad[key] = _sync(grad[key], scalars[key]) if key in grad else scalars[key]
+
+
+def _commit(stored: list[Descriptor], staged: list[Descriptor]) -> list[Descriptor]:
+    """Return the stop list: stored stops brought up to date, then the added ones."""
+    kept = [_sync(old, new) for old, new in zip(stored, staged, strict=False)]
+    return kept + staged[len(kept) :]
+
+
+def _sync(target: Any, source: Any) -> Any:
+    """Make *target* equal *source* in place where their types allow.
+
+    Returns the object to keep: *target*, or *source* where *target* cannot be
+    updated in place.
+    """
+    if type(target) is not type(source):
+        return source
+    if isinstance(target, Descriptor):
+        target.classID = source.classID
+        target.name = source.name
+        for key in [k for k in target if k not in source]:
+            del target[key]
+        for key, item in source.items():
+            target[key] = _sync(target[key], item) if key in target else item
+    elif isinstance(target, List):
+        if len(target) != len(source):
+            return source
+        target[:] = [_sync(a, b) for a, b in zip(target, source, strict=True)]
+    elif attrs.has(type(target)):
+        for field in attrs.fields(type(target)):
+            setattr(target, field.name, getattr(source, field.name))
+    else:
+        return source
+    return target
 
 
 def _percent(stored: float) -> UnitFloat:

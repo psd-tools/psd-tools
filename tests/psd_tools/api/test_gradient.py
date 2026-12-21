@@ -282,3 +282,18 @@ def test_a_name_that_is_not_text_is_refused_before_anything_is_written() -> None
     with pytest.raises(ValueError, match="name"):
         layer.gradient = Gradient.from_colors([_GREEN, _BLUE], name="x")
     assert _saved(psd) == before
+
+
+def test_surviving_stop_descriptors_stay_the_same_objects() -> None:
+    _, layer = _open()
+    grad = layer._data[b"Grad"]
+    stops = list(grad[b"Clrs"]) + list(grad[b"Trns"])
+    colour = grad[b"Clrs"][0][b"Clr "]
+    layer.gradient = Gradient.from_colors([_GREEN, _BLUE], name="renamed")
+    assert all(
+        a is b for a, b in zip(stops, [*grad[b"Clrs"], *grad[b"Trns"]], strict=True)
+    )
+    assert grad[b"Clrs"][0][b"Clr "] is colour
+    assert layer.gradient.colors[0].color == _GREEN
+    layer.gradient = Gradient.from_colors([_GREEN, _BLUE, _RED])
+    assert grad[b"Clrs"][0] is stops[0] and len(grad[b"Clrs"]) == 3
