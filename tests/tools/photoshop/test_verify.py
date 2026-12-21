@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from psd_tools.constants import Tag
 
 from psd_tools import PSDImage
+from psd_tools.constants import Tag
 from tools.photoshop import spec
 from tools.photoshop import verify as verify_module
 from tools.photoshop.fields import BLEND_MODES
