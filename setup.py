@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 """Build script for the Cython extension."""
 
+import os
 import sys
 import sysconfig
+import warnings
 
 from Cython.Build import cythonize
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
 
 # Free-threaded Python (cp314t) does not support the Limited API / stable ABI.
 # Each cp314t version needs its own version-specific wheel.
@@ -28,8 +31,46 @@ extensions = [
         extra_compile_args=["/d2FH4-"] if sys.platform == "win32" else [],
         define_macros=[("Py_LIMITED_API", 0x030D0000)] if use_limited_api else [],
         py_limited_api=use_limited_api,
+        optional=True,
     )
 ]
 
 
-setup(ext_modules=cythonize(extensions))
+class OptionalBuildExt(build_ext):
+    """Build the Cython extension when possible, but allow a pure-Python install."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._failed_extensions = set()
+
+    def build_extension(self, ext):
+        """Build one extension, tolerating compiler failures outside wheel releases."""
+        try:
+            super().build_extension(ext)
+        except Exception as error:
+            if os.environ.get("CIBUILDWHEEL"):
+                raise
+            self._failed_extensions.add(ext.name)
+            warnings.warn(
+                f"Could not build {ext.name}: {error}. "
+                "Falling back to the pure-Python implementation.",
+                stacklevel=2,
+            )
+
+    def copy_extensions_to_source(self, ext_dir=None, ext_list=None):
+        """Copy only extensions that were built successfully during editable installs."""
+        if ext_list is None:
+            extensions = self.extensions
+            self.extensions = [
+                ext for ext in extensions if ext.name not in self._failed_extensions
+            ]
+            try:
+                super().copy_extensions_to_source()
+            finally:
+                self.extensions = extensions
+        else:
+            built = [ext for ext in ext_list if ext.name not in self._failed_extensions]
+            super().copy_extensions_to_source(ext_dir, built)
+
+
+setup(ext_modules=cythonize(extensions), cmdclass={"build_ext": OptionalBuildExt})
