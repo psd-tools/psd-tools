@@ -14,7 +14,8 @@ import copy
 import itertools
 import logging
 import struct
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from numbers import Real
 from typing import Any
 
@@ -162,6 +163,22 @@ def _rows(value: Any, count: int, label: str) -> list[Any]:
     if len(entries) != count:
         raise ValueError(f"Cannot write {value!r}: need {count} entries for {label}")
     return entries
+
+
+@contextmanager
+def _vibrance_slot(data: Any, key: bytes) -> Iterator[Any]:
+    """Yield the mapping a Vibrance setter writes *key* into.
+
+    Photoshop leaves a zero setting out of the block, so a missing key is written into a
+    scratch mapping and added on exit when non-zero. Nothing is added if the write raises.
+    """
+    if data is None or key in data:
+        yield data
+        return
+    scratch = {key: Integer(0)}
+    yield scratch
+    if scratch[key].value != 0:
+        data[key] = scratch[key]
 
 
 def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
@@ -787,7 +804,8 @@ class Vibrance(AdjustmentLayer):
     @vibrance.setter
     @_mutates(settings=True)
     def vibrance(self, value: int) -> None:
-        set_scalar(self._data, b"vibrance", value, int, _VIBRANCE_RANGE)
+        with _vibrance_slot(self._data, b"vibrance") as slot:
+            set_scalar(slot, b"vibrance", value, int, _VIBRANCE_RANGE)
 
     @property
     def saturation(self) -> int:
@@ -800,7 +818,8 @@ class Vibrance(AdjustmentLayer):
     @saturation.setter
     @_mutates(settings=True)
     def saturation(self, value: int) -> None:
-        set_scalar(self._data, b"Strt", value, int, _VIBRANCE_RANGE)
+        with _vibrance_slot(self._data, b"Strt") as slot:
+            set_scalar(slot, b"Strt", value, int, _VIBRANCE_RANGE)
 
 
 @register(Tag.HUE_SATURATION)
