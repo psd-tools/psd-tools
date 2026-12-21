@@ -14,6 +14,7 @@ from tools.photoshop.verify import (
     BLEND_MODE_ENUMS,
     _effects_descriptor,
     _enabled_effects,
+    _stroke,
     verify,
 )
 
@@ -295,6 +296,45 @@ def test_a_departure_in_a_stroke_is_reported(key: str, value: Any, field: str) -
     case["stroke"][key] = value
     problems = verify(ROOT / "tests/psd_files/effects/stroke-positions.psd", resolved)
     assert any(f"outside stroke: {field} is" in p for p in problems), problems
+
+
+def _stroke_effect() -> dict[bytes, Any]:
+    return {
+        b"Md  ": SimpleNamespace(enum=b"Nrml"),
+        b"Styl": SimpleNamespace(enum=b"OutF"),
+        b"PntT": SimpleNamespace(enum=b"SClr"),
+        b"Opct": 100.0,
+        b"Sz  ": 3.0,
+        b"Clr ": {b"Rd  ": 255.0, b"Grn ": 0.0, b"Bl  ": 0.0},
+        b"overprint": False,
+    }
+
+
+def _stroke_settings() -> dict[str, Any]:
+    return {
+        "mode": "normal",
+        "position": "outside",
+        "fill": "color",
+        "opacity": 100,
+        "size": 3,
+        "color": [255, 0, 0],
+    }
+
+
+@pytest.mark.parametrize("key", [b"Md  ", b"Opct", b"Clr ", b"overprint"])
+def test_missing_stroke_descriptor_keys_are_reported(key: bytes) -> None:
+    effect = _stroke_effect()
+    del effect[key]
+    problems = _stroke("outside", effect, _stroke_settings())
+    assert problems, f"missing {key!r} was not reported"
+
+
+def test_stroke_overprint_is_pinned_off() -> None:
+    effect = _stroke_effect()
+    assert _stroke("outside", effect, _stroke_settings()) == []
+    effect[b"overprint"] = True
+    problems = _stroke("outside", effect, _stroke_settings())
+    assert any("outside stroke: overprint is True, expected False" in p for p in problems)
 
 
 FILLS_FIXTURE = ROOT / "tests/psd_files/effects/stroke-fills.psd"
