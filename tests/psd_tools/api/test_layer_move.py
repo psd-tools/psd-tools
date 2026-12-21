@@ -202,3 +202,30 @@ def test_a_warning_raised_as_an_error_changes_nothing(name: str) -> None:
             setattr(layer, name, value)
 
     assert (_geometry(layer), layer.offset, layer.bbox, psd.revision) == before
+
+
+@pytest.mark.parametrize("name", ["left", "top", "offset"])
+def test_moving_a_fill_layer_keeps_its_canvas_sized_extent(name: str) -> None:
+    psd = PSDImage.open(full_name("gradient-fill.psd"))
+    layer = next(
+        layer for layer in psd.descendants() if layer.name == "Gradient Fill 1"
+    )
+    assert not layer.low_level.right
+    size = layer.size
+
+    setattr(layer, name, (5, 6) if name == "offset" else 5)
+
+    assert layer.size == size
+
+
+@pytest.mark.parametrize("name", ["left", "top", "offset"])
+def test_a_move_beyond_the_storable_range_changes_nothing(name: str) -> None:
+    psd, layer = _pick(TYPE)
+    assert layer.tagged_blocks.get_data(Tag.REFERENCE_POINT) is not None
+    before = (_geometry(layer), layer.offset, layer.bbox, psd.revision)
+    value: Any = (10**400, 0) if name == "offset" else 10**400
+
+    with pytest.raises(ValueError, match="offset"):
+        setattr(layer, name, value)
+
+    assert (_geometry(layer), layer.offset, layer.bbox, psd.revision) == before

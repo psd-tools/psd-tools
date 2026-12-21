@@ -1676,8 +1676,15 @@ class Layer(LayerProtocol):
         """Move the layer record and its stored geometry; backs the position setters."""
         if not (dx or dy):
             return
+        width, height = self.width, self.height
         self._translate_data(dx, dy, stacklevel=5)
-        self._shift_record(dx, dy)
+        record = self.low_level
+        if dx:
+            record.left += dx
+            record.right = record.left + width
+        if dy:
+            record.top += dy
+            record.bottom = record.top + height
 
     def _shift_record(self, dx: int, dy: int) -> None:
         record = self.low_level
@@ -1728,6 +1735,8 @@ class Layer(LayerProtocol):
         blocks = self.tagged_blocks
         if Tag.TYPE_TOOL_INFO in blocks:
             unmoved.add("legacy type data")
+        if max(abs(dx), abs(dy)) > _MAX_OFFSET:
+            raise ValueError(f"offset must be within +-{_MAX_OFFSET} pixels")
         if unmoved:
             warnings.warn(
                 f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
