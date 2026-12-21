@@ -261,3 +261,14 @@ def test_a_phase_that_fails_on_the_second_coordinate_writes_neither() -> None:
         layer.phase = (3.0, 4.5)
     assert _bytes(layer) == before
     assert psd.revision == 0
+
+
+def test_an_integer_element_takes_an_integral_value_and_saves() -> None:
+    psd = _open()
+    layer = _layer(psd, "custom")
+    data = layer._data
+    data[b"phase"][b"Hrzn"] = Integer(20)
+    data[b"phase"][b"Vrtc"] = Integer(20)
+    layer.phase = (3.0, -4.0)
+    assert _layer(_reopen(psd), "custom").phase == (3.0, -4.0)
+    assert isinstance(data[b"phase"][b"Hrzn"], Integer)
