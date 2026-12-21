@@ -307,8 +307,6 @@ def _check_stops(stops: tuple[Any, ...], kind: type, label: str) -> None:
         raise TypeError(f"Every {label} stop must be a {kind.__name__}")
     if any(b.location < a.location for a, b in itertools.pairwise(stops)):
         raise ValueError(f"The {label} stops must be sorted by location")
-    if stops[0].location != 0.0 or stops[-1].location != 1.0:
-        raise ValueError(f"The {label} stops must start at 0 and end at 1")
 
 
 @dataclass(frozen=True)
@@ -316,8 +314,9 @@ class Gradient:
     """
     Colour stops and opacity stops of a gradient.
 
-    The two lists are separate, as in the file. Stops are sorted by location, equal
-    locations make a hard edge, and the first and last are at 0 and 1. A file stores
+    The two lists are separate, as in the file. Stops are sorted by location and equal
+    locations make a hard edge. The first and last need not be at 0 and 1: the ramp
+    is constant outside them. A file stores
     a location in 1/4096 steps and a midpoint in whole percent, so values read back
     from a written gradient are rounded to those. Photoshop's limits on the number
     of stops and on a midpoint are not checked. How the colours are interpolated

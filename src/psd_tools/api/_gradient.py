@@ -15,6 +15,7 @@ from psd_tools.psd.descriptor import (
     Double,
     Enumerated,
     Integer,
+    IntegerElement,
     List,
     String,
     StringElement,
@@ -63,8 +64,8 @@ def read_gradient(data: Descriptor | None) -> Gradient | None:
     """Read the gradient in ``data[b"Grad"]``.
 
     Returns ``None`` for a noise gradient or one with no readable stop lists. A
-    value outside its range is limited, the stops are sorted by location, the
-    first and last are moved to 0 and 1, and a stop of an unknown kind is a user stop.
+    value outside its range is limited, the stops are sorted by location, and a stop
+    of an unknown kind is a user stop.
     """
     grad = get_descriptor(data, b"Grad")
     if grad is None or _is_noise(grad):
@@ -72,30 +73,22 @@ def read_gradient(data: Descriptor | None) -> Gradient | None:
     color_stops, opacity_stops = _stops(grad, b"Clrs"), _stops(grad, b"Trns")
     if color_stops is None or opacity_stops is None:
         return None
-    if len(color_stops) < 2 or len(opacity_stops) < 2:
-        return None
-    ends = (0.0, 1.0)
     try:
-        colors, opacities = [], []
-        for i, stop in enumerate(color_stops):
+        colors = []
+        for stop in color_stops:
             kind = _kind(stop)
             color = read_color(stop) if kind == "user" else None
             if kind == "user" and color is None:
                 return None
-            at = ends[0] if i == 0 else ends[1] if i == len(color_stops) - 1 else None
-            colors.append(
-                ColorStop(
-                    _location(stop) if at is None else at, color, _midpoint(stop), kind
-                )
+            colors.append(ColorStop(_location(stop), color, _midpoint(stop), kind))
+        opacities = [
+            OpacityStop(
+                _location(stop),
+                _unit(get_scalar(stop, b"Opct", float, 100.0) / 100.0),
+                _midpoint(stop),
             )
-        for i, stop in enumerate(opacity_stops):
-            at = ends[0] if i == 0 else ends[1] if i == len(opacity_stops) - 1 else None
-            opacity = _unit(get_scalar(stop, b"Opct", float, 100.0) / 100.0)
-            opacities.append(
-                OpacityStop(
-                    _location(stop) if at is None else at, opacity, _midpoint(stop)
-                )
-            )
+            for stop in opacity_stops
+        ]
         name = grad.get(b"Nm  ")
         return Gradient(
             colors,
@@ -107,24 +100,36 @@ def read_gradient(data: Descriptor | None) -> Gradient | None:
         return None
 
 
-def _put_integer(stop: Descriptor, key: bytes, stored: int, default: int) -> None:
-    if key in stop:
-        if get_scalar(stop, key, int, None) != stored:
-            set_scalar(stop, key, stored, int)
-    elif stored != default:
-        stop[key] = Integer(stored)
-
-
-def _put_float(
-    data: Descriptor, key: bytes, stored: float, default: float, same: bool
+def _put(
+    data: Descriptor,
+    key: bytes,
+    wanted: float,
+    read: float,
+    scale: float,
+    default: float,
+    make: Any,
+    quantize: bool = False,
 ) -> None:
-    if key in data:
-        if not same:
-            set_scalar(data, key, stored, float)
-    elif stored != default:
-        data[key] = (
-            UnitFloat(stored, Unit.Percent) if key == b"Opct" else Double(stored)
-        )
+    """Store the fraction *wanted* at *key* unless the element already reads as it.
+
+    A key the file leaves out is added only for a non-default value.
+    """
+    if wanted == read:
+        return
+    stored = wanted * scale
+    if quantize:
+        stored = round(stored)
+    raw = data.get(key)
+    if raw is None:
+        if stored != default:
+            data[key] = make(stored)
+    else:
+        set_scalar(data, key, stored, int if isinstance(raw, IntegerElement) else float)
+
+
+def _put_position(stop: Descriptor, location: float, midpoint: float) -> None:
+    _put(stop, b"Lctn", location, _location(stop), _SCALE, 0, Integer, True)
+    _put(stop, b"Mdpn", midpoint, _midpoint(stop), 100.0, 50, Integer, True)
 
 
 def _stage_stops(source: list[Descriptor], count: int) -> list[Descriptor]:
@@ -142,8 +147,7 @@ def write_gradient(color_mode: ColorMode, data: Descriptor | None, value: Any) -
     its unknown keys and element types, an added stop is copied from the one before
     it, a removed stop is dropped, a value the stop already reads as is left untouched,
     and a key the file leaves out is added only for a non-default value. The stored
-    stops end up in location order. A colour is written as :py:func:`~psd_tools.api._paint.write_color`
-    does, and a user stop that holds none gets one of the document's class. Call it
+    stops end up in location order. A colour is written as :py:func:`~psd_tools.api._paint.write_color` does, and a user stop that holds none gets one of the document's class. Call it
     straight from the setter, as ``write_color`` asks. Raises ``TypeError`` for a
     value that is not a :py:class:`~psd_tools.api.paint.Gradient` and ``ValueError``
     for a layer with no custom gradient to update or a colour the document cannot
@@ -154,44 +158,47 @@ def write_gradient(color_mode: ColorMode, data: Descriptor | None, value: Any) -
     grad = get_descriptor(data, b"Grad")
     if grad is None or _is_noise(grad):
         raise ValueError("The layer has no custom gradient to update")
+    if value == read_gradient(data):
+        return
     color_stops, opacity_stops = _stops(grad, b"Clrs"), _stops(grad, b"Trns")
     if not color_stops or not opacity_stops:
         raise ValueError("The layer has no gradient stops to update")
+    wanted = value.opacities or ()
     colors = _stage_stops(color_stops, len(value.colors))
-    opacities = _stage_stops(opacity_stops, len(value.opacities or ()))
+    opacities = _stage_stops(opacity_stops, len(wanted))
+    name = grad.get(b"Nm  ")
+    if name is not None and not isinstance(name, StringElement) and value.name:
+        raise ValueError("The gradient's name is not text")
     for stop, item in zip(colors, value.colors, strict=True):
-        _put_integer(stop, b"Lctn", round(item.location * _SCALE), 0)
-        _put_integer(stop, b"Mdpn", round(item.midpoint * 100.0), 50)
-        current = stop.get(b"Type")
-        if not isinstance(current, Enumerated):
-            stop[b"Type"] = Enumerated(b"Clry", _CODES[item.kind])
-        elif _kind(stop) != item.kind:
-            current.enum = _CODES[item.kind]
+        _put_position(stop, item.location, item.midpoint)
+        if _kind(stop) != item.kind:
+            current = stop.get(b"Type")
+            if isinstance(current, Enumerated):
+                current.enum = _CODES[item.kind]
+            else:
+                stop[b"Type"] = Enumerated(b"Clry", _CODES[item.kind])
         if item.color is None:
             continue
         if not isinstance(stop.get(Key.Color), Descriptor):
             stop[Key.Color] = blank_color(color_mode)
         write_color(color_mode, stop, item.color, frames=1)
-    for stop, level in zip(opacities, value.opacities or (), strict=True):
-        _put_integer(stop, b"Lctn", round(level.location * _SCALE), 0)
-        _put_integer(stop, b"Mdpn", round(level.midpoint * 100.0), 50)
+    for stop, level in zip(opacities, wanted, strict=True):
+        _put_position(stop, level.location, level.midpoint)
         read = _unit(get_scalar(stop, b"Opct", float, 100.0) / 100.0)
-        _put_float(stop, b"Opct", level.opacity * 100.0, 100.0, read == level.opacity)
-    stored = _unit(get_scalar(grad, b"Intr", float, _SCALE) / _SCALE)
+        _put(stop, b"Opct", level.opacity, read, 100.0, 100.0, _percent)
     scalars = copy.deepcopy(grad)
-    _put_float(
-        scalars, b"Intr", value.smoothness * _SCALE, _SCALE, stored == value.smoothness
-    )
-    if isinstance(scalars.get(b"Nm  "), StringElement):
+    read = _unit(get_scalar(grad, b"Intr", float, _SCALE) / _SCALE)
+    _put(scalars, b"Intr", value.smoothness, read, _SCALE, _SCALE, Double)
+    if isinstance(name, StringElement):
         set_text(scalars, b"Nm  ", value.name)
     elif value.name:
         scalars[b"Nm  "] = String(value.name + "\x00")
     grad[b"Clrs"][:] = colors
     grad[b"Trns"][:] = opacities
     for key in (b"Intr", b"Nm  "):
-        if key not in scalars:
-            continue
-        if key in grad:
-            grad[key].value = scalars[key].value
-        else:
+        if key in scalars and scalars.get(key) != grad.get(key):
             grad[key] = scalars[key]
+
+
+def _percent(stored: float) -> UnitFloat:
+    return UnitFloat(stored, Unit.Percent)

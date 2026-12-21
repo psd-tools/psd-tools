@@ -9,7 +9,7 @@ import pytest
 
 from psd_tools import Color, ColorStop, Gradient, OpacityStop, PSDImage
 from psd_tools.api.adjustments import GradientFill
-from psd_tools.psd.descriptor import Enumerated
+from psd_tools.psd.descriptor import Double, Enumerated
 from psd_tools.terminology import Enum
 
 from ..utils import full_name
@@ -52,8 +52,6 @@ def test_from_colors_spaces_stops_evenly() -> None:
     "build",
     [
         lambda: Gradient([ColorStop(0, _RED)]),
-        lambda: Gradient([ColorStop(0, _RED), ColorStop(0.9, _BLUE)]),
-        lambda: Gradient([ColorStop(0.1, _RED), ColorStop(1, _BLUE)]),
         lambda: Gradient(
             [ColorStop(0, _RED), ColorStop(0.7, _RED), ColorStop(0.3, _RED)]
         ),
@@ -241,3 +239,46 @@ def test_a_key_the_file_leaves_out_is_read_as_its_default_and_written_when_neede
     again = _reopen(psd).gradient
     assert again.colors[0].midpoint == 0.25 and again.opacities[0].opacity == 0.5
     assert (again.smoothness, again.name) == (0.5, "named")
+
+
+def test_stored_outer_stops_inside_the_range_are_kept() -> None:
+    psd, layer = _open()
+    for stop, at in zip(layer._data[b"Grad"][b"Clrs"], (1024, 3072), strict=True):
+        stop[b"Lctn"].value = at
+    before = _saved(psd)
+    assert [s.location for s in layer.gradient.colors] == [0.25, 0.75]
+    layer.gradient = layer.gradient
+    assert _saved(psd) == before
+
+
+def test_a_float_midpoint_is_compared_unrounded() -> None:
+    _, layer = _open()
+    layer._data[b"Grad"][b"Clrs"][0][b"Mdpn"] = Double(50.9)
+    assert layer.gradient.colors[0].midpoint == pytest.approx(0.509)
+    layer.gradient = Gradient.from_colors([_RED, _RED])
+    assert layer.gradient.colors[0].midpoint == 0.5
+
+
+def test_assigning_an_unsorted_gradient_back_changes_no_byte() -> None:
+    psd, layer = _open()
+    layer._data[b"Grad"][b"Clrs"].reverse()
+    before = _saved(psd)
+    layer.gradient = layer.gradient
+    assert _saved(psd) == before
+
+
+def test_an_unrecognised_stop_type_survives_a_change_to_another_field() -> None:
+    _, layer = _open()
+    stop = layer._data[b"Grad"][b"Clrs"][0]
+    stop[b"Type"] = Enumerated(b"Clry", b"Zzzz")
+    layer.gradient = Gradient.from_colors([_GREEN, _BLUE])
+    assert stop[b"Type"].enum == b"Zzzz"
+
+
+def test_a_name_that_is_not_text_is_refused_before_anything_is_written() -> None:
+    psd, layer = _open()
+    layer._data[b"Grad"][b"Nm  "] = Enumerated(b"a", b"b")
+    before = _saved(psd)
+    with pytest.raises(ValueError, match="name"):
+        layer.gradient = Gradient.from_colors([_GREEN, _BLUE], name="x")
+    assert _saved(psd) == before
