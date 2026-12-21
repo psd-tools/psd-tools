@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Iterable
 from decimal import Decimal
 from numbers import Real
 from typing import Any
 
-from psd_tools.api._descriptor import get_descriptor, is_finite, set_scalar, set_text
+from psd_tools.api._descriptor import get_descriptor, set_scalar, set_text
 from psd_tools.api.paint import PatternRef
 from psd_tools.psd.descriptor import (
     Bool,
@@ -59,9 +60,13 @@ def write_pattern(
 def _number(value: Any, label: str) -> float:
     if not isinstance(value, Real) or isinstance(value, bool):
         raise TypeError(f"Cannot write {value!r} as {label}")
-    if not is_finite(value):
+    try:
+        number = float(value)
+    except OverflowError:  # an integer past binary64
+        number = float("inf")
+    if not math.isfinite(number):
         raise ValueError(f"Cannot write {value!r} as {label}")
-    return float(value)
+    return number
 
 
 def _require(data: Descriptor | None) -> Descriptor:

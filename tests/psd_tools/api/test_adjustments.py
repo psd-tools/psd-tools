@@ -72,7 +72,9 @@ def test_gradient_fill() -> None:
 def test_pattern_fill() -> None:
     layer = PSDImage.open(full_name("layers/pattern-fill.psd"))[0]
     assert isinstance(layer, PatternFill)
-    assert isinstance(layer.data, Descriptor)
+    assert layer.pattern is not None
+    with pytest.deprecated_call(match="PatternFill.data"):
+        assert isinstance(layer.data, Descriptor)
 
 
 def test_brightness_contrast(psd: PSDImage) -> None:
