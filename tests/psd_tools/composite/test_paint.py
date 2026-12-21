@@ -1249,6 +1249,36 @@ def test_pattern_anchor_ignores_an_unreadable_phase(bad: object) -> None:
     assert paint._pattern_anchor(layer, desc) is None
 
 
+def test_rotated_pattern_matches_photoshops_preview() -> None:
+    psd = PSDImage.open(full_name("layers/pattern-fill-settings.psd"))
+    layer = next(layer for layer in psd if layer.name == "custom")
+    stored = layer.numpy("color")
+    assert stored is not None
+    # 30 degrees at 150%, unlinked with a phase of (10, 20).
+    color, _ = paint.create_fill(layer, layer.bbox)
+    assert color is not None
+    np.testing.assert_allclose(color, stored, atol=3 / 255)
+    assert np.abs(color - stored).mean() < 0.5 / 255
+
+
+@pytest.mark.parametrize("angle", [90, -90])
+def test_rotated_pattern_wraps_around_its_anchor(angle: int) -> None:
+    psd = PSDImage.open(full_name("layers/pattern-fill-anchor.psd"))
+    layer = next(layer for layer in psd if layer.name == "f_phase")
+    desc = layer.tagged_blocks.get_data(Tag.PATTERN_FILL_SETTING)
+    anchor = (12, 7, 12, 7)
+    desc[Key.Scale] = Double(100)
+    desc[Key.Angle] = Double(0)
+    upright, _ = paint.draw_pattern_fill((2, -3, 22, 17), psd, desc, anchor)
+    assert upright is not None
+    desc[Key.Angle] = Double(angle)
+    rotated, _ = paint.draw_pattern_fill((7, 0, 17, 9), psd, desc, anchor)
+    assert rotated is not None
+    np.testing.assert_allclose(
+        rotated, np.rot90(upright, angle // 90)[3:12, 5:15], atol=1e-6
+    )
+
+
 # Water pattern fills at scales around the 50% where Photoshop switches from
 # reading the pattern bilinearly to averaging it; s_down also has a fractional phase.
 @pytest.mark.parametrize("name", ["s_up", "s_down", "s_half", "s_quarter"])

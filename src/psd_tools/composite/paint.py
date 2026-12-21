@@ -387,6 +387,49 @@ def _sample_axis(
     return ((integral(at + span) - integral(at)) / span).astype(np.float32)
 
 
+def _sample_rotated(
+    panel: np.ndarray,
+    viewport: tuple[int, int, int, int],
+    anchor: tuple[float, float],
+    scales: list[float],
+    angle: float,
+) -> np.ndarray:
+    """Map pixel centres back into the repeating tile about its phased origin."""
+    # At small scales, average one period before interpolating. Keep the
+    # period exact even when its size in destination pixels is fractional.
+    sy, sx = scales
+    for axis, scale in enumerate(scales):
+        if scale <= 0.5:
+            size = panel.shape[axis]
+            count = max(1, int(size * scale))
+            panel = _sample_axis(panel, axis, 0, count, 0, count / size)
+            if axis == 0:
+                sy = scale * size / count
+            else:
+                sx = scale * size / count
+
+    left, top, right, bottom = viewport
+    height, width, channels = panel.shape
+    pixels = np.empty((bottom - top, right - left, channels), dtype=np.float32)
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    # A row at a time keeps the coordinate and interpolation arrays bounded
+    # by the width, even for a tall viewport.
+    x = np.arange(left, right, dtype=np.float64) + 0.5 - anchor[0]
+    for row, dest in enumerate(pixels):
+        y = top + row + 0.5 - anchor[1]
+        u = ((c * x - s * y) / sx - 0.5) % width
+        v = ((s * x + c * y) / sy - 0.5) % height
+        i, j = u.astype(np.intp), v.astype(np.intp)
+        dx = (u - i).astype(np.float32)[:, None]
+        dy = (v - j).astype(np.float32)[:, None]
+        i, j = i % width, j % height
+        i1, j1 = (i + 1) % width, (j + 1) % height
+        upper = panel[j, i] * (1 - dx) + panel[j, i1] * dx
+        lower = panel[j1, i] * (1 - dx) + panel[j1, i1] * dx
+        dest[:] = upper + (lower - upper) * dy
+    return pixels
+
+
 def _sample_peak_bytes(panel: np.ndarray, height: int, width: int) -> int:
     """What :py:func:`_sample_axis` holds at its peak over a ``height`` x ``width`` viewport."""
     channels = panel.shape[2]
@@ -425,7 +468,8 @@ def draw_pattern_fill(
 
     The tiling starts at the top-left of ``anchor``, which defaults to
     ``viewport``, so a viewport larger than the anchor continues the same tiling.
-    The anchor is rounded to whole pixels at 100% scale.
+    The anchor is rounded to whole pixels at 100% scale. A positive angle
+    rotates the tiling counterclockwise about that anchor.
 
     Example descriptor::
 
@@ -445,7 +489,6 @@ def draw_pattern_fill(
             'phase': Descriptor(b'Pnt '){'Hrzn': 0.0, 'Vrtc': 0.0}
             }
 
-    .. todo:: Test this.
     """
     pattern_id = desc[Enum.Pattern][Key.ID].value.rstrip("\x00")
     pattern = psd._get_pattern(pattern_id)
@@ -461,18 +504,25 @@ def draw_pattern_fill(
     scale = float(desc.get(Key.Scale, 100.0)) / 100.0
     if not math.isfinite(scale):
         raise _UnreadableDescriptor("Pattern scale is not finite.")
+    angle = float(desc.get(Key.Angle, 0.0))
+    if not math.isfinite(angle):
+        raise _UnreadableDescriptor("Pattern angle is not finite.")
+    angle %= 360
     # A pattern is never drawn smaller than a pixel a tile.
     scales = [max(scale, 1.0 / size) for size in panel.shape[:2]]
     if height <= 0 or width <= 0:
         pixels = np.zeros((max(height, 0), max(width, 0), panel.shape[2]), np.float32)
     else:
         # The limit is on the viewport; the sampling is sized from it, not from the scale.
+        peak = _sample_peak_bytes(panel, height, width)
+        if angle and min(scales) <= 0.5:
+            peak = max(peak, _sample_peak_bytes(panel, *panel.shape[:2]))
         check_pixel_size(
             width,
             height,
             panel.shape[2],
             budget,
-            estimated_bytes=_sample_peak_bytes(panel, height, width),
+            estimated_bytes=peak,
             warn=False,
             max_dimension=dimension_limit(psd.version),
         )
@@ -482,7 +532,11 @@ def draw_pattern_fill(
         if scale == 1.0:
             anchor_x, anchor_y = math.floor(anchor_x + 0.5), math.floor(anchor_y + 0.5)
         panel = panel.astype(np.float32, copy=False)
-        if panel.shape[0] * width <= height * panel.shape[1]:
+        if angle:
+            pixels = _sample_rotated(
+                panel, viewport, (anchor_x, anchor_y), scales, angle
+            )
+        elif panel.shape[0] * width <= height * panel.shape[1]:
             horizontal = _sample_axis(panel, 1, viewport[0], width, anchor_x, scales[1])
             pixels = _sample_axis(
                 horizontal, 0, viewport[1], height, anchor_y, scales[0]

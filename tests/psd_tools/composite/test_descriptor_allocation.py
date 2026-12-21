@@ -50,6 +50,26 @@ def test_a_non_finite_pattern_scale_is_rejected(scale: float) -> None:
         draw_pattern_fill(psd.viewbox, psd, desc)
 
 
+@pytest.mark.parametrize("angle", [float("inf"), float("nan")])
+def test_a_non_finite_pattern_angle_is_rejected(angle: float) -> None:
+    psd, desc, _ = _pattern()
+    desc[Key.Angle] = Double(angle)
+    with pytest.raises(ValueError, match="not finite"):
+        draw_pattern_fill(psd.viewbox, psd, desc)
+
+
+def test_a_rotated_pattern_averages_the_whole_tile_at_minimum_scale() -> None:
+    psd, desc, _ = _pattern()
+    panel = _panel(psd, desc)
+    desc[Key.Scale] = Double(0)
+    desc[Key.Angle] = Double(30)
+    color, shape = draw_pattern_fill((-3, -1, 6, 7), psd, desc)
+    assert color is not None
+    drawn = np.concatenate([color, shape], axis=2) if shape is not None else color
+    average = panel.mean(axis=(0, 1), dtype=np.float64)
+    np.testing.assert_allclose(drawn, np.broadcast_to(average, drawn.shape), atol=1e-6)
+
+
 @pytest.mark.parametrize("percent", [HUGE, 0.0, -50.0])
 def test_a_pattern_scale_does_not_size_the_allocation(percent: float) -> None:
     """The viewport is sampled from the panel, so the scale only moves the samples."""
@@ -97,9 +117,13 @@ def test_a_sampled_pattern_keeps_its_channels_apart() -> None:
 
 
 @pytest.mark.parametrize("percent", [30.0, 50.0, 170.0])
-def test_the_sampling_estimate_covers_its_traced_peak(percent: float) -> None:
+@pytest.mark.parametrize("angle", [0, 30])
+def test_the_sampling_estimate_covers_its_traced_peak(
+    percent: float, angle: int
+) -> None:
     psd, desc, _ = _pattern()
     desc[b"Scl "] = Double(percent)
+    desc[Key.Angle] = Double(angle)
     panel = _panel(psd, desc)
     viewport = (0, 0, 1200, 1000)
     tracemalloc.start()

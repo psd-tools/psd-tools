@@ -491,7 +491,7 @@ class PatternFill(FillLayer):
 
     @property
     def angle(self) -> float:
-        """Rotation of the tiling in degrees, 0.0 when the file stores none; not drawn by the compositor."""
+        """Counterclockwise rotation of the tiling in degrees, 0.0 when the file stores none."""
         return get_scalar(self._data, b"Angl", float, 0.0)
 
     @angle.setter

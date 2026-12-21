@@ -4,6 +4,7 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] The compositor now rotates pattern fills by their stored angle. (#1333, #1340)
 - [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
   blending into the second stop's colour or opacity before the edge. (#1337, #1338)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
@@ -15,7 +16,7 @@ Changelog
   native units. (#1316, #1320)
 - [api] Add ``PatternRef`` and ``PSDImage.patterns``. ``PatternFill`` gains ``pattern``,
   ``scale`` (a fraction), ``angle``, ``linked`` and ``phase``, all settable; ``pattern`` raises
-  ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. The compositor does not yet rotate a pattern by ``angle``. (#1283, #1316)
+  ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. (#1283, #1316)
 - [api] Add ``Gradient``, ``ColorStop`` and ``OpacityStop``, with stop positions, midpoints,
   opacity and smoothness as 0 to 1 fractions. ``GradientFill.gradient`` reads and sets one,
   and is ``None`` for a noise gradient. ``GradientFill.angle`` and ``gradient_kind`` are
