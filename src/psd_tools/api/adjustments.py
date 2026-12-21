@@ -30,6 +30,7 @@ from psd_tools.api._descriptor import (
 )
 from psd_tools.api._paint import read_color, write_color
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
+from psd_tools.api.paint import Color
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -405,19 +406,21 @@ class SolidColorFill(FillLayer):
     _kind = "solidcolorfill"
 
     @property
-    def color(self) -> tuple | None:
+    def color(self) -> Color | None:
         """
-        Fill color in the document's color channels, or `None` if not set.
+        Fill color in the colour space the file stores it in, or `None` if not set.
 
-        Values run from 0 to 1, and a CMYK value counts the ink left, as
-        :py:attr:`~psd_tools.PSDImage.background_color` does. The color keeps the class
-        the file stores it in, so a setter needs the document mode to match it.
+        A :py:class:`~psd_tools.api.paint.Color` is a tuple that also names its
+        ``space``. A CMYK value counts ink, and a Lab value is in native units, unlike
+        :py:attr:`~psd_tools.PSDImage.background_color`. The setter takes a
+        `Color` in any space and converts it to the stored one with fixed formulas,
+        or a plain tuple in the document's space.
         """
-        return read_color(self._psd.color_mode, self._data)
+        return read_color(self._data)
 
     @color.setter
     @_mutates(settings=True)
-    def color(self, value: tuple) -> None:
+    def color(self, value: Color | tuple) -> None:
         write_color(self._psd.color_mode, self._data, value)
 
     @property

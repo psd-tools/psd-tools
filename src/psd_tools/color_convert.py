@@ -184,6 +184,38 @@ def hsb_to_rgb(h: float, s: float, v: float) -> tuple[float, float, float]:
     return sectors[sector]
 
 
+def rgb_to_hsb(r: float, g: float, b: float) -> tuple[float, float, float]:
+    """Convert normalized RGB to HSB, the inverse of :func:`hsb_to_rgb`.
+
+    Args:
+        r: Red channel in [0.0, 1.0]. Values outside are clamped.
+        g: Green channel in [0.0, 1.0]. Values outside are clamped.
+        b: Blue channel in [0.0, 1.0]. Values outside are clamped.
+
+    Returns:
+        3-tuple ``(H, S, B)``: hue as a fraction of a full turn in [0.0, 1.0),
+        saturation and brightness in [0.0, 1.0]. A grey has hue 0.0.
+
+    Examples:
+        >>> rgb_to_hsb(1.0, 0.0, 0.0)
+        (0.0, 1.0, 1.0)
+        >>> rgb_to_hsb(0.0, 1.0, 0.0)
+        (0.3333333333333333, 1.0, 1.0)
+    """
+    r, g, b = (_clamp(v, 0.0, 1.0) for v in (r, g, b))
+    top, bottom = max(r, g, b), min(r, g, b)
+    span = top - bottom
+    if not span:
+        return (0.0, 0.0, top)
+    if top == r:
+        hue = ((g - b) / span) % 6.0
+    elif top == g:
+        hue = (b - r) / span + 2.0
+    else:
+        hue = (r - g) / span + 4.0
+    return ((hue / 6.0) % 1.0, span / top, top)
+
+
 def gray_to_rgb(gray: float) -> tuple[float, float, float]:
     """Expand a grayscale value to an achromatic RGB triple.
 

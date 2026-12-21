@@ -4,6 +4,10 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [api] Add ``Color``, an immutable tuple of channels tagged with its colour space (``rgb``,
+  ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
+  returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
+  native units. (#1316, #1320)
 - [fix] Setting ``left``, ``top`` or ``offset`` on a layer now moves its pixel and real masks with it.
   The masks stayed at the old position, so a moved layer was clipped or hidden. (#1322)
 - [fix] ``Layer.remove_mask()`` also removes a stored real mask channel, which was left
