@@ -1662,11 +1662,15 @@ class Layer(LayerProtocol):
                 config.data[b"placed"] = String(instance_id)
         return duplicate
 
-    def _translate(self, dx: int, dy: int) -> None:
-        """Move this layer's stored geometry by ``(dx, dy)`` pixels."""
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        """Move this layer's stored geometry by ``(dx, dy)`` pixels.
+
+        ``stacklevel`` attributes warnings to the caller of ``duplicate()``; each
+        override adds one when it delegates.
+        """
         if not (dx or dy):
             return
-        self._translate_data(dx, dy, stacklevel=4)
+        self._translate_data(dx, dy, stacklevel=stacklevel)
         record = self.low_level
         if record.left or record.top or record.right or record.bottom:
             self._shift_record(dx, dy)
@@ -2486,10 +2490,10 @@ class Group(GroupMixin, Layer):
         duplicate._layers = [child._duplicate(duplicate) for child in self]
         return duplicate
 
-    def _translate(self, dx: int, dy: int) -> None:
-        super()._translate(dx, dy)
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        super()._translate(dx, dy, stacklevel + 1)
         for child in self:
-            child._translate(dx, dy)
+            child._translate(dx, dy, stacklevel + 1)
 
     @property
     def _setting(self) -> SectionDividerSetting | None:
@@ -2909,8 +2913,8 @@ class Artboard(Group):
     def _effects_bbox(self) -> tuple[int, int, int, int]:
         return self.bbox
 
-    def _translate(self, dx: int, dy: int) -> None:
-        super()._translate(dx, dy)
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        super()._translate(dx, dy, stacklevel + 1)
         for key in (Tag.ARTBOARD_DATA1, Tag.ARTBOARD_DATA2, Tag.ARTBOARD_DATA3):
             data = self.tagged_blocks.get_data(key)
             rect = data.get(b"artboardRect") if data is not None else None

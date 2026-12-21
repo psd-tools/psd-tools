@@ -167,6 +167,25 @@ def test_moving_a_layer_warns_about_data_it_cannot_move() -> None:
     assert record[0].filename == __file__
 
 
+@pytest.mark.parametrize("kind", [Group, Artboard])
+def test_duplicating_a_container_attributes_warnings_to_the_caller(kind: type) -> None:
+    container: Any = next(
+        layer
+        for fixture in ("artboard-duplicate.psd", "clipping-mask2.psd")
+        for layer in PSDImage.open(full_name(fixture)).descendants()
+        if type(layer) is kind and isinstance(layer, Group) and len(layer) > 0
+    )
+    flagged = [container, *container.descendants()]
+    for layer in flagged:
+        layer.tagged_blocks[Tag.TYPE_TOOL_INFO] = TaggedBlock(
+            key=Tag.TYPE_TOOL_INFO, data=b"opaque"
+        )
+    with pytest.warns(UserWarning, match="legacy type data") as record:
+        container.duplicate(offset=(5, 5))
+    assert len(record) == len(flagged)
+    assert {w.filename for w in record} == {__file__}
+
+
 @pytest.mark.parametrize("name", ["left", "top", "offset"])
 @pytest.mark.parametrize("kind", [Group, Artboard, ShapeLayer])
 def test_layers_without_a_writable_position_refuse_to_move(
