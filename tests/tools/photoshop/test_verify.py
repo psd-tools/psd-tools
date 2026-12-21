@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from psd_tools.constants import Tag
 
 from psd_tools import PSDImage
-from psd_tools.constants import Tag
 from tools.photoshop import spec
 from tools.photoshop import verify as verify_module
 from tools.photoshop.fields import BLEND_MODES
@@ -334,7 +334,9 @@ def test_stroke_overprint_is_pinned_off() -> None:
     assert _stroke("outside", effect, _stroke_settings()) == []
     effect[b"overprint"] = True
     problems = _stroke("outside", effect, _stroke_settings())
-    assert any("outside stroke: overprint is True, expected False" in p for p in problems)
+    assert any(
+        "outside stroke: overprint is True, expected False" in p for p in problems
+    )
 
 
 FILLS_FIXTURE = ROOT / "tests/psd_files/effects/stroke-fills.psd"

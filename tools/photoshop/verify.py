@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from psd_tools.constants import BlendMode, Tag
 
 from psd_tools import PSDImage
-from psd_tools.constants import BlendMode, Tag
 from psd_tools.psd.descriptor import List
 
 from .effects import EFFECTS, GRADIENT_METHODS
