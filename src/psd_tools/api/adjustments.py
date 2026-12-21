@@ -14,7 +14,8 @@ import copy
 import itertools
 import logging
 import struct
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from numbers import Real
 from typing import Any
 
@@ -30,6 +31,7 @@ from psd_tools.api._descriptor import (
 )
 from psd_tools.api._paint import read_color, write_color
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
+from psd_tools.api.paint import Color
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -163,20 +165,20 @@ def _rows(value: Any, count: int, label: str) -> list[Any]:
     return entries
 
 
-def _vibrance_slot(data: Any, key: bytes) -> Any:
-    """Return the mapping a Vibrance setter writes *key* into.
+@contextmanager
+def _vibrance_slot(data: Any, key: bytes) -> Iterator[Any]:
+    """Yield the mapping a Vibrance setter writes *key* into.
 
-    Photoshop leaves a zero setting out of the block, so a missing key is written
-    into a scratch mapping first; :py:func:`_add_vibrance_slot` then adds it.
+    Photoshop leaves a zero setting out of the block, so a missing key is written into a
+    scratch mapping and added on exit when non-zero. Nothing is added if the write raises.
     """
     if data is None or key in data:
-        return data
-    return {key: Integer(0)}
-
-
-def _add_vibrance_slot(data: Any, slot: Any, key: bytes) -> None:
-    if slot is not data and slot[key].value != 0:
-        data[key] = slot[key]
+        yield data
+        return
+    scratch = {key: Integer(0)}
+    yield scratch
+    if scratch[key].value != 0:
+        data[key] = scratch[key]
 
 
 def _set_struct_int(data: Any, field: str, value: Any, bounds: tuple[int, int]) -> None:
@@ -421,19 +423,21 @@ class SolidColorFill(FillLayer):
     _kind = "solidcolorfill"
 
     @property
-    def color(self) -> tuple | None:
+    def color(self) -> Color | None:
         """
-        Fill color in the document's color channels, or `None` if not set.
+        Fill color in the colour space the file stores it in, or `None` if not set.
 
-        Values run from 0 to 1, and a CMYK value counts the ink left, as
-        :py:attr:`~psd_tools.PSDImage.background_color` does. The color keeps the class
-        the file stores it in, so a setter needs the document mode to match it.
+        A :py:class:`~psd_tools.api.paint.Color` is a tuple that also names its
+        ``space``. A CMYK value counts ink, and a Lab value is in native units, unlike
+        :py:attr:`~psd_tools.PSDImage.background_color`. The setter takes a
+        `Color` in any space and converts it to the stored one with fixed formulas,
+        or a plain tuple in the document's space.
         """
-        return read_color(self._psd.color_mode, self._data)
+        return read_color(self._data)
 
     @color.setter
     @_mutates(settings=True)
-    def color(self, value: tuple) -> None:
+    def color(self, value: Color | tuple) -> None:
         write_color(self._psd.color_mode, self._data, value)
 
     @property
@@ -800,9 +804,8 @@ class Vibrance(AdjustmentLayer):
     @vibrance.setter
     @_mutates(settings=True)
     def vibrance(self, value: int) -> None:
-        slot = _vibrance_slot(self._data, b"vibrance")
-        set_scalar(slot, b"vibrance", value, int, _VIBRANCE_RANGE)
-        _add_vibrance_slot(self._data, slot, b"vibrance")
+        with _vibrance_slot(self._data, b"vibrance") as slot:
+            set_scalar(slot, b"vibrance", value, int, _VIBRANCE_RANGE)
 
     @property
     def saturation(self) -> int:
@@ -815,9 +818,8 @@ class Vibrance(AdjustmentLayer):
     @saturation.setter
     @_mutates(settings=True)
     def saturation(self, value: int) -> None:
-        slot = _vibrance_slot(self._data, b"Strt")
-        set_scalar(slot, b"Strt", value, int, _VIBRANCE_RANGE)
-        _add_vibrance_slot(self._data, slot, b"Strt")
+        with _vibrance_slot(self._data, b"Strt") as slot:
+            set_scalar(slot, b"Strt", value, int, _VIBRANCE_RANGE)
 
 
 @register(Tag.HUE_SATURATION)

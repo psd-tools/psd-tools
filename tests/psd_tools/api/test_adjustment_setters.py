@@ -1799,7 +1799,7 @@ def _stored(layer: Any) -> dict[bytes, float]:
     ("path", "expected", "stored"),
     [
         (_FILL_RGB, (200 / 255, 100 / 255, 50 / 255), (200.0, 100.0, 50.0)),
-        (_FILL_CMYK, (0.2, 0.7, 0.9, 0.95), (80.0, 30.0, 10.0, 5.0)),
+        (_FILL_CMYK, (0.8, 0.3, 0.1, 0.05), (80.0, 30.0, 10.0, 5.0)),
         (_FILL_GRAY, (0.75,), (25.0,)),
     ],
 )
@@ -1832,17 +1832,17 @@ def test_a_color_round_trips_and_renders(path: str, value: tuple[float, ...]) ->
     assert again.color == pytest.approx(value, abs=1e-6)
     drawn: Any = reopened.composite(force=True).getpixel((4, 4))
     pixel = drawn if isinstance(drawn, tuple) else (drawn,)
-    ink = len(value) == 4  # PIL CMYK counts ink, the color counts what is left
-    expected = tuple(round((1 - v if ink else v) * 255) for v in value)
+    expected = tuple(round(v * 255) for v in value)
     assert pixel[: len(expected)] == pytest.approx(expected, abs=1)
 
 
 def test_a_lab_color_round_trips() -> None:
     layer = _fill(_FILL_LAB, "Lab 100 0 0")
-    assert layer.color == pytest.approx((1.0, 128 / 255, 128 / 255))
-    layer.color = (0.5, 0.25, 0.75)
+    assert layer.color.space == "lab"
+    assert layer.color == pytest.approx((100.0, 0.0, 0.0))
+    layer.color = (50.0, -32.0, 62.0)
     again = _fill_in(_reopen(layer._psd), "Lab 100 0 0")
-    assert again.color == pytest.approx((0.5, 0.25, 0.75), abs=1e-6)
+    assert again.color == pytest.approx((50.0, -32.0, 62.0), abs=1e-6)
     assert _stored(again)[b"Lmnc"] == pytest.approx(50.0)
 
 
@@ -1853,7 +1853,7 @@ def test_a_color_edit_changes_only_the_color_values() -> None:
     layer.color = (0.0, 0.5, 1.0, 0.25)
     assert list(layer._data[b"Clr "]) == keys
     assert [type(layer._data[b"Clr "][key]) for key in keys] == elements
-    assert tuple(_stored(layer).values()) == pytest.approx((100.0, 50.0, 0.0, 75.0))
+    assert tuple(_stored(layer).values()) == pytest.approx((0.0, 50.0, 100.0, 25.0))
 
 
 def test_a_color_outside_the_unit_range_is_clamped_with_a_warning() -> None:
