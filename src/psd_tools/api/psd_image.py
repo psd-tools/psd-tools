@@ -62,6 +62,7 @@ from PIL import Image
 
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
 from psd_tools.api._deprecation import deprecated_alias
+from psd_tools.api.paint import PatternRef
 from psd_tools.api.protocols import PSDProtocol
 from psd_tools.api.utils import (
     AllocBudget,
@@ -549,6 +550,28 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         if result is None:
             raise ValueError("Failed to composite PSD image")
         return result
+
+    @property
+    def patterns(self) -> list[PatternRef]:
+        """
+        Patterns stored in the document, which a pattern fill can reference.
+
+        A :py:class:`~psd_tools.api.paint.PatternRef` per distinct id, in file order.
+        """
+        found: list[PatternRef] = []
+        blocks = self.tagged_blocks
+        for tag in (Tag.PATTERNS1, Tag.PATTERNS2, Tag.PATTERNS3):
+            records = None if blocks is None else blocks.get_data(tag)
+            for record in records or ():
+                try:
+                    ref = PatternRef(
+                        record.name.rstrip("\x00"), record.pattern_id.rstrip("\x00")
+                    )
+                except (AttributeError, TypeError, ValueError):
+                    continue
+                if all(ref.id != seen.id for seen in found):
+                    found.append(ref)
+        return found
 
     @property
     def artboards(self) -> list[layers.Artboard]:

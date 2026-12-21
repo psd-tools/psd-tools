@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 import numpy as np
 from PIL import Image
 
+from psd_tools.api.paint import PatternRef
 from psd_tools.constants import (
     BlendMode,
     ChannelID,
@@ -520,6 +521,11 @@ class PSDProtocol(GroupMixinProtocol, Protocol):
     @property
     def tagged_blocks(self) -> TaggedBlocks | None:
         """Tagged blocks associated with the document."""
+        ...
+
+    @property
+    def patterns(self) -> list[PatternRef]:
+        """Patterns stored in the document."""
         ...
 
     @property
