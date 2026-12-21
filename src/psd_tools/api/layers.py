@@ -155,7 +155,7 @@ from psd_tools.psd.tagged_blocks import (
     TaggedBlocks,
     TypeToolObjectSetting,
 )
-from psd_tools.psd.vector import ClipboardRecord, Subpath
+from psd_tools.psd.vector import ClipboardRecord, Knot, Subpath
 from psd_tools.terminology import Key
 
 logger = logging.getLogger(__name__)
@@ -570,7 +570,7 @@ class Layer(LayerProtocol):
     @property
     def left(self) -> int:
         """
-        Left coordinate. Writable.
+        Left coordinate. Writable; the layer's masks, vector paths and transforms move with it.
 
         :return: int
         """
@@ -579,15 +579,12 @@ class Layer(LayerProtocol):
     @left.setter
     @_mutates(bbox="up")
     def left(self, value: int) -> None:
-        w = self.width
-        self._translate_mask(int(value) - self.left, 0)
-        self.low_level.left = int(value)
-        self.low_level.right = int(value) + w
+        self._move_by(int(value) - self.left, 0)
 
     @property
     def top(self) -> int:
         """
-        Top coordinate. Writable.
+        Top coordinate. Writable; the layer's masks, vector paths and transforms move with it.
 
         :return: int
         """
@@ -596,10 +593,7 @@ class Layer(LayerProtocol):
     @top.setter
     @_mutates(bbox="up")
     def top(self, value: int) -> None:
-        h = self.height
-        self._translate_mask(0, int(value) - self.top)
-        self.low_level.top = int(value)
-        self.low_level.bottom = int(value) + h
+        self._move_by(0, int(value) - self.top)
 
     @property
     def right(self) -> int:
@@ -640,19 +634,21 @@ class Layer(LayerProtocol):
     @property
     def offset(self) -> tuple[int, int]:
         """
-        (left, top) tuple. Writable.
+        (left, top) tuple. Writable; the layer's masks, vector paths and transforms move with it.
 
         :return: `tuple`
         """
         return self.left, self.top
 
     @offset.setter
+    @_mutates(bbox="up")
     def offset(self, value: tuple[int, int]) -> None:
         if len(value) != 2:
             raise ValueError(
                 f"Offset must be a tuple of 2 integers, got {len(value)} elements"
             )
-        self.left, self.top = tuple(int(x) for x in value)
+        left, top = (int(x) for x in value)
+        self._move_by(left - self.left, top - self.top)
 
     @property
     def size(self) -> tuple[int, int]:
@@ -1666,45 +1662,98 @@ class Layer(LayerProtocol):
                 config.data[b"placed"] = String(instance_id)
         return duplicate
 
-    def _translate(self, dx: int, dy: int) -> None:
-        """Move this layer's stored geometry by ``(dx, dy)`` pixels."""
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        """Move this layer's stored geometry by ``(dx, dy)`` pixels.
+
+        ``stacklevel`` attributes warnings to the caller of ``duplicate()``; each
+        override adds one when it delegates.
+        """
         if not (dx or dy):
             return
-        self._invalidate_bbox()
+        self._translate_data(dx, dy, stacklevel=stacklevel)
         record = self.low_level
         if record.left or record.top or record.right or record.bottom:
+            self._shift_record(dx, dy)
+        self._invalidate_bbox()
+
+    def _move_by(self, dx: int, dy: int) -> None:
+        """Move the layer record and its stored geometry; backs the position setters."""
+        if not (dx or dy):
+            return
+        width, height = self.width, self.height
+        self._translate_data(dx, dy, stacklevel=5)
+        record = self.low_level
+        if dx:
             record.left += dx
-            record.right += dx
+            record.right = record.left + width
+        if dy:
             record.top += dy
-            record.bottom += dy
-        self._translate_mask(dx, dy)
+            record.bottom = record.top + height
+
+    def _shift_record(self, dx: int, dy: int) -> None:
+        record = self.low_level
+        record.left += dx
+        record.right += dx
+        record.top += dy
+        record.bottom += dy
+
+    def _plan_vector_shift(
+        self, dx: int, dy: int
+    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
+        """Compute every knot's new position without writing, or raise ``ValueError``."""
+        plan: list[tuple[Knot, str, tuple[float, float]]] = []
+        unmoved: set[str] = set()
+        seen: set[int] = set()
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            if setting is None or setting.path is None:
+                continue
+            for subpath in setting.path:
+                if isinstance(subpath, ClipboardRecord):
+                    unmoved.add("a clipboard path record")
+                if not isinstance(subpath, Subpath):
+                    continue
+                for knot in subpath:
+                    if id(knot) in seen:
+                        continue
+                    seen.add(id(knot))
+                    for point in ("preceding", "anchor", "leaving"):
+                        y, x = getattr(knot, point)
+                        try:
+                            y += dy / self._psd.height
+                            x += dx / self._psd.width
+                        except OverflowError:
+                            y = x = _MAX_KNOT
+                        if not (
+                            -_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT
+                        ):
+                            raise ValueError(
+                                "offset moves a vector path outside the range the file can store"
+                            )
+                        plan.append((knot, point, (y, x)))
+        return plan, unmoved
+
+    def _translate_data(self, dx: int, dy: int, *, stacklevel: int) -> None:
+        """Move everything but the record bounds; raise or warn before writing anything."""
+        plan, unmoved = self._plan_vector_shift(dx, dy)
         blocks = self.tagged_blocks
-        unmoved = {"legacy type data"} if Tag.TYPE_TOOL_INFO in blocks else set()
+        if Tag.TYPE_TOOL_INFO in blocks:
+            unmoved.add("legacy type data")
+        if max(abs(dx), abs(dy)) > _MAX_OFFSET:
+            raise ValueError(f"offset must be within +-{_MAX_OFFSET} pixels")
+        if unmoved:
+            warnings.warn(
+                f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
+                "which cannot be moved; it stays at its old position",
+                stacklevel=stacklevel,
+            )
+        for knot, point, position in plan:
+            setattr(knot, point, position)
+        self._translate_mask(dx, dy)
         reference = blocks.get_data(Tag.REFERENCE_POINT)
         if reference is not None:
             reference[0] += dx
             reference[1] += dy
-        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
-            setting = blocks.get_data(key)
-            if setting is not None and setting.path is not None:
-                for subpath in setting.path:
-                    if isinstance(subpath, ClipboardRecord):
-                        unmoved.add("a clipboard path record")
-                    if not isinstance(subpath, Subpath):
-                        continue
-                    for knot in subpath:
-                        for point in ("preceding", "anchor", "leaving"):
-                            y, x = getattr(knot, point)
-                            y += dy / self._psd.height
-                            x += dx / self._psd.width
-                            if not (
-                                -_MAX_KNOT <= y < _MAX_KNOT
-                                and -_MAX_KNOT <= x < _MAX_KNOT
-                            ):
-                                raise ValueError(
-                                    "offset moves a vector path outside the range the file can store"
-                                )
-                            setattr(knot, point, (y, x))
         origination = blocks.get_data(Tag.VECTOR_ORIGINATION_DATA)
         if origination is not None:
             for shape in origination.get(b"keyDescriptorList") or ():
@@ -1727,12 +1776,6 @@ class Layer(LayerProtocol):
             transform[4] += dx
             transform[5] += dy
             text.transform = tuple(transform)
-        if unmoved:
-            warnings.warn(
-                f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
-                "which duplicate() cannot move; it stays at the source position",
-                stacklevel=2,
-            )
 
     def _translate_mask(self, dx: int, dy: int) -> None:
         """Move the stored pixel mask boxes by ``(dx, dy)`` pixels."""
@@ -2447,10 +2490,10 @@ class Group(GroupMixin, Layer):
         duplicate._layers = [child._duplicate(duplicate) for child in self]
         return duplicate
 
-    def _translate(self, dx: int, dy: int) -> None:
-        super()._translate(dx, dy)
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        super()._translate(dx, dy, stacklevel + 1)
         for child in self:
-            child._translate(dx, dy)
+            child._translate(dx, dy, stacklevel + 1)
 
     @property
     def _setting(self) -> SectionDividerSetting | None:
@@ -2498,6 +2541,11 @@ class Group(GroupMixin, Layer):
 
     @top.setter
     def top(self, value: int) -> None:
+        raise NotImplementedError(
+            "Cannot set position on Group directly. Position is computed from children."
+        )
+
+    def _move_by(self, dx: int, dy: int) -> None:
         raise NotImplementedError(
             "Cannot set position on Group directly. Position is computed from children."
         )
@@ -2865,8 +2913,8 @@ class Artboard(Group):
     def _effects_bbox(self) -> tuple[int, int, int, int]:
         return self.bbox
 
-    def _translate(self, dx: int, dy: int) -> None:
-        super()._translate(dx, dy)
+    def _translate(self, dx: int, dy: int, stacklevel: int = 4) -> None:
+        super()._translate(dx, dy, stacklevel + 1)
         for key in (Tag.ARTBOARD_DATA1, Tag.ARTBOARD_DATA2, Tag.ARTBOARD_DATA3):
             data = self.tagged_blocks.get_data(key)
             rect = data.get(b"artboardRect") if data is not None else None
@@ -3014,6 +3062,9 @@ class Artboard(Group):
     @top.setter
     def top(self, value: int) -> None:
         raise NotImplementedError("Artboard top position is not writable yet.")
+
+    def _move_by(self, dx: int, dy: int) -> None:
+        raise NotImplementedError("Artboard position is not writable yet.")
 
     @property
     def right(self) -> int:
@@ -3556,6 +3607,9 @@ class ShapeLayer(Layer):
     @top.setter
     def top(self, value: int) -> None:
         raise NotImplementedError("ShapeLayer top position is not writable yet.")
+
+    def _move_by(self, dx: int, dy: int) -> None:
+        raise NotImplementedError("ShapeLayer position is not writable yet.")
 
     @property
     def right(self) -> int:
