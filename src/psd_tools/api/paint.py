@@ -1,12 +1,15 @@
-"""Value types for colour and pattern.
+"""Value types for colour, gradient and pattern.
 
 A :py:class:`Color` is an immutable tuple of channels tagged with its colour space.
+A :py:class:`Gradient` is colour stops and opacity stops with 0 to 1 positions.
 A :py:class:`PatternRef` names a pattern record of the document.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import itertools
+import math
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from numbers import Real
 from typing import Any, ClassVar, Literal, Self
@@ -22,9 +25,19 @@ from psd_tools.color_convert import (
     rgb_to_lab,
 )
 
-__all__ = ["Book", "Color", "PatternRef", "Space"]
+__all__ = [
+    "Book",
+    "Color",
+    "ColorStop",
+    "Gradient",
+    "OpacityStop",
+    "PatternRef",
+    "Space",
+    "StopKind",
+]
 
 Space = Literal["rgb", "cmyk", "gray", "lab", "hsb"]
+StopKind = Literal["user", "foreground", "background"]
 
 
 @dataclass(frozen=True)
@@ -232,3 +245,121 @@ def _from_rgb(space: str, rgb: tuple[float, float, float]) -> Color:
         case _:
             hue, saturation, brightness = rgb_to_hsb(*rgb)
             return Color((hue * 360.0, saturation, brightness), "hsb")
+
+
+def _fraction(value: Any, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise TypeError(f"{label} must be a number, not {value!r}")
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{label} must be between 0 and 1, not {value!r}") from None
+    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+        raise ValueError(f"{label} must be between 0 and 1, not {value!r}")
+    return number
+
+
+@dataclass(frozen=True)
+class ColorStop:
+    """Colour of a gradient at one location."""
+
+    location: float
+    """Position along the gradient, 0 to 1."""
+    color: Color | None
+    """Colour at the stop; `None` for a foreground or background stop."""
+    midpoint: float = 0.5
+    """Where the blend towards the next stop is half done, 0 to 1 of the segment."""
+    kind: StopKind = "user"
+    """``user`` for the stored colour, or the ``foreground`` or ``background`` colour."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "location", _fraction(self.location, "A location"))
+        object.__setattr__(self, "midpoint", _fraction(self.midpoint, "A midpoint"))
+        if self.kind not in ("user", "foreground", "background"):
+            raise ValueError(f"Unknown stop kind {self.kind!r}")
+        if self.color is not None and not isinstance(self.color, Color):
+            raise TypeError(f"A stop color must be a Color, not {self.color!r}")
+        if (self.color is None) != (self.kind != "user"):
+            raise ValueError("Only a user stop has a color, and it needs one")
+
+
+@dataclass(frozen=True)
+class OpacityStop:
+    """Opacity of a gradient at one location."""
+
+    location: float
+    """Position along the gradient, 0 to 1."""
+    opacity: float
+    """Opacity at the stop, 0 to 1."""
+    midpoint: float = 0.5
+    """Where the blend towards the next stop is half done, 0 to 1 of the segment."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "location", _fraction(self.location, "A location"))
+        object.__setattr__(self, "opacity", _fraction(self.opacity, "An opacity"))
+        object.__setattr__(self, "midpoint", _fraction(self.midpoint, "A midpoint"))
+
+
+def _check_stops(stops: tuple[Any, ...], kind: type, label: str) -> None:
+    if len(stops) < 2:
+        raise ValueError(f"A gradient needs at least two {label} stops")
+    if not all(isinstance(s, kind) for s in stops):
+        raise TypeError(f"Every {label} stop must be a {kind.__name__}")
+    if any(b.location < a.location for a, b in itertools.pairwise(stops)):
+        raise ValueError(f"The {label} stops must be sorted by location")
+
+
+@dataclass(frozen=True)
+class Gradient:
+    """
+    Colour stops and opacity stops of a gradient.
+
+    The two lists are separate, as in the file. Stops are sorted by location and equal
+    locations make a hard edge. The first and last need not be at 0 and 1: the ramp
+    is constant outside them. A file stores
+    a location in 1/4096 steps and a midpoint in whole percent, so values read back
+    from a written gradient are rounded to those. Photoshop's limits on the number
+    of stops and on a midpoint are not checked. How the colours are interpolated
+    belongs to the layer, not to the gradient.
+    """
+
+    colors: Sequence[ColorStop]
+    """Colour stops, at least two."""
+    opacities: Sequence[OpacityStop] | None = None
+    """Opacity stops, at least two; give `None` for fully opaque, which reads back as two stops."""
+    smoothness: float = 1.0
+    """Smoothness of the ramp, 0 to 1."""
+    name: str = ""
+    """Display name of the gradient."""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.colors, (str, bytes)) or isinstance(
+            self.opacities, (str, bytes)
+        ):
+            raise TypeError("Gradient stops must be a list of stops")
+        colors = tuple(self.colors)
+        opacities = (
+            (OpacityStop(0.0, 1.0), OpacityStop(1.0, 1.0))
+            if self.opacities is None
+            else tuple(self.opacities)
+        )
+        _check_stops(colors, ColorStop, "color")
+        _check_stops(opacities, OpacityStop, "opacity")
+        object.__setattr__(self, "colors", colors)
+        object.__setattr__(self, "opacities", opacities)
+        object.__setattr__(self, "smoothness", _fraction(self.smoothness, "Smoothness"))
+        if not isinstance(self.name, str):
+            raise TypeError(f"A gradient name must be str, not {self.name!r}")
+        try:
+            self.name.encode("utf-16-be")
+        except UnicodeEncodeError:
+            raise ValueError("A gradient name cannot be encoded as UTF-16") from None
+
+    @classmethod
+    def from_colors(cls, colors: Iterable[Color], name: str = "") -> Self:
+        """Opaque gradient with *colors* spaced evenly from 0 to 1."""
+        items = list(colors)
+        if len(items) < 2:
+            raise ValueError("A gradient needs at least two colors")
+        last = len(items) - 1
+        return cls([ColorStop(i / last, c) for i, c in enumerate(items)], name=name)

@@ -14,6 +14,16 @@ Book
 
 .. autoclass:: psd_tools.api.paint.Book
 
+Gradient
+--------
+
+.. autoclass:: psd_tools.api.paint.Gradient
+    :members: from_colors
+
+.. autoclass:: psd_tools.api.paint.ColorStop
+
+.. autoclass:: psd_tools.api.paint.OpacityStop
+
 PatternRef
 ----------
 
