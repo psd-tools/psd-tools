@@ -51,11 +51,24 @@ class OptionalBuildExt(build_ext):
             if os.environ.get("CIBUILDWHEEL"):
                 raise
             self._failed_extensions.add(ext.name)
+            self._remove_extension_outputs(ext)
             warnings.warn(
                 f"Could not build {ext.name}: {error}. "
                 "Falling back to the pure-Python implementation.",
                 stacklevel=2,
             )
+
+    def _remove_extension_outputs(self, ext):
+        """Remove stale build and in-place outputs after a failed rebuild."""
+        inplace = self.inplace
+        try:
+            for value in (False, True):
+                self.inplace = value
+                path = self.get_ext_fullpath(ext.name)
+                if os.path.isfile(path):
+                    os.remove(path)
+        finally:
+            self.inplace = inplace
 
     def copy_extensions_to_source(self, ext_dir=None, ext_list=None):
         """Copy only extensions that were built successfully during editable installs."""

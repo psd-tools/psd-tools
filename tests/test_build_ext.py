@@ -30,6 +30,7 @@ def optional_build_ext(monkeypatch):
 def test_failed_extension_is_optional(optional_build_ext, monkeypatch):
     command = object.__new__(optional_build_ext)
     command._failed_extensions = set()
+    monkeypatch.setattr(command, "_remove_extension_outputs", lambda ext: None)
     extension = SimpleNamespace(name="psd_tools.compression._rle")
 
     def fail(self, ext):
@@ -87,3 +88,32 @@ def test_editable_copy_uses_filtered_extensions(optional_build_ext, monkeypatch)
     command.copy_extensions_to_source()
     assert copied == [good]
     assert command.extensions == [good, failed]
+
+
+def test_failed_rebuild_removes_stale_outputs(
+    optional_build_ext, monkeypatch, tmp_path
+):
+    command = object.__new__(optional_build_ext)
+    command._failed_extensions = set()
+    command.inplace = False
+    extension = SimpleNamespace(name="psd_tools.compression._rle")
+    build_output = tmp_path / "build" / "_rle.so"
+    inplace_output = tmp_path / "src" / "_rle.so"
+    build_output.parent.mkdir()
+    inplace_output.parent.mkdir()
+    build_output.write_bytes(b"stale")
+    inplace_output.write_bytes(b"stale")
+
+    def fullpath(self, name):
+        return str(inplace_output if self.inplace else build_output)
+
+    def fail(self, ext):
+        raise RuntimeError("compiler missing")
+
+    monkeypatch.setattr(optional_build_ext, "get_ext_fullpath", fullpath)
+    monkeypatch.setattr(build_ext, "build_extension", fail)
+    with pytest.warns(UserWarning, match="pure-Python"):
+        command.build_extension(extension)
+    assert not build_output.exists()
+    assert not inplace_output.exists()
+    assert command.inplace is False
