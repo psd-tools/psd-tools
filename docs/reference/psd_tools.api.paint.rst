@@ -13,3 +13,8 @@ Book
 ----
 
 .. autoclass:: psd_tools.api.paint.Book
+
+PatternRef
+----------
+
+.. autoclass:: psd_tools.api.paint.PatternRef

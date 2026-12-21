@@ -30,8 +30,16 @@ from psd_tools.api._descriptor import (
     set_text,
 )
 from psd_tools.api._paint import read_color, write_color
+from psd_tools.api._pattern import (
+    read_pattern,
+    write_angle,
+    write_linked,
+    write_pattern,
+    write_phase,
+    write_scale,
+)
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
-from psd_tools.api.paint import Color
+from psd_tools.api.paint import Color, PatternRef
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -454,6 +462,68 @@ class PatternFill(FillLayer):
     _kind = "patternfill"
 
     @property
+    def pattern(self) -> PatternRef | None:
+        """
+        Pattern the layer tiles, or `None` if not set.
+
+        The setter takes a :py:class:`~psd_tools.api.paint.PatternRef` and matches it
+        to :py:attr:`PSDImage.patterns <psd_tools.PSDImage.patterns>` by id alone,
+        storing the document's name. It raises `ValueError` for an id the document
+        does not hold, and for a layer that stores no pattern reference.
+        """
+        return read_pattern(self._data)
+
+    @pattern.setter
+    @_mutates(settings=True)
+    def pattern(self, value: PatternRef) -> None:
+        write_pattern(self._psd.patterns, self._data, value)
+
+    @property
+    def scale(self) -> float:
+        """Scale of the tiling as a fraction, 1.0 when the file stores none."""
+        return get_scalar(self._data, b"Scl ", float, 100.0) / 100.0
+
+    @scale.setter
+    @_mutates(settings=True)
+    def scale(self, value: float) -> None:
+        write_scale(self._data, value)
+
+    @property
+    def angle(self) -> float:
+        """Rotation of the tiling in degrees, 0.0 when the file stores none; not drawn by the compositor."""
+        return get_scalar(self._data, b"Angl", float, 0.0)
+
+    @angle.setter
+    @_mutates(settings=True)
+    def angle(self, value: float) -> None:
+        write_angle(self._data, value)
+
+    @property
+    def linked(self) -> bool:
+        """Whether the tiling starts at the layer's origin; `True` when not stored."""
+        return get_scalar(self._data, b"Algn", bool, True)
+
+    @linked.setter
+    @_mutates(settings=True)
+    def linked(self, value: bool) -> None:
+        write_linked(self._data, value)
+
+    @property
+    def phase(self) -> tuple[float, float]:
+        """Offset of the tiling in pixels, as ``(horizontal, vertical)``."""
+        phase = get_descriptor(self._data, b"phase")
+        return (
+            get_scalar(phase, b"Hrzn", float, 0.0),
+            get_scalar(phase, b"Vrtc", float, 0.0),
+        )
+
+    @phase.setter
+    @_mutates(settings=True)
+    def phase(self, value: tuple[float, float]) -> None:
+        write_phase(self._data, value)
+
+    @property
+    @deprecated_getter("pattern")
     def data(self) -> Descriptor | None:
         """Pattern in Descriptor(PATTERN)."""
         return get_descriptor(self._data, b"Ptrn")

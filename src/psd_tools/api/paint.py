@@ -1,6 +1,7 @@
-"""Value types for colour.
+"""Value types for colour and pattern.
 
 A :py:class:`Color` is an immutable tuple of channels tagged with its colour space.
+A :py:class:`PatternRef` names a pattern record of the document.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from psd_tools.color_convert import (
     rgb_to_lab,
 )
 
-__all__ = ["Book", "Color", "Space"]
+__all__ = ["Book", "Color", "PatternRef", "Space"]
 
 Space = Literal["rgb", "cmyk", "gray", "lab", "hsb"]
 
@@ -53,6 +54,27 @@ class Book:
             raise ValueError("The book id does not fit a 32-bit integer")
         if not isinstance(self.key, bytes):
             raise TypeError(f"Book key must be bytes, not {self.key!r}")
+
+
+@dataclass(frozen=True)
+class PatternRef:
+    """Reference to a pattern record of the document, by name and id."""
+
+    name: str
+    """Display name of the pattern."""
+    id: str
+    """Identifier a layer uses to find the pattern."""
+
+    def __post_init__(self) -> None:
+        for label, value in (("name", self.name), ("id", self.id)):
+            if not isinstance(value, str):
+                raise TypeError(f"Pattern {label} must be str, not {value!r}")
+            try:
+                value.encode("utf-16-be")
+            except UnicodeEncodeError:
+                raise ValueError(
+                    f"Pattern {label} cannot be encoded as UTF-16"
+                ) from None
 
 
 class Color(tuple):

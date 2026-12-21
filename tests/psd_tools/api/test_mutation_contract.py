@@ -18,6 +18,7 @@ Two layers of guard:
 
 from __future__ import annotations
 
+import copy
 import inspect
 from collections.abc import Callable
 from typing import Any
@@ -37,12 +38,14 @@ from psd_tools.api.layers import (
     PixelLayer,
     ShapeLayer,
 )
+from psd_tools.api.paint import PatternRef
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.constants import (
     BlendMode,
     CompatibilityMode,
     ProtectedFlags,
     SheetColorType,
+    Tag,
 )
 from psd_tools.psd.vector import InitialFillRule
 
@@ -166,6 +169,17 @@ _ADJUSTMENT_EDITS: dict[str, tuple[int, dict[str, Any]]] = {
         },
     ),
 }
+
+
+def _repattern(psd: Any) -> None:
+    """Add a second pattern record to the document and point the layer at it."""
+    records = psd.tagged_blocks.get_data(Tag.PATTERNS1)
+    clone = copy.deepcopy(records[0])
+    clone.pattern_id = "00000000-1111-2222-3333-444444444444"
+    clone.name = "Other"
+    records.append(clone)
+    psd[2].pattern = PatternRef(clone.name, clone.pattern_id)
+
 
 _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     "Layer.name": (
@@ -710,6 +724,28 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
                 "adjustments/solidcolorfill_rgb.psd",
             )
         ],
+    ),
+    **{
+        f"PatternFill.{name}": (
+            True,
+            [
+                (
+                    "fill",
+                    lambda p, n=name, v=value: setattr(p[2], n, v),
+                    "layers/pattern-fill-settings.psd",
+                )
+            ],
+        )
+        for name, value in (
+            ("scale", 2.0),
+            ("angle", 90.0),
+            ("linked", True),
+            ("phase", (1.0, 2.0)),
+        )
+    },
+    "PatternFill.pattern": (
+        True,
+        [("fill", _repattern, "layers/pattern-fill-settings.psd")],
     ),
     **{
         f"{cls}.{name}": (

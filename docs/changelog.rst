@@ -8,6 +8,9 @@ Changelog
   ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
   returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
   native units. (#1316, #1320)
+- [api] Add ``PatternRef`` and ``PSDImage.patterns``. ``PatternFill`` gains ``pattern``,
+  ``scale`` (a fraction), ``angle``, ``linked`` and ``phase``, all settable; ``pattern`` raises
+  ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. The compositor does not yet rotate a pattern by ``angle``. (#1283, #1316)
 - [fix] Setting ``left``, ``top`` or ``offset`` on a layer now also moves its vector mask,
   smart-object and type transforms, as ``duplicate(offset=)`` does. A move a vector path
   cannot store raises ``ValueError`` and leaves the layer unchanged; legacy type data and
