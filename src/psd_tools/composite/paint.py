@@ -817,18 +817,15 @@ _T = TypeVar("_T")
 def _collect_stops(
     stops: Sequence[Any], value_fn: Callable[[Any], _T]
 ) -> tuple[list[float], list[_T]]:
-    """Collect gradient stop (location, value) pairs, deduplicating co-located stops."""
+    """Collect gradient stop (location, value) pairs.
+
+    Two stops at one location are a hard edge, so both are kept.
+    """
     X: list[float] = []
     Y: list[_T] = []
     for stop in stops:
-        location = float(stop.get(Key.Location)) / 4096.0
-        value = value_fn(stop)
-        if X and X[-1] == location:
-            logger.debug("Duplicate stop at %s", location)
-            X.pop()
-            Y.pop()
-        X.append(location)
-        Y.append(value)
+        X.append(float(stop.get(Key.Location)) / 4096.0)
+        Y.append(value_fn(stop))
     if not X:
         raise _UnreadableDescriptor("Gradient has no stops.")
     if len(X) == 1:
@@ -838,12 +835,13 @@ def _collect_stops(
 
 
 def _bent_interpolation(
-    X: list[float], Y: list[np.ndarray], ramp: _Ramp
+    X: list[float], Y: list[np.ndarray] | list[float], ramp: _Ramp
 ) -> Callable[[np.ndarray], np.ndarray]:
     """Interpolate between stops in the ramp's space, each segment bent toward smoothstep."""
     space, bend = ramp
     into, out_of = _SPACE_CONVERSIONS[space]
-    order = np.argsort(X)
+    # Stable, so stops at one location keep their order across the edge.
+    order = np.argsort(X, kind="stable")
     xs = np.asarray(X, dtype=np.float64)[order]
     ys = into(np.asarray(Y, dtype=np.float64)[order])
 
@@ -852,8 +850,12 @@ def _bent_interpolation(
         index = np.clip(np.searchsorted(xs, z, side="right") - 1, 0, len(xs) - 2)
         span = xs[index + 1] - xs[index]
         u = np.clip((z - xs[index]) / np.where(span > 0, span, 1.0), 0.0, 1.0)
+        # Only the last segment can be empty: past a hard edge at the end.
+        u = np.where(span > 0, u, z >= xs[index])
         u = (1.0 - bend) * u + bend * u * u * (3.0 - 2.0 * u)
-        mixed = ys[index] + u[..., None] * (ys[index + 1] - ys[index])
+        if ys.ndim > 1:
+            u = u[..., None]
+        mixed = ys[index] + u * (ys[index + 1] - ys[index])
         return np.clip(out_of(mixed), 0.0, 1.0)
 
     return interpolate
@@ -862,18 +864,11 @@ def _bent_interpolation(
 def _make_linear_gradient_color(
     color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LEGACY_RAMP
 ) -> tuple[Any | None, Any | None]:
-    from scipy import interpolate  # type: ignore[import-untyped]  # noqa: PLC0415
-
     Xc, Yc = _collect_stops(
         grad.get(Key.Colors, []),
         lambda stop: np.array(_get_color(color_mode, stop), dtype=np.float32),
     )
-    if ramp != _LEGACY_RAMP and len(Xc) > 1:
-        G = _bent_interpolation(Xc, Yc, ramp)
-    else:
-        G = interpolate.interp1d(
-            Xc, Yc, axis=0, bounds_error=False, fill_value=(Yc[0], Yc[-1])
-        )
+    G = _bent_interpolation(Xc, Yc, ramp)
     if Key.Transparency not in grad:
         return G, None
 
@@ -881,9 +876,7 @@ def _make_linear_gradient_color(
         grad.get(Key.Transparency),
         lambda stop: float(stop.get(Key.Opacity)) / 100.0,
     )
-    Ga = interpolate.interp1d(
-        Xt, Yt, axis=0, bounds_error=False, fill_value=(Yt[0], Yt[-1])
-    )
+    Ga = _bent_interpolation(Xt, Yt, _LEGACY_RAMP)
     return G, Ga
 
 

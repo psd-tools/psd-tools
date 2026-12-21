@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
+  blending into the second stop's colour or opacity before the edge. (#1337, #1338)
 - [api] Add ``Color``, an immutable tuple of channels tagged with its colour space (``rgb``,
   ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
   returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
