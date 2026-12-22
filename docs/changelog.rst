@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (via ``aligned``) instead of
+  ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344)
 - [fix] The compositor now rotates pattern fills and pattern overlays by their stored angle, and a
   pattern overlay starts tiling at its layer's reference point plus phase, as Photoshop does,
   not at the layer's corner. Pattern strokes with an angle are not checked against Photoshop.
