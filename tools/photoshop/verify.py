@@ -399,17 +399,29 @@ def _gradient(
         None if gradient is None else _float(gradient, b"Intr"),
         settings["gradient_smoothness"] / 100 * GRADIENT_END,
     )
-    colors = [_color(stop) for stop in _stops_of(gradient, b"Clrs")]
+    # Photoshop stores mid-range channels a few millionths off.
+    colors = [
+        [_rounded(x) for x in _color(stop)] for stop in _stops_of(gradient, b"Clrs")
+    ]
     _expect(problems, prefix, "gradient colors", colors, settings["gradient_colors"])
-    # The authoring script pins the ramp: end stops, even midpoints, opaque.
+    # The authoring script pins even midpoints and an opaque ramp.
     for field, key, stop_key, want in (
-        ("colour stop locations", b"Clrs", b"Lctn", [0, GRADIENT_END]),
-        ("colour stop midpoints", b"Clrs", b"Mdpn", [50, 50]),
+        (
+            "colour stop locations",
+            b"Clrs",
+            b"Lctn",
+            [int(x / 100 * GRADIENT_END + 0.5) for x in settings["gradient_locations"]],
+        ),
+        ("colour stop midpoints", b"Clrs", b"Mdpn", [50] * len(colors)),
         ("opacity stop locations", b"Trns", b"Lctn", [0, GRADIENT_END]),
         ("opacity stop midpoints", b"Trns", b"Mdpn", [50, 50]),
         ("opacity stops", b"Trns", b"Opct", [100, 100]),
     ):
         _expect(problems, prefix, field, _stops(gradient, key, stop_key), want)
+
+
+def _rounded(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
 
 
 def _text(settings: Any, key: bytes) -> str | None:

@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
+  instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
+  saturated multi-colour corners are still approximate. (#1256, #1347)
 - [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (defaulting to ``True``
   when absent) instead of ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344, #1346)
 - [fix] The ``aligned`` property of gradient and pattern overlays and ``Stroke.linked`` now

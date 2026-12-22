@@ -107,6 +107,7 @@ def stroke_reach(layer: Layer) -> tuple[int, int, int, int]:
                     effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
+                    color_mode=layer._psd.color_mode,
                 ),
             )
         except utils.UNREADABLE as error:

@@ -429,7 +429,12 @@ def test_stroke_defaults_merge_with_overrides() -> None:
     raw = make(cases=[{**CASE, "stroke": {"position": "inside"}}])
     stroke = spec.resolve(raw)["cases"][0]["stroke"]
     pattern = {"name": "Tree Tile 4", "id": spec.PATTERNS["Tree Tile 4"]}
-    assert stroke == {**spec.STROKE_DEFAULTS, "position": "inside", "pattern": pattern}
+    assert stroke == {
+        **spec.STROKE_DEFAULTS,
+        "position": "inside",
+        "pattern": pattern,
+        "gradient_locations": [0, 100],
+    }
 
 
 @pytest.mark.parametrize(
@@ -447,7 +452,7 @@ def test_stroke_defaults_merge_with_overrides() -> None:
         ({"stroke": {"gradient_method": "bogus"}}, "gradient_method"),
         ({"stroke": {"gradient_smoothness": 101}}, "gradient_smoothness"),
         ({"stroke": {"gradient_smoothness": "full"}}, "gradient_smoothness"),
-        ({"stroke": {"gradient_colors": [[0, 0, 0]]}}, "two colours"),
+        ({"stroke": {"gradient_colors": [[0, 0, 0]]}}, "two or more colours"),
         ({"stroke": {"gradient_colors": [[0, 0, 0], [256, 0, 0]]}}, "gradient_colors"),
         ({"stroke": {"angle": 181}}, "angle"),
         ({"stroke": {"scale": 9}}, "scale"),
@@ -658,7 +663,11 @@ def test_a_resolved_pattern_stroke_validates_again() -> None:
 def test_gradient_overlay_defaults_merge_with_overrides() -> None:
     raw = make(cases=[{**CASE, "gradient_overlay": {"angle": 0}}])
     overlay = spec.resolve(raw)["cases"][0]["gradient_overlay"]
-    assert overlay == {**spec.GRADIENT_OVERLAY_DEFAULTS, "angle": 0}
+    assert overlay == {
+        **spec.GRADIENT_OVERLAY_DEFAULTS,
+        "angle": 0,
+        "gradient_locations": [0, 100],
+    }
 
 
 @pytest.mark.parametrize(
@@ -670,7 +679,7 @@ def test_gradient_overlay_defaults_merge_with_overrides() -> None:
         ({"gradient_style": "conical"}, "gradient_style"),
         ({"gradient_method": "bogus"}, "gradient_method"),
         ({"gradient_smoothness": 101}, "gradient_smoothness"),
-        ({"gradient_colors": [[0, 0, 0]]}, "two colours"),
+        ({"gradient_colors": [[0, 0, 0]]}, "two or more colours"),
         ({"angle": 181}, "angle"),
         ({"scale": 9}, "scale"),
         ({"reverse": 1}, "reverse"),
@@ -679,4 +688,26 @@ def test_gradient_overlay_defaults_merge_with_overrides() -> None:
 )
 def test_a_bad_gradient_overlay_is_rejected(overlay: dict, reason: str) -> None:
     with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, "gradient_overlay": overlay}]))
+
+
+def test_gradient_stops_are_spaced_evenly_unless_located() -> None:
+    colors = [[0, 0, 0], [255, 0, 0], [255, 255, 255]]
+
+    def locations(**overlay: Any) -> list[float]:
+        case = {**CASE, "gradient_overlay": {"gradient_colors": colors, **overlay}}
+        resolved = spec.resolve(make(cases=[case]))
+        return resolved["cases"][0]["gradient_overlay"]["gradient_locations"]
+
+    assert locations() == [0, 50, 100]
+    assert locations(gradient_locations=[0, 20, 100]) == [0, 20, 100]
+
+
+@pytest.mark.parametrize("locations", [[0, 100], [0, 60, 40], [0, 50, 101], "even"])
+def test_bad_gradient_locations_are_rejected(locations: Any) -> None:
+    overlay = {
+        "gradient_colors": [[0, 0, 0]] * 3,
+        "gradient_locations": locations,
+    }
+    with pytest.raises(spec.SpecError, match="gradient_locations"):
         spec.resolve(make(cases=[{**CASE, "gradient_overlay": overlay}]))

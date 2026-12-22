@@ -7,9 +7,10 @@ import pytest
 
 from psd_tools import PSDImage
 from psd_tools.composite import paint
+from psd_tools.composite.effects import stroke_bbox
 from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, Integer
-from psd_tools.terminology import Key, Klass
+from psd_tools.terminology import Enum, Key, Klass, Type
 
 from ..utils import full_name
 
@@ -45,7 +46,7 @@ def fixture() -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-@pytest.mark.parametrize("name", [n for n in CELLS if n != "smooth"])
+@pytest.mark.parametrize("name", CELLS)
 def test_a_stroke_ramp_matches_photoshop(
     fixture: tuple[np.ndarray, np.ndarray], name: str
 ) -> None:
@@ -74,9 +75,10 @@ def _desc(
         (b"Gcls", 2048, ("srgb", 0.25)),
         (b"Perc", 4096, ("oklab", 0.5)),
         (b"Lnr ", 4096, ("linear", 0.5)),
-        # No method is a file older than the key; Smooth is not modelled.
+        (b"Smoo", 4096, paint._SMOOTH_RAMP),
+        (b"Smoo", 0, paint._SMOOTH_RAMP),
+        # No method is a file older than the key.
         (None, 4096, paint._LEGACY_RAMP),
-        (b"Smoo", 4096, paint._LEGACY_RAMP),
     ],
 )
 def test_a_ramp_follows_the_method_and_smoothness(
@@ -111,7 +113,7 @@ def test_a_stroke_names_its_method_under_the_long_key() -> None:
     )
 
 
-@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr "])
+@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr ", b"Smoo"])
 def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
     pytest.importorskip("scipy")
     psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
@@ -217,3 +219,227 @@ def test_a_hard_edge_at_the_end_holds_the_last_stop_past_it() -> None:
     assert color is not None
     z = np.array([0.5, 1.0, 1.5])
     np.testing.assert_allclose(color(z), [RED_DRAWN, BLUE_DRAWN, BLUE_DRAWN], atol=1e-6)
+
+
+# Each case of the Smooth fixture and the levels it may be off by. Past two stops
+# at even spacing the fit loosens at a saturated corner or a hard edge; red to
+# green is also steep at its last pixel.
+SMOOTH_CASES = {
+    "two": 4,
+    "two-smoothness-0": 4,
+    "colors": 12,
+    "low": 4,
+    "zigzag": 4,
+    "uneven": 5,
+    "late": 4,
+    "flat": 4,
+    "three-colors": 12,
+    "hard-edge": 20,
+}
+SMOOTH_ROW_HEIGHT = 12
+
+
+@pytest.fixture(scope="module")
+def smooth() -> tuple[PSDImage, np.ndarray, np.ndarray]:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    drawn = psd.composite(force=True, apply_icc=False)
+    return (
+        psd,
+        np.asarray(preview.convert("RGB"), float),
+        np.asarray(drawn.convert("RGB"), float),
+    )
+
+
+@pytest.mark.parametrize("name", list(SMOOTH_CASES))
+def test_a_smooth_ramp_matches_photoshop(
+    smooth: tuple[PSDImage, np.ndarray, np.ndarray], name: str
+) -> None:
+    psd, reference, composited = smooth
+    layer = next(layer for layer in psd if layer.name == name)
+    desc = next(iter(layer.effects)).low_level
+    color, _ = paint.draw_gradient_fill(layer.bbox, ColorMode.RGB, desc)
+    assert color is not None
+    row = list(SMOOTH_CASES).index(name) * SMOOTH_ROW_HEIGHT + SMOOTH_ROW_HEIGHT // 2
+    columns = slice(layer.left, layer.right)
+    # The ramp alone, and as the compositor draws it on the layer.
+    for drawn in (color[color.shape[0] // 2] * 255, composited[row, columns]):
+        # The ramp's last pixel centre is not where Photoshop ends it, and a
+        # hard edge lands within a pixel of its place.
+        error = np.abs(drawn - reference[row, columns]).max(axis=1)
+        if name == "hard-edge":
+            middle = len(error) // 2
+            error[middle - 1 : middle + 2] = 0
+        assert error.max() <= SMOOTH_CASES[name]
+
+
+@pytest.mark.parametrize(
+    "locations", [(0, 0), (2048, 2048), (0, 1, 4096), (0, 4095, 4096), (0, 0, 0)]
+)
+def test_a_smooth_ramp_survives_crowded_stops(locations: tuple[int, ...]) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(x, RED if i % 2 else BLUE) for i, x in enumerate(locations)
+    ]
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    drawn = color(np.linspace(-0.5, 1.5, 101))
+    assert np.isfinite(drawn).all()
+    assert drawn.min() >= 0.0 and drawn.max() <= 1.0
+    # A stop with a location to itself keeps its color there.
+    for i, x in enumerate(locations):
+        if locations.count(x) == 1:
+            expected = RED_DRAWN if i % 2 else BLUE_DRAWN
+            np.testing.assert_allclose(color(x / 4096), expected, atol=1e-3)
+
+
+def test_a_smooth_ramp_keeps_a_hard_edge() -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(0, RED),
+        _color_stop(2048, RED),
+        _color_stop(2048, BLUE),
+        _color_stop(4096, BLUE),
+    ]
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    z = np.array([0.0, 0.25, 0.499, 0.5, 0.75, 1.0])
+    np.testing.assert_allclose(color(z), [RED_DRAWN] * 3 + [BLUE_DRAWN] * 3, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "locations",
+    [[0.0, float("nan"), 4096.0], [0.0, float("inf")], list(range(1025))],
+)
+def test_a_smooth_ramp_it_cannot_spline_is_left_linear(
+    locations: list[float],
+) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [_color_stop(0, RED) for _ in locations]
+    for stop, location in zip(grad[Key.Colors], locations, strict=True):
+        stop[Key.Location] = Double(location)
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    assert color.__qualname__.startswith("_bent_interpolation")
+
+
+@pytest.mark.parametrize("stops", [2, 3, 1024])
+def test_a_smooth_table_is_budgeted_for_its_peak(stops: int) -> None:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
+    desc[b"Grad"][Key.Colors] = [
+        _color_stop(round(4096 * i / (stops - 1)), RED if i % 2 else BLUE)
+        for i in range(stops)
+    ]
+    X = np.linspace(0.0, 1.0, stops).tolist()
+    Y = [np.full(3, i % 2, np.float32) for i in range(stops)]
+    tracemalloc.start()
+    paint._smooth_interpolation(X, Y)(np.zeros(1))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak <= paint.gradient_table_bytes(ColorMode.RGB, desc)
+
+
+@pytest.mark.parametrize("method", [b"Gcls", b"Smoo"])
+def test_a_small_smooth_fill_counts_its_table_against_the_budget(
+    method: bytes,
+) -> None:
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    layer = next(layer for layer in psd if layer.name == "two")
+    desc = next(iter(layer.effects)).low_level
+    desc[b"gs99"] = Enumerated(enum=method)
+    viewport = (0, 0, 4, 4)
+    psd._psd._max_alloc_bytes = 4 * 4 * paint.GRADIENT_FILL_BYTES
+    if method == b"Gcls":
+        paint._check_gradient_size(layer, viewport, desc)
+        return
+    with pytest.raises(ValueError):
+        paint._check_gradient_size(layer, viewport, desc)
+
+
+@pytest.mark.parametrize(
+    ("color_mode", "form", "location"),
+    [
+        (ColorMode.CMYK, Enum.CustomStops, 4096.0),
+        (ColorMode.RGB, Enum.ColorNoise, 4096.0),
+        (ColorMode.RGB, Enum.CustomStops, float("nan")),
+    ],
+)
+def test_a_ramp_with_no_spline_is_charged_no_table(
+    color_mode: ColorMode, form: bytes, location: float
+) -> None:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=form)
+    stops = [_color_stop(0, RED), _color_stop(4096, BLUE)]
+    stops[1][Key.Location] = Double(location)
+    desc[b"Grad"][Key.Colors] = stops
+    assert paint.gradient_table_bytes(color_mode, desc) == 0
+
+
+def test_empty_output_builds_no_smooth_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(c: np.ndarray) -> np.ndarray:
+        raise AssertionError("the table was built")
+
+    color = paint._smooth_interpolation([0.0, 1.0], [np.zeros(3), np.ones(3)])
+    monkeypatch.setattr(paint, "_oklab_to_srgb", refuse)
+    assert color(np.zeros((0, 0))).shape == (0, 0, 3)
+    with pytest.raises(AssertionError, match="the table was built"):
+        color(np.zeros(1))
+
+
+def _smooth_desc(stops: int = 2) -> Descriptor:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
+    desc[b"Grad"][Key.Colors] = [
+        _color_stop(round(4096 * i / (stops - 1)), RED) for i in range(stops)
+    ]
+    return desc
+
+
+@pytest.mark.parametrize("viewport", [(0, 0, 4, 0), (0, 0, 0, 4)])
+def test_an_empty_smooth_fill_is_charged_no_table(
+    viewport: tuple[int, int, int, int],
+) -> None:
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    psd._psd._max_alloc_bytes = 4 * paint.GRADIENT_FILL_BYTES
+    paint._check_gradient_size(psd[0], viewport, _smooth_desc())
+
+
+def test_an_over_limit_ramp_is_not_read_to_be_measured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*args: object) -> None:
+        raise AssertionError("the stops were copied")
+
+    desc = _smooth_desc(paint._SMOOTH_MAX_STOPS + 1)
+    monkeypatch.setattr(paint, "_collect_stops", refuse)
+    assert paint.gradient_table_bytes(ColorMode.RGB, desc) == 0
+
+
+@pytest.mark.parametrize("color_mode", [ColorMode.RGB, ColorMode.CMYK])
+def test_a_smooth_stroke_effect_counts_its_table_against_the_budget(
+    color_mode: ColorMode,
+) -> None:
+    pytest.importorskip("scipy")
+    bbox = (0, 0, 4, 4)
+    desc = _smooth_desc()
+    desc[Key.PaintType] = Enumerated(enum=Enum.GradientFill)
+    desc[b"gradientsInterpolationMethod"] = Enumerated(enum=b"Smoo")
+    desc[Key.SizeKey] = Double(1.0)
+    desc[Key.Style] = Enumerated(enum=Enum.OutsetFrame)
+    left, top, right, bottom = stroke_bbox(bbox, desc, color_mode=color_mode)
+    pixels = (right - left) * (bottom - top) * paint.GRADIENT_FILL_BYTES
+    table = paint.gradient_table_bytes(color_mode, desc)
+    assert bool(table) == (color_mode == ColorMode.RGB)
+    stroke_bbox(bbox, desc, pixels + table, color_mode=color_mode)
+    with pytest.raises(ValueError, match="over the configured budget"):
+        stroke_bbox(bbox, desc, pixels + table - 1, color_mode=color_mode)

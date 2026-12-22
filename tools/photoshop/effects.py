@@ -53,6 +53,7 @@ STROKE_DEFAULTS: dict[str, Any] = {
     "size": 3,
     "fill": "color",
     "gradient_colors": [[0, 0, 0], [255, 255, 255]],
+    "gradient_locations": None,
     "gradient_style": "linear",
     "gradient_method": None,
     "gradient_smoothness": 100,
@@ -66,6 +67,7 @@ GRADIENT_OVERLAY_DEFAULTS: dict[str, Any] = {
     "mode": "normal",
     "opacity": 100,
     "gradient_colors": [[0, 0, 0], [255, 255, 255]],
+    "gradient_locations": None,
     "gradient_style": "linear",
     "gradient_method": None,
     "gradient_smoothness": 100,
@@ -210,11 +212,22 @@ def _gradient_fields(settings: dict[str, Any], where: str, label: str) -> None:
     if not 0 <= settings["gradient_smoothness"] <= 100:
         raise SpecError(f"{where}: {label} gradient_smoothness must be within 0-100")
     colors = settings["gradient_colors"]
-    if not isinstance(colors, list) or len(colors) != 2:
-        raise SpecError(f"{where}: {label} gradient_colors must be two colours")
+    if not isinstance(colors, list) or len(colors) < 2:
+        raise SpecError(f"{where}: {label} gradient_colors must be two or more colours")
     settings["gradient_colors"] = [
         color(c, f"{where} {label} gradient_colors") for c in colors
     ]
+    locations = settings["gradient_locations"]
+    if locations is None:
+        last = len(colors) - 1
+        locations = [100 * i / last for i in range(len(colors))]
+    if not isinstance(locations, list) or len(locations) != len(colors):
+        raise SpecError(f"{where}: {label} gradient_locations must give one per colour")
+    for value in locations:
+        number(value, f"{where} {label} gradient_locations")
+    if locations != sorted(locations) or locations[0] < 0 or locations[-1] > 100:
+        raise SpecError(f"{where}: {label} gradient_locations must rise within 0-100")
+    settings["gradient_locations"] = locations
     number(settings["angle"], f"{where} {label} angle")
     if not -180 <= settings["angle"] <= 180:
         raise SpecError(f"{where}: {label} angle must be within -180 to 180")

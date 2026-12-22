@@ -517,8 +517,8 @@ def test_a_gradient_viewport_with_one_empty_axis_is_bounded_along_the_other(
 ) -> None:
     psd = PSDImage.open(full_name("layers-minimal/gradient-fill.psd"))
     with pytest.raises(ValueError, match="per axis"):
-        paint._check_gradient_size(psd[0], viewport)
-    paint._check_gradient_size(psd[0], (0, 0, 0, 0))
+        paint._check_gradient_size(psd[0], viewport, Descriptor(classID=b"null"))
+    paint._check_gradient_size(psd[0], (0, 0, 0, 0), Descriptor(classID=b"null"))
 
 
 def test_a_stroke_gradient_on_a_one_pixel_high_box_is_bounded_along_its_width() -> None:

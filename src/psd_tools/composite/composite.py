@@ -2674,6 +2674,9 @@ class Compositor:
                     if getattr(desc.get("strokeStyleContent"), "classID", None)
                     == b"gradientLayer"
                     else self.channels * 4
+                )
+                + paint.gradient_table_bytes(
+                    layer._psd.color_mode, desc.get("strokeStyleContent")
                 ),
                 warn=False,
                 max_dimension=dimension_limit(layer._psd.version),
@@ -3165,6 +3168,7 @@ class Compositor:
                     effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
+                    color_mode=layer._psd.color_mode,
                 )
                 if utils.is_empty(box):
                     continue
@@ -3219,6 +3223,7 @@ class Compositor:
                     effect.low_level,
                     layer._psd._max_alloc_bytes,
                     max_dimension=dimension_limit(layer._psd.version),
+                    color_mode=layer._psd.color_mode,
                 )
             except utils.UNREADABLE as error:
                 logger.debug("Cannot measure a stroke effect of %s: %s", layer, error)

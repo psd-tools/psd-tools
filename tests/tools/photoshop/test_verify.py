@@ -59,6 +59,7 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "stroke-fills",
         "stroke-gradient-methods",
         "gradient-overlay-methods",
+        "gradient-overlay-smooth",
         "effects-combined",
         "layout-escape-hatches",
     ],
