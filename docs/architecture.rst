@@ -89,16 +89,19 @@ A layer moves between groups of one document, and is copied between documents.
 Unsupported operations
 ----------------------
 
-Operations that the library does not support regardless of what a valid document
-contains raise ``NotImplementedError``. Examples in :py:mod:`psd_tools.api` are
-setting ``left``, ``top`` or ``offset`` (via ``_move_by()``) on ``Group``,
-``Artboard`` and ``ShapeLayer``.
+The exception type names why a call on a valid document fails:
 
-``SmartObject.open()`` is an existing exception: it raises ``ValueError`` for
-alias-linked smart objects, as noted in its docstring.
+- The operation is not implemented, whatever the arguments or document contents:
+  ``NotImplementedError``. Setting ``left``, ``top`` or ``offset`` on ``Group``,
+  ``Artboard`` and ``ShapeLayer`` is one such case.
+- The argument has an unsupported type or value, or the document's contents make
+  the call impossible: ``TypeError`` or ``ValueError``. ``SmartObject.open()``
+  raising ``ValueError`` for an alias-linked smart object is one such case.
+- An optional dependency is missing: ``ImportError``.
 
-Errors caused by malformed input when reading a document raise ``ValueError`` or
-``OSError``; see :doc:`untrusted`.
+These are not exhaustive. ``NotImplementedError`` is a ``RuntimeError``, so the
+``except (ValueError, OSError)`` guard in :doc:`untrusted` does not catch it;
+that guard covers malformed input, not unsupported operations.
 
 Property getters
 ----------------
