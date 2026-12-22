@@ -211,11 +211,36 @@ def test_pattern_overlay(fixture: PSDImage) -> None:
     effect = fixture[9].effects[0]
     assert isinstance(effect, effects.PatternOverlay)
     assert effect.aligned is True
+    assert effect.linked is True
     assert effect.blend_mode is BlendMode.NORMAL
     assert effect.opacity == 100.0
     assert effect.pattern
     assert effect.phase
     assert effect.scale == 100.0
+
+
+def test_pattern_overlay_linked_reads_algn_while_stroke_keeps_lnkd() -> None:
+    psd = PSDImage.open(full_name("effects/pattern-overlay-rotation.psd"))
+    overlays = [
+        (layer.name, layer.effects.pattern_overlay)
+        for layer in psd
+        if layer.name.startswith("overlay-")
+    ]
+    assert overlays
+    for name, overlay in overlays:
+        assert overlay is not None
+        expected = "unlinked" not in name
+        assert overlay.linked is expected
+        assert overlay.aligned is expected
+
+    stroke_psd = PSDImage.open(full_name("effects/stroke-effects.psd"))
+    pattern_layer = next(
+        layer for layer in stroke_psd.descendants() if layer.name == "Pattern"
+    )
+    stroke = pattern_layer.effects.strokes[0]
+    assert stroke.linked is True
+    stroke.low_level[b"Lnkd"] = Bool(False)
+    assert stroke.linked is False
 
 
 def test_stroke(fixture: PSDImage) -> None:
