@@ -1122,3 +1122,93 @@ def test_composite_default_backdrop_keeps_preview(
     )
     psd.composite()
     psd.composite(color=1.0, alpha=0.0)
+
+
+def test_frompil_round_trips_the_p_image_that_topil_returns() -> None:
+    """frompil() accepts the "P" image topil() gives for an indexed document."""
+    source = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
+    image = source.topil()
+    assert image.mode == "P"
+
+    imported = PSDImage.frompil(image)
+    assert imported.color_mode == ColorMode.INDEXED
+    assert imported.depth == 8
+    assert imported.channels == 1
+    decoded = imported.topil()
+    assert decoded.mode == "P"
+    assert decoded.getpalette() == image.getpalette()
+    assert decoded.tobytes() == image.tobytes()
+
+    buffer = io.BytesIO()
+    imported.save(buffer)
+    buffer.seek(0)
+    reopened = PSDImage.open(buffer)
+    assert reopened.color_mode == ColorMode.INDEXED
+    assert reopened.topil().getpalette() == image.getpalette()
+    assert reopened.topil().tobytes() == image.tobytes()
+
+
+def test_frompil_stores_a_palette_shorter_than_256_entries() -> None:
+    image = Image.new("P", (4, 4))
+    image.putpalette([10, 20, 30, 40, 50, 60])
+
+    psd = PSDImage.frompil(image)
+    table = psd.low_level.color_mode_data.color_table
+    assert table[:3] == [(10, 20, 30), (40, 50, 60), (0, 0, 0)]
+    assert table[3:] == [(0, 0, 0)] * 253
+
+
+def test_frompil_uses_the_default_table_for_a_paletteless_p_image() -> None:
+    psd = PSDImage.frompil(Image.new("P", (4, 4)))
+    assert psd.low_level.color_mode_data.color_table == [(i, i, i) for i in range(256)]
+
+
+def test_new_indexed_defaults_to_a_grayscale_table() -> None:
+    psd = PSDImage.new("INDEXED", (4, 4))
+    assert psd.color_mode == ColorMode.INDEXED
+    assert psd.depth == 8
+    assert psd.channels == 1
+    image = psd.topil()
+    assert image.mode == "P"
+    assert image.getpalette() == [value for i in range(256) for value in (i, i, i)]
+    assert psd.toarray().shape == (4, 4, 3)
+
+
+@pytest.mark.parametrize("mode", ["INDEXED", "P"])
+def test_new_indexed_accepts_a_palette(mode: str) -> None:
+    palette = [(10, 20, 30), (255, 0, 0), (0, 255, 0)]
+    psd = PSDImage.new(mode, (4, 4), color=1, palette=palette)
+
+    table = psd.low_level.color_mode_data.color_table
+    assert table[:4] == [*palette, (0, 0, 0)]
+    assert table[4:] == [(0, 0, 0)] * 252
+
+    image = psd.topil()
+    assert image.mode == "P"
+    assert image.getpalette()[:9] == [10, 20, 30, 255, 0, 0, 0, 255, 0]
+    assert set(image.tobytes()) == {1}
+    array = psd.toarray()
+    assert array.shape == (4, 4, 3)
+    assert tuple(array[0, 0]) == (1.0, 0.0, 0.0)
+
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    reopened = PSDImage.open(buffer)
+    assert reopened.low_level.color_mode_data.color_table[:4] == [*palette, (0, 0, 0)]
+    assert reopened.topil().getpalette()[:9] == [10, 20, 30, 255, 0, 0, 0, 255, 0]
+
+
+@pytest.mark.parametrize("depth", [1, 16, 32])
+def test_new_indexed_rejects_depths_other_than_8(
+    depth: Literal[1, 16, 32],
+) -> None:
+    with pytest.raises(ValueError, match="Invalid depth"):
+        PSDImage.new("INDEXED", (4, 4), depth=depth)
+    with pytest.raises(ValueError, match="Invalid depth"):
+        PSDImage.new("P", (4, 4), depth=depth)
+
+
+def test_new_rejects_a_palette_for_a_non_indexed_mode() -> None:
+    with pytest.raises(ValueError, match="palette"):
+        PSDImage.new("RGB", (4, 4), palette=[(0, 0, 0)])

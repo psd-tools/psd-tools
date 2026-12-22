@@ -31,8 +31,21 @@ def get_color_mode(mode: str) -> ColorMode:
     """Convert PIL mode to ColorMode."""
     name = mode.upper()
     name = name.rstrip("A")  # Trim alpha.
-    name = {"1": "BITMAP", "L": "GRAYSCALE"}.get(name, name)
+    name = {"1": "BITMAP", "L": "GRAYSCALE", "P": "INDEXED"}.get(name, name)
     return getattr(ColorMode, name)
+
+
+def get_color_table(image: Image.Image) -> list[tuple[int, int, int]]:
+    """Get the color table of an indexed PIL image as (red, green, blue) entries.
+
+    A palette shorter than 256 entries yields only the entries it holds; an
+    image without a palette yields an empty list.
+    """
+    palette = image.getpalette() or []
+    return [
+        (palette[i], palette[i + 1], palette[i + 2])
+        for i in range(0, len(palette) - 2, 3)
+    ]
 
 
 def get_pil_mode(color_mode: ColorMode, alpha: bool = False) -> str:
