@@ -144,6 +144,48 @@ class TestMultiParagraph:
             assert paragraph.text == ts.text[paragraph.start : paragraph.end]
 
 
+class TestRunLengthsInUtf16:
+    """Photoshop counts run lengths in UTF-16 code units, two for an emoji."""
+
+    @staticmethod
+    def _typesetting(
+        text: str, styles: list[int], paragraphs: list[int]
+    ) -> TypeSetting:
+        engine = {
+            "StyleRun": {
+                "RunLengthArray": [Integer(n) for n in styles],
+                "RunArray": [
+                    {"StyleSheet": {"StyleSheetData": {"FontSize": Float(10.0 + i)}}}
+                    for i in range(len(styles))
+                ],
+            },
+            "ParagraphRun": {
+                "RunLengthArray": [Integer(n) for n in paragraphs],
+                "RunArray": [
+                    {"ParagraphSheet": {"Properties": {"Justification": Integer(i)}}}
+                    for i in range(len(paragraphs))
+                ],
+            },
+        }
+        return TypeSetting(text, engine, {})  # type: ignore[arg-type]
+
+    def test_style_runs_after_an_emoji(self) -> None:
+        # The stored lengths include the final "\r", which the text leaves out.
+        text = "\U0001f608\U0001f608 big small"
+        ts = self._typesetting(text, [5, 3, 7], [15])
+        expected = [("\U0001f608\U0001f608 ", 10.0), ("big", 11.0), (" small", 12.0)]
+        assert [(r.text, r.style.font_size) for r in ts.runs] == expected
+        assert [(r.text, r.style.font_size) for r in ts[0]] == expected
+        assert all(r.text == text[r.start : r.end] for r in ts.runs)
+
+    def test_paragraphs_after_an_emoji(self) -> None:
+        ts = self._typesetting("\U0001f608 a\rbc", [8], [5, 3])
+        assert [(p.text, p.style.justification) for p in ts] == [
+            ("\U0001f608 a\r", Justification.LEFT),
+            ("bc", Justification.RIGHT),
+        ]
+
+
 class TestCharacterStyle:
     def test_font_size(self, type_layer: TypeLayer) -> None:
         run = type_layer.typesetting.runs[0]
