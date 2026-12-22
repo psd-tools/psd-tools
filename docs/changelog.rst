@@ -5,8 +5,11 @@ Changelog
 -------------------
 
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
-  ``Smooth``), readable and settable. ``composite()`` does not yet follow it on fill layers.
+  ``Smooth``), readable and settable.
   (#1345, #1351)
+- [fix] ``composite()`` now follows the interpolation method of RGB gradient fill layers,
+  shape fills and vector strokes instead of mixing linearly, so files that set one render
+  differently. (#1356)
 - [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
   instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
   saturated multi-colour corners are still approximate. (#1256, #1347)
