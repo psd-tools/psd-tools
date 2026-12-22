@@ -3706,13 +3706,14 @@ class FillLayer(Layer):
     @property
     def right(self) -> int:
         """Right coordinate of the layer record, or the document width if the record has none."""
-        if self.low_level.right:
+        # A lone zero is a real edge: the box ends at the canvas origin.
+        if self.low_level.left or self.low_level.right:
             return self.low_level.right
         return self._psd.width
 
     @property
     def bottom(self) -> int:
         """Bottom coordinate of the layer record, or the document height if the record has none."""
-        if self.low_level.bottom:
+        if self.low_level.top or self.low_level.bottom:
             return self.low_level.bottom
         return self._psd.height

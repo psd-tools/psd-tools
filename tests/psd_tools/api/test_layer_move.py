@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from psd_tools import PSDImage
-from psd_tools.api.layers import Artboard, Group, Layer, ShapeLayer
+from psd_tools.api.layers import Artboard, FillLayer, Group, Layer, ShapeLayer
 from psd_tools.constants import Tag
 from psd_tools.psd.tagged_blocks import TaggedBlock
 from psd_tools.psd.vector import ClipboardRecord, Subpath
@@ -234,6 +234,22 @@ def test_moving_a_fill_layer_keeps_its_canvas_sized_extent(name: str) -> None:
 
     setattr(layer, name, (5, 6) if name == "offset" else 5)
 
+    assert layer.size == size
+
+
+@pytest.mark.parametrize("name", ["left", "top"])
+@pytest.mark.parametrize("filename", ["gradient-fill.psd", "opacity-fill.psd"])
+def test_a_fill_layer_moved_just_off_the_canvas_keeps_its_size(
+    filename: str, name: str
+) -> None:
+    psd = PSDImage.open(full_name(filename))
+    layer = next(layer for layer in psd.descendants() if isinstance(layer, FillLayer))
+    assert layer.bbox == psd.bbox
+    size = layer.size
+
+    setattr(layer, name, -(layer.width if name == "left" else layer.height))
+
+    assert (layer.right if name == "left" else layer.bottom) == 0
     assert layer.size == size
 
 
