@@ -62,6 +62,7 @@ EFFECT_NAMES = {
     b"frameFXMulti": "stroke",
     b"GrFl": "gradient_overlay",
     b"gradientFillMulti": "gradient_overlay",
+    b"patternFill": "pattern_overlay",
 }
 EFFECT_TAGS = (
     Tag.OBJECT_BASED_EFFECTS_LAYER_INFO,
@@ -344,6 +345,23 @@ def _gradient_overlay(where: str, effect: Any, overlay: dict[str, Any]) -> list[
     return problems
 
 
+def _pattern_overlay(where: str, effect: Any, overlay: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    prefix = f"{where} pattern overlay"
+    _mode(problems, prefix, effect, overlay["mode"])
+    for field, key in (("opacity", b"Opct"), ("scale", b"Scl "), ("angle", b"Angl")):
+        _expect(problems, prefix, field, _float(effect, key), overlay[field])
+    _expect(problems, prefix, "align", _bool(effect, b"Algn"), overlay["align"])
+    pattern = effect.get(b"Ptrn")
+    want = overlay["pattern"]
+    _expect(problems, prefix, "pattern name", _text(pattern, b"Nm  "), want["name"])
+    _expect(problems, prefix, "pattern id", _text(pattern, b"Idnt"), want["id"])
+    phase = effect.get(b"phase")
+    got = None if phase is None else [float(phase[b"Hrzn"]), float(phase[b"Vrtc"])]
+    _expect(problems, prefix, "phase", got, [float(v) for v in overlay["phase"]])
+    return problems
+
+
 def _gradient(
     problems: list[str],
     prefix: str,
@@ -447,6 +465,7 @@ CHECKERS: dict[str, Callable[[str, Any, dict[str, Any]], list[str]]] = {
     "outer_glow": _outer_glow,
     "stroke": _stroke,
     "gradient_overlay": _gradient_overlay,
+    "pattern_overlay": _pattern_overlay,
 }
 assert set(CHECKERS) == set(EFFECTS), "every effect needs a readback"
 

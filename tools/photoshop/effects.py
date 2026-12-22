@@ -74,6 +74,15 @@ GRADIENT_OVERLAY_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "align": True,
 }
+PATTERN_OVERLAY_DEFAULTS: dict[str, Any] = {
+    "mode": "normal",
+    "opacity": 100,
+    "pattern": "Tree Tile 4",
+    "scale": 100,
+    "angle": 0,
+    "align": True,
+    "phase": [0, 0],
+}
 STROKE_POSITIONS = ("outside", "inside", "center")
 STROKE_FILLS = ("color", "gradient", "pattern")
 GRADIENT_STYLES = ("linear", "radial", "angle", "reflected", "diamond")
@@ -228,6 +237,35 @@ def _gradient_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, 
     return overlay
 
 
+def _pattern_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
+    overlay = _merge(raw, PATTERN_OVERLAY, where)
+    overlay["opacity"] = percent(overlay["opacity"], f"{where} pattern_overlay opacity")
+    if overlay["pattern"] not in PATTERNS:
+        raise SpecError(
+            f"{where}: pattern_overlay pattern must be one of {list(PATTERNS)}"
+        )
+    overlay["pattern"] = {
+        "name": overlay["pattern"],
+        "id": PATTERNS[overlay["pattern"]],
+    }
+    for key in ("scale", "angle"):
+        number(overlay[key], f"{where} pattern_overlay {key}")
+    if not 1 <= overlay["scale"] <= MAX_SCALE_PERCENT:
+        raise SpecError(
+            f"{where}: pattern_overlay scale must be within 1-{MAX_SCALE_PERCENT}"
+        )
+    if not -180 <= overlay["angle"] <= 180:
+        raise SpecError(f"{where}: pattern_overlay angle must be within -180 to 180")
+    if not isinstance(overlay["align"], bool):
+        raise SpecError(f"{where}: pattern_overlay align must be true or false")
+    phase = overlay["phase"]
+    if not isinstance(phase, list) or len(phase) != 2:
+        raise SpecError(f"{where}: pattern_overlay phase must be [x, y]")
+    for value in phase:
+        number(value, f"{where} pattern_overlay phase")
+    return overlay
+
+
 def _stroke_reach(stroke: dict[str, Any]) -> int:
     if stroke["position"] == "inside":
         return 0
@@ -247,7 +285,11 @@ STROKE = Effect("stroke", STROKE_DEFAULTS, _stroke, _stroke_reach)
 GRADIENT_OVERLAY = Effect(
     "gradient_overlay", GRADIENT_OVERLAY_DEFAULTS, _gradient_overlay, lambda g: 0
 )
+PATTERN_OVERLAY = Effect(
+    "pattern_overlay", PATTERN_OVERLAY_DEFAULTS, _pattern_overlay, lambda p: 0
+)
 
 EFFECTS: dict[str, Effect] = {
-    e.key: e for e in (DROP_SHADOW, OUTER_GLOW, STROKE, GRADIENT_OVERLAY)
+    e.key: e
+    for e in (DROP_SHADOW, OUTER_GLOW, STROKE, GRADIENT_OVERLAY, PATTERN_OVERLAY)
 }

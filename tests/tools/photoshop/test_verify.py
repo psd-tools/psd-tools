@@ -416,6 +416,30 @@ def test_a_departure_in_a_gradient_overlay_is_reported(
     assert any(f"{case} gradient overlay: {field}" in p for p in problems), problems
 
 
+PATTERN_OVERLAY_SPEC = ROOT / "tools/photoshop/specs/pattern-overlay-rotation.json"
+PATTERN_OVERLAY_FIXTURE = ROOT / "tests/psd_files/effects/pattern-overlay-rotation.psd"
+
+
+def test_pattern_overlays_read_back_clean() -> None:
+    assert verify(PATTERN_OVERLAY_FIXTURE, spec.load(PATTERN_OVERLAY_SPEC)) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "field"),
+    [("angle", 45, "angle"), ("scale", 50, "scale"), ("phase", [0, 0], "phase")],
+)
+def test_a_departure_in_a_pattern_overlay_is_reported(
+    key: str, value: Any, field: str
+) -> None:
+    resolved = spec.load(PATTERN_OVERLAY_SPEC)
+    case = next(c for c in resolved["cases"] if c["name"] == "overlay-30-phase")
+    case["pattern_overlay"][key] = value
+    problems = verify(PATTERN_OVERLAY_FIXTURE, resolved)
+    assert any(f"overlay-30-phase pattern overlay: {field}" in p for p in problems), (
+        problems
+    )
+
+
 COMBINED_SPEC = ROOT / "tools/photoshop/specs/effects-combined.json"
 COMBINED_FIXTURE = ROOT / "tests/psd_files/effects/effects-combined.psd"
 

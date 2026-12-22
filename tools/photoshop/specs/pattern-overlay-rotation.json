@@ -1,0 +1,16 @@
+{
+  "name": "pattern-overlay-rotation",
+  "photoshop_version": "28.0.1",
+  "backdrop": [0, 0, 255],
+  "cell": [140, 140],
+  "columns": 3,
+  "cases": [
+    {"name": "overlay-0", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"scale": 100, "angle": 0}},
+    {"name": "overlay-30", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"scale": 100, "angle": 30}},
+    {"name": "overlay-90", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"scale": 100, "angle": 90}},
+    {"name": "overlay-30-unlinked", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "align": false}},
+    {"name": "overlay-30-phase", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "phase": [10, 20]}},
+    {"name": "overlay-30-scale150", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "scale": 150}},
+    {"name": "overlay-neg45-offset", "size": [60, 40], "position": [70, 80], "color": [255, 255, 0], "pattern_overlay": {"angle": -45}}
+  ]
+}

@@ -508,12 +508,40 @@ def test_a_stroke_that_covers_the_whole_layer_is_rejected(
 def test_a_layer_takes_several_effects_and_their_reach_adds() -> None:
     case = {**CASE, "size": [20, 20], "drop_shadow": {"distance": 4, "size": 4}}
     case |= {"stroke": {"size": 3}, "outer_glow": {"size": 5}, "gradient_overlay": {}}
+    case |= {"pattern_overlay": {}}
     resolved = spec.resolve(make(cell=[60, 60], cases=[case]))["cases"][0]
     assert all(resolved[key] is not None for key in spec.EFFECTS)
     tight = make(cell=[20 + 2 * 16, 60], cases=[case])
     assert spec.resolve(tight)
     with pytest.raises(spec.SpecError, match="does not fit"):
         spec.resolve(make(cell=[20 + 2 * 16 - 1, 60], cases=[case]))
+
+
+def test_pattern_overlay_defaults_merge_with_overrides() -> None:
+    raw = make(cases=[{**CASE, "pattern_overlay": {"angle": 30, "phase": [1, 2]}}])
+    overlay = spec.resolve(raw)["cases"][0]["pattern_overlay"]
+    assert overlay["angle"] == 30
+    assert overlay["phase"] == [1, 2]
+    assert overlay["pattern"] == {
+        "name": "Tree Tile 4",
+        "id": spec.PATTERNS["Tree Tile 4"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("overlay", "reason"),
+    [
+        ({"spread": 1}, "unknown keys"),
+        ({"pattern": "Bogus"}, "pattern"),
+        ({"angle": 181}, "angle"),
+        ({"scale": 0}, "scale"),
+        ({"align": "yes"}, "align"),
+        ({"phase": [1]}, "phase"),
+    ],
+)
+def test_a_bad_pattern_overlay_is_rejected(overlay: dict, reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, "pattern_overlay": overlay}]))
 
 
 def test_a_twin_leaves_out_one_effect_only() -> None:
