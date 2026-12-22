@@ -108,9 +108,61 @@ def test_a_stroke_names_its_method_under_the_long_key() -> None:
     ignored[Key.PaintType] = Enumerated(enum=b"GrFl")
     assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
     # An overlay has no paint type, and its method is under `gs99`.
-    assert paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", key=long_key)) == (
-        paint._LEGACY_RAMP
+    overlay = _desc(b"Perc", key=long_key)
+    overlay.classID = b"GrFl"
+    assert paint._gradient_ramp(ColorMode.RGB, overlay) == paint._LEGACY_RAMP
+
+
+@pytest.mark.parametrize("class_id", [b"null", b"gradientLayer"])
+def test_a_fill_names_its_method_under_the_long_key(class_id: bytes) -> None:
+    fill = _desc(b"Perc", key=b"gradientsInterpolationMethod")
+    fill.classID = class_id
+    assert paint._gradient_ramp(ColorMode.RGB, fill) == ("oklab", 0.5)
+
+    ignored = _desc(b"Perc")
+    ignored.classID = class_id
+    assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
+
+
+# Bands top to bottom: four fill layers by method, Classic without smoothness, and
+# a shape whose inside stroke, set to Perceptual, covers it.
+FILL_BANDS = [
+    "classic",
+    "classic-0",
+    "perceptual",
+    "linear",
+    "smooth",
+    "vector-stroke",
+]
+FILL_BAND_HEIGHT = 16
+
+
+@pytest.fixture(scope="module")
+def fills() -> tuple[np.ndarray, np.ndarray]:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("gradients/fill-gradient-methods.psd"))
+    assert [layer.name for layer in psd][-len(FILL_BANDS) :] == FILL_BANDS
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    drawn = psd.composite(force=True, apply_icc=False)
+    return (
+        np.asarray(preview.convert("RGB"), float),
+        np.asarray(drawn.convert("RGB"), float),
     )
+
+
+@pytest.mark.parametrize("name", FILL_BANDS)
+def test_a_fill_ramp_matches_photoshop(
+    fills: tuple[np.ndarray, np.ndarray], name: str
+) -> None:
+    reference, drawn = fills
+    top = FILL_BANDS.index(name) * FILL_BAND_HEIGHT
+    band = slice(top, top + FILL_BAND_HEIGHT)
+    error = np.abs(drawn[band] - reference[band])
+    assert error.mean() <= 1
+    # The ends of the ramp sit where Photoshop puts them only approximately.
+    assert error.max() <= 8
 
 
 @pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr ", b"Smoo"])
