@@ -665,6 +665,7 @@ def composite(
         document_backdrop=lambda: _document_backdrop(_psd, viewport),
         widen=_widen_fn,
         color_mode=_psd.color_mode,
+        document_root=isinstance(group, PSDImage),
     )
     target_group = group if isinstance(group, GroupMixin) and not as_layer else [group]
     for layer in target_group:  # type: ignore
@@ -763,7 +764,9 @@ def _read_knockout(layer: Layer) -> Knockout:
 def _document_backdrop(
     psd: "PSDProtocol | None", viewport: tuple[int, int, int, int]
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """The backdrop that deep knockout knocks out to.
+    """The backdrop that deep knockout and root shallow knockout knock out to.
+
+    Shallow knockout uses it too, but only at the document root.
 
     Photoshop treats the Background layer as the canvas rather than as an
     ordinary layer: deep knockout removes every ordinary layer beneath the
@@ -771,7 +774,7 @@ def _document_backdrop(
     Background converted to an ordinary layer, the same document knocks all the
     way through to transparency instead.
 
-    Returns None when the document has no Background layer, in which case deep
+    Returns None when the document has no Background layer, in which case the
     knockout falls back to the compositor's own initial backdrop.
     """
     if psd is None or len(psd) == 0:
@@ -1280,6 +1283,7 @@ class Compositor:
         widen: _Widen = _widen,
         color_mode: ColorMode | None = None,
         cache: _PassCache | None = None,
+        document_root: bool = False,
     ):
         self._viewport = viewport
         self._layer_filter = layer_filter
@@ -1303,16 +1307,19 @@ class Compositor:
         # own, which is what the public entry points and the tests do.
         self._cache: _PassCache = _PassCache() if cache is None else cache
         self._adjustment_isolated = adjustment_isolated
-        # What Knockout.DEEP knocks out to. Inherited by pass-through
-        # sub-compositors and reset at every isolation boundary, so deep
-        # knockout escapes pass-through groups but stops at an isolated one.
-        # None means "this compositor's own initial backdrop".
+        # What Knockout.DEEP knocks out to, and what Knockout.SHALLOW knocks
+        # out to at the document root, where the enclosing group is the
+        # document itself. Inherited by pass-through sub-compositors and reset
+        # at every isolation boundary, so deep knockout escapes pass-through
+        # groups but stops at an isolated one. None means "this compositor's own
+        # initial backdrop".
         #
         # Resolved lazily: it decodes the Background layer, and the vast
-        # majority of documents never contain a deep knockout at all.
+        # majority of documents never contain a knockout at all.
         self._document_backdrop_fn = document_backdrop
         self._document_backdrop_resolved = False
         self._document_backdrop: tuple[np.ndarray, np.ndarray] | None = None
+        self._document_root = document_root
 
         # Preconditions rather than documentation: the whole point of fixing
         # the channel count is that nothing downstream has to re-check it.
@@ -1857,11 +1864,14 @@ class Compositor:
         """The (color, alpha) pair that ``knockout`` knocks out to.
 
         SHALLOW knocks out to this compositor's own initial backdrop, i.e. the
-        enclosing group's. DEEP knocks out to the document backdrop, which is
-        inherited across pass-through groups and reset at isolation boundaries;
-        where there is none it degrades to the same backdrop as SHALLOW.
+        enclosing group's; at the document root that is the document backdrop.
+        DEEP knocks out to the document backdrop, which is inherited across
+        pass-through groups and reset at isolation boundaries; where there is
+        none it degrades to the same backdrop as SHALLOW.
         """
-        if knockout == Knockout.DEEP:
+        if knockout == Knockout.DEEP or (
+            knockout == Knockout.SHALLOW and self._document_root
+        ):
             resolved = self._resolve_document_backdrop()
             if resolved is not None:
                 return resolved

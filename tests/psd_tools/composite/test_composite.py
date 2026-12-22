@@ -1214,6 +1214,21 @@ def test_composite_knockout_undefined_value(tmp_path: Any, caplog: Any) -> None:
     )
 
 
+def test_shallow_knockout_at_document_root_keeps_the_background() -> None:
+    """Shallow knockout at the document root stops at the Background."""
+    psd = PSDImage.open(full_name("transparency/knockout-deep-normal.psd"))
+    group = next(layer for layer in psd.descendants() if layer.is_group())
+    group.tagged_blocks.set_data(
+        Tag.KNOCKOUT_SETTING, ByteElement(int(Knockout.SHALLOW))
+    )
+    image = psd.composite(ignore_preview=True)
+    assert image is not None
+    pixel = image.convert("RGBA").getpixel((16, 16))
+    assert isinstance(pixel, tuple)
+    assert pixel[3] >= 250
+    assert all(abs(a - b) <= 2 for a, b in zip(pixel[:3], (127, 127, 255), strict=True))
+
+
 def test_composite_clipping_mask() -> None:
     psd = PSDImage.open(full_name("clipping-mask.psd"))
     reference = composite(psd)
