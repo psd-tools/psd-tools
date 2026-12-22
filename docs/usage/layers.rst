@@ -84,8 +84,8 @@ setter, as :py:class:`~psd_tools.api.adjustments.Vibrance`,
 :py:class:`~psd_tools.api.adjustments.SelectiveColor`,
 :py:class:`~psd_tools.api.adjustments.SolidColorFill`,
 :py:class:`~psd_tools.api.adjustments.PatternFill`,
-:py:class:`~psd_tools.api.adjustments.GradientFill` (``gradient``, ``angle`` and
-``gradient_kind``) and
+:py:class:`~psd_tools.api.adjustments.GradientFill` (``gradient``, ``angle``,
+``gradient_kind`` and ``interpolation_method``) and
 :py:class:`~psd_tools.api.adjustments.ColorLookup` (``dither`` only) do. A setter marks
 the stored preview stale, so ``save()`` regenerates it, except on an adjustment the compositor cannot draw, where
 the stored preview is kept; editing ``dither`` keeps it too, as it is not drawn. A value outside the range Photoshop accepts is

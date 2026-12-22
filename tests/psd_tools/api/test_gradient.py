@@ -401,7 +401,8 @@ def test_a_kind_that_is_not_an_enumeration_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("attr", "value"), [("angle", 1.0), ("gradient_kind", "Radial")]
+    ("attr", "value"),
+    [("angle", 1.0), ("gradient_kind", "Radial"), ("interpolation_method", "Linear")],
 )
 def test_a_layer_without_settings_refuses(
     monkeypatch: pytest.MonkeyPatch, attr: str, value: Any
@@ -431,6 +432,75 @@ def test_a_setting_changes_the_render(attr: str, value: Any) -> None:
     before = layer.composite(force=True).tobytes()
     setattr(layer, attr, value)
     assert layer.composite(force=True).tobytes() != before
+
+
+_METHOD_KEY = b"gradientsInterpolationMethod"
+
+
+@pytest.mark.parametrize(
+    ("method", "code"),
+    [
+        ("Classic", b"Gcls"),
+        ("Perceptual", b"Perc"),
+        ("Linear", b"Lnr "),
+        ("Smooth", b"Smoo"),
+    ],
+)
+def test_an_interpolation_method_round_trips(method: str, code: bytes) -> None:
+    psd, layer = _open()
+    assert layer.interpolation_method is None
+    layer.interpolation_method = method
+    assert psd.revision == 1
+    again = _reopen(psd)
+    assert again.interpolation_method == method
+    stored = again._data[_METHOD_KEY]
+    assert (stored.typeID, stored.enum) == (b"gradientInterpolationMethodType", code)
+
+
+def test_an_interpolation_method_is_updated_in_place() -> None:
+    _, layer = _open()
+    layer._data[_METHOD_KEY] = stored = Enumerated(b"Foo ", b"Gcls")
+    layer.interpolation_method = "Smooth"
+    assert layer._data[_METHOD_KEY] is stored
+    assert (stored.typeID, stored.enum) == (b"Foo ", b"Smoo")
+
+
+def test_an_effect_key_is_not_a_fill_layer_method() -> None:
+    _, layer = _open()
+    layer._data[b"gs99"] = Enumerated(b"gradientInterpolationMethodType", b"Perc")
+    assert layer.interpolation_method is None
+
+
+def test_an_unknown_interpolation_method_reads_as_none() -> None:
+    _, layer = _open()
+    layer._data[_METHOD_KEY] = Enumerated(b"gradientInterpolationMethodType", b"nope")
+    assert layer.interpolation_method is None
+    layer.interpolation_method = "Linear"
+    assert layer.interpolation_method == "Linear"
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [(None, TypeError), (b"Perc", TypeError), ("perceptual", ValueError)],
+)
+def test_a_bad_interpolation_method_is_refused(
+    value: Any, error: type[Exception]
+) -> None:
+    psd, layer = _open()
+    before = _block(layer)
+    with pytest.raises(error):
+        layer.interpolation_method = value
+    assert _block(layer) == before
+    assert psd.revision == 0
+
+
+def test_a_method_that_is_not_an_enumeration_is_refused() -> None:
+    psd, layer = _open()
+    layer._data[_METHOD_KEY] = Double(1.0)
+    with pytest.raises(ValueError, match="enumeration"):
+        layer.interpolation_method = "Linear"
+    assert layer._data[_METHOD_KEY] == Double(1.0)
+    assert psd.revision == 0
 
 
 def test_data_is_deprecated() -> None:

@@ -33,6 +33,14 @@ _KINDS: dict[bytes, StopKind] = {
 _CODES = {kind: code for code, kind in _KINDS.items()}
 _SCALE = 4096.0
 _SHAPES = ("Linear", "Radial", "Angle", "Reflected", "Diamond")
+# A fill layer's key; effects use `gs99`, which Photoshop ignores here.
+_METHOD_KEY = b"gradientsInterpolationMethod"
+_METHODS = {
+    "Classic": b"Gcls",
+    "Perceptual": b"Perc",
+    "Linear": b"Lnr ",
+    "Smooth": b"Smoo",
+}
 
 
 def _unit(value: float) -> float:
@@ -264,3 +272,37 @@ def write_gradient_kind(data: Descriptor | None, value: Any) -> None:
         current.enum = code
     else:
         raise ValueError("The layer's gradient kind is not an enumeration")
+
+
+def read_interpolation_method(data: Descriptor | None) -> str | None:
+    """Read the interpolation method, or `None` if absent or not a known one."""
+    current = None if data is None else data.get(_METHOD_KEY)
+    code = getattr(current, "enum", None)
+    return next((name for name, value in _METHODS.items() if value == code), None)
+
+
+def write_interpolation_method(data: Descriptor | None, value: Any) -> None:
+    """Write the interpolation method of a gradient fill layer.
+
+    *value* is ``Classic``, ``Perceptual``, ``Linear`` or ``Smooth``. An existing
+    element keeps its OSType and an absent one is added. Raises ``TypeError`` for a
+    non-``str``, and ``ValueError`` for any other name, a layer with no settings or
+    a stored method that is not an enumeration. Nothing is written then.
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"Cannot write {value!r} as an interpolation method")
+    if value not in _METHODS:
+        raise ValueError(
+            f"An interpolation method is one of {', '.join(_METHODS)}, not {value!r}"
+        )
+    if data is None:
+        raise ValueError("The layer has no settings")
+    current = data.get(_METHOD_KEY)
+    if current is None:
+        data[_METHOD_KEY] = Enumerated(
+            b"gradientInterpolationMethodType", _METHODS[value]
+        )
+    elif isinstance(current, Enumerated):
+        current.enum = _METHODS[value]
+    else:
+        raise ValueError("The layer's interpolation method is not an enumeration")
