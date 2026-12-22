@@ -27,7 +27,7 @@ import bisect
 import logging
 from collections.abc import Iterator
 from enum import IntEnum
-from itertools import groupby, pairwise
+from itertools import accumulate, groupby, pairwise
 from typing import Any, TypeVar, overload
 
 from psd_tools.api._deprecation import deprecated_alias
@@ -558,8 +558,11 @@ class Paragraph:
         return f"Paragraph({self._text!r}, runs={len(self._runs)})"
 
 
-def _lengths(raw: Any) -> list[int]:
-    """Read a ``RunLengthArray``; a malformed one is empty, as if absent."""
+def _lengths(raw: Any, text: str) -> list[int]:
+    """Read a ``RunLengthArray`` as lengths in characters of *text*.
+
+    A malformed one is empty, as if absent.
+    """
     try:
         items = list(raw) if raw else []
     except TypeError:
@@ -567,7 +570,17 @@ def _lengths(raw: Any) -> list[int]:
     lengths = [coerce_scalar(v, int, None, "RunLengthArray") for v in items]
     if None in lengths:
         return []
-    return lengths  # type: ignore[return-value]
+    return _to_characters(lengths, text)  # type: ignore[arg-type]
+
+
+def _to_characters(lengths: list[int], text: str) -> list[int]:
+    """Convert run lengths from UTF-16 code units, as stored, to characters."""
+    if all(char <= "\uffff" for char in text):
+        return lengths
+    # Characters outside the BMP, such as emoji, take two code units.
+    char_ends = list(accumulate(2 if char > "\uffff" else 1 for char in text))
+    stops = [bisect.bisect_right(char_ends, stop) for stop in accumulate(lengths)]
+    return [stop - start for start, stop in pairwise([0, *stops])]
 
 
 class _RunLengthIndex:
@@ -691,7 +704,7 @@ class TypeSetting:
     ) -> tuple[TextRun, ...]:
         text = self._text
         style_run = self._engine_dict.get("StyleRun", {})
-        run_lengths = _lengths(style_run.get("RunLengthArray"))
+        run_lengths = _lengths(style_run.get("RunLengthArray"), text)
         run_array = style_run.get("RunArray", [])
 
         if not run_lengths:
@@ -724,11 +737,11 @@ class TypeSetting:
     ) -> tuple[Paragraph, ...]:
         text = self._text
         style_run = self._engine_dict.get("StyleRun", {})
-        run_lengths = _lengths(style_run.get("RunLengthArray"))
+        run_lengths = _lengths(style_run.get("RunLengthArray"), text)
         run_array = style_run.get("RunArray", [])
 
         para_run = self._engine_dict.get("ParagraphRun", {})
-        para_lengths = _lengths(para_run.get("RunLengthArray"))
+        para_lengths = _lengths(para_run.get("RunLengthArray"), text)
         para_array = para_run.get("RunArray", [])
 
         if not (para_lengths and para_array):
