@@ -48,7 +48,7 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - A layer case takes any of the effects, set in one pass: `drop_shadow`, `gradient_overlay` (the gradient keys of a stroke, plus `mode` and `opacity`), `outer_glow` (`technique` `softer` or
   `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are fixed) or
   `stroke` (`position` `outside`, `inside` or `center`, `size`, `mode`, `opacity`;
-  `fill` `color`, `gradient` or `pattern`). A gradient stroke takes two `gradient_colors`,
+  `fill` `color`, `gradient` or `pattern`). A gradient stroke takes two or more `gradient_colors`, `gradient_locations` (0-100, evenly spaced if left out),
   `gradient_style`, `gradient_method` (`classic`, `perceptual`, `linear` or `smooth`; left out, Photoshop
   writes `classic`), `gradient_smoothness` (0-100), `angle`, `scale`, `reverse` and `align`; a pattern stroke takes a `pattern`
   preset name (see `PATTERNS`), `scale` and `align`. `pattern_overlay` takes `mode`,

@@ -1,0 +1,372 @@
+{
+ "name": "gradient-overlay-smooth",
+ "photoshop_version": "28.0.1",
+ "backdrop": [
+  0,
+  0,
+  255
+ ],
+ "cell": [
+  270,
+  12
+ ],
+ "columns": 1,
+ "cases": [
+  {
+   "name": "two",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "two-smoothness-0",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 0
+   }
+  },
+  {
+   "name": "colors",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "low",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      80,
+      80,
+      80
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "zigzag",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      240,
+      240,
+      240
+     ],
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "uneven",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      240,
+      240,
+      240
+     ],
+     [
+      40,
+      40,
+      40
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100,
+    "gradient_locations": [
+     0,
+     25,
+     100
+    ]
+   }
+  },
+  {
+   "name": "late",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      80,
+      80,
+      80
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100,
+    "gradient_locations": [
+     0,
+     70,
+     100
+    ]
+   }
+  },
+  {
+   "name": "flat",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      140,
+      140,
+      140
+     ],
+     [
+      140,
+      140,
+      140
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "three-colors",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      255,
+      0,
+      0
+     ],
+     [
+      0,
+      255,
+      0
+     ],
+     [
+      0,
+      0,
+      255
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100
+   }
+  },
+  {
+   "name": "hard-edge",
+   "size": [
+    257,
+    6
+   ],
+   "color": [
+    128,
+    128,
+    128
+   ],
+   "gradient_overlay": {
+    "gradient_colors": [
+     [
+      40,
+      40,
+      40
+     ],
+     [
+      120,
+      120,
+      120
+     ],
+     [
+      220,
+      220,
+      220
+     ],
+     [
+      240,
+      240,
+      240
+     ]
+    ],
+    "angle": 0,
+    "gradient_method": "smooth",
+    "gradient_smoothness": 100,
+    "gradient_locations": [
+     0,
+     50,
+     50,
+     100
+    ]
+   }
+  }
+ ]
+}

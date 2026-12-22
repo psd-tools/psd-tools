@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
+  instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
+  saturated multi-colour corners are still approximate. (#1256)
 - [fix] The compositor now rotates pattern fills and pattern overlays by their stored angle, and a
   pattern overlay starts tiling at its layer's reference point plus phase, as Photoshop does,
   not at the layer's corner. Pattern strokes with an angle are not checked against Photoshop.

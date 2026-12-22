@@ -45,7 +45,7 @@ def fixture() -> tuple[np.ndarray, np.ndarray]:
     )
 
 
-@pytest.mark.parametrize("name", [n for n in CELLS if n != "smooth"])
+@pytest.mark.parametrize("name", CELLS)
 def test_a_stroke_ramp_matches_photoshop(
     fixture: tuple[np.ndarray, np.ndarray], name: str
 ) -> None:
@@ -74,9 +74,10 @@ def _desc(
         (b"Gcls", 2048, ("srgb", 0.25)),
         (b"Perc", 4096, ("oklab", 0.5)),
         (b"Lnr ", 4096, ("linear", 0.5)),
-        # No method is a file older than the key; Smooth is not modelled.
+        (b"Smoo", 4096, paint._SMOOTH_RAMP),
+        (b"Smoo", 0, paint._SMOOTH_RAMP),
+        # No method is a file older than the key.
         (None, 4096, paint._LEGACY_RAMP),
-        (b"Smoo", 4096, paint._LEGACY_RAMP),
     ],
 )
 def test_a_ramp_follows_the_method_and_smoothness(
@@ -111,7 +112,7 @@ def test_a_stroke_names_its_method_under_the_long_key() -> None:
     )
 
 
-@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr "])
+@pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr ", b"Smoo"])
 def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
     pytest.importorskip("scipy")
     psd = PSDImage.open(full_name("effects/stroke-gradient-methods.psd"))
@@ -217,3 +218,94 @@ def test_a_hard_edge_at_the_end_holds_the_last_stop_past_it() -> None:
     assert color is not None
     z = np.array([0.5, 1.0, 1.5])
     np.testing.assert_allclose(color(z), [RED_DRAWN, BLUE_DRAWN, BLUE_DRAWN], atol=1e-6)
+
+
+# Each case of the Smooth fixture and the levels it may be off by. Past two stops
+# at even spacing the fit loosens at a saturated corner or a hard edge; red to
+# green is also steep at its last pixel.
+SMOOTH_CASES = {
+    "two": 4,
+    "two-smoothness-0": 4,
+    "colors": 12,
+    "low": 4,
+    "zigzag": 4,
+    "uneven": 5,
+    "late": 4,
+    "flat": 4,
+    "three-colors": 12,
+    "hard-edge": 20,
+}
+SMOOTH_ROW_HEIGHT = 12
+
+
+@pytest.mark.parametrize("name", list(SMOOTH_CASES))
+def test_a_smooth_ramp_matches_photoshop(name: str) -> None:
+    pytest.importorskip("scipy")
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    layer = next(layer for layer in psd if layer.name == name)
+    desc = next(iter(layer.effects)).low_level
+    color, _ = paint.draw_gradient_fill(layer.bbox, ColorMode.RGB, desc)
+    assert color is not None
+    row = list(SMOOTH_CASES).index(name) * SMOOTH_ROW_HEIGHT + SMOOTH_ROW_HEIGHT // 2
+    # The ramp's last pixel centre is not where Photoshop ends it, and a hard
+    # edge lands within a pixel of its place.
+    drawn = color[color.shape[0] // 2] * 255
+    error = np.abs(drawn - reference[row, layer.left : layer.right]).max(axis=1)
+    if name == "hard-edge":
+        middle = len(error) // 2
+        error[middle - 1 : middle + 2] = 0
+    assert error.max() <= SMOOTH_CASES[name]
+
+
+@pytest.mark.parametrize(
+    "locations", [(0, 0), (2048, 2048), (0, 1, 4096), (0, 4095, 4096), (0, 0, 0)]
+)
+def test_a_smooth_ramp_survives_crowded_stops(locations: tuple[int, ...]) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(x, RED if i % 2 else BLUE) for i, x in enumerate(locations)
+    ]
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    drawn = color(np.linspace(-0.5, 1.5, 101))
+    assert np.isfinite(drawn).all()
+    assert drawn.min() >= 0.0 and drawn.max() <= 1.0
+
+
+def test_a_smooth_ramp_keeps_a_hard_edge() -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(0, RED),
+        _color_stop(2048, RED),
+        _color_stop(2048, BLUE),
+        _color_stop(4096, BLUE),
+    ]
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    z = np.array([0.0, 0.25, 0.499, 0.5, 0.75, 1.0])
+    np.testing.assert_allclose(color(z), [RED_DRAWN] * 3 + [BLUE_DRAWN] * 3, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "locations",
+    [[0.0, float("nan"), 4096.0], [0.0, float("inf")], list(range(1025))],
+)
+def test_a_smooth_ramp_it_cannot_spline_is_left_linear(
+    locations: list[float],
+) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [_color_stop(0, RED) for _ in locations]
+    for stop, location in zip(grad[Key.Colors], locations, strict=True):
+        stop[Key.Location] = Double(location)
+    color, _ = paint._make_linear_gradient_color(
+        ColorMode.RGB, grad, paint._SMOOTH_RAMP
+    )
+    assert color is not None
+    assert color.__qualname__.startswith("_bent_interpolation")

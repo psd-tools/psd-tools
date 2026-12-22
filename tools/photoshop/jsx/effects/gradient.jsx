@@ -1,4 +1,4 @@
-// Shared by the effects that fill with a gradient: a two-stop ramp and its fields.
+// Shared by the effects that fill with a gradient: the ramp and its fields.
 
 function rgbDescriptor(rgb) {
     var color = new ActionDescriptor();
@@ -29,8 +29,10 @@ function gradientOpacityStop(location) {
 
 function buildGradient(p) {
     var colors = new ActionList();
-    colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[0], 0));
-    colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[1], GRADIENT_END));
+    for (var i = 0; i < p.gradient_colors.length; i++) {
+        var location = Math.round(p.gradient_locations[i] / 100 * GRADIENT_END);
+        colors.putObject(charId("Clrt"), gradientStop(p.gradient_colors[i], location));
+    }
     var alpha = new ActionList();
     alpha.putObject(charId("TrnS"), gradientOpacityStop(0));
     alpha.putObject(charId("TrnS"), gradientOpacityStop(GRADIENT_END));

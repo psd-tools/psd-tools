@@ -1,5 +1,6 @@
 """Paint and fill operations for compositing."""
 
+import itertools
 import logging
 import math
 from collections.abc import Callable, Sequence
@@ -864,19 +865,31 @@ def _enum_of(desc: Descriptor, key: bytes) -> bytes:
     return value.enum
 
 
+# Smooth is a spline through the stops and segment midpoints, mixed in OKLab. Its
+# end tangents are these shares of the end chord, fitted to Photoshop's render.
+_SMOOTH_METHOD = b"Smoo"
+_SMOOTH_END_POSITION = 0.75
+_SMOOTH_END_COLOR = 0.45
+# Samples of the spline across the whole ramp, and the least one piece of it gets.
+_SMOOTH_SAMPLES = 8192
+_SMOOTH_MIN_SAMPLES = 16
+# The table grows with the stops, so a ramp with more of them is left linear.
+_SMOOTH_MAX_STOPS = 1024
+
 # How each interpolation method mixes the stops: the color space it works in.
 _RAMP_SPACES = {b"Gcls": "srgb", b"Perc": "oklab", b"Lnr ": "linear"}
 _Ramp = tuple[str, float]
 _LEGACY_RAMP: _Ramp = ("srgb", 0.0)
+_SMOOTH_RAMP: _Ramp = ("smooth", 0.0)
 
 
 def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     """The color space a gradient mixes its stops in, and how far its ramp bends.
 
     The bend leans each segment's position from linear toward smoothstep by
-    half the smoothness. A descriptor that names no method was written before
-    Photoshop did, and mixes sRGB values linearly, as does a method that is not
-    modelled (Smooth). Only RGB is modelled.
+    half the smoothness; Smooth ignores the smoothness. A descriptor that names no
+    method was written before Photoshop did, and mixes sRGB values linearly, as
+    does a method that is not modelled. Only RGB is modelled.
     """
     # A stroke names its method under the long key; Photoshop ignores `gs99` there.
     is_stroke = Key.PaintType in desc
@@ -884,7 +897,11 @@ def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     enum = getattr(method, "enum", None)
     space = _RAMP_SPACES.get(enum) if enum is not None else None
     gradient = desc.get(Key.Gradient)
-    if space is None or color_mode != ColorMode.RGB or gradient is None:
+    if color_mode != ColorMode.RGB or gradient is None:
+        return _LEGACY_RAMP
+    if enum == _SMOOTH_METHOD:
+        return _SMOOTH_RAMP
+    if space is None:
         return _LEGACY_RAMP
     try:
         smoothness = float(gradient.get(b"Intr", 4096)) / 4096.0
@@ -934,6 +951,67 @@ _SPACE_CONVERSIONS: dict[str, tuple[Callable[..., Any], Callable[..., Any]]] = {
     "linear": (_srgb_to_linear, _linear_to_srgb),
     "oklab": (_srgb_to_oklab, _oklab_to_srgb),
 }
+
+
+def _smooth_interpolation(
+    X: list[float], Y: list[np.ndarray]
+) -> Callable[[np.ndarray], np.ndarray]:
+    """Interpolate RGB stops along the Smooth method's spline.
+
+    Position and OKLab color are both cubic Hermite curves of one parameter, so
+    the spline is sampled and looked up by position.
+    """
+    order = np.argsort(X, kind="stable")
+    stops = np.column_stack(
+        [
+            np.asarray(X, dtype=np.float64)[order],
+            _srgb_to_oklab(np.asarray(Y, dtype=np.float64)[order]),
+        ]
+    )
+    knots = [stops[0]]
+    for before, after in itertools.pairwise(stops):
+        if after[0] > before[0]:  # A hard edge is one chord, with no midpoint.
+            knots.append((before + after) / 2.0)
+        knots.append(after)
+    points = np.array(knots)
+    chords = np.diff(points, axis=0)
+
+    # Each side of a knot weighs by the square root of the other side's length.
+    before, after = chords[:-1].copy(), chords[1:].copy()
+    root_before = np.sqrt(before[:, :1])
+    root_after = np.sqrt(after[:, :1])
+    total = root_before + root_after
+    share = np.where(total > 0, root_after / np.where(total > 0, total, 1.0), 0.5)
+    # A run of one color pulls no weight and keeps its neighbors level.
+    flat_before = np.all(np.abs(before[:, 1:]) < 1e-9, axis=1)
+    flat_after = np.all(np.abs(after[:, 1:]) < 1e-9, axis=1)
+    before[flat_before] = 0.0
+    after[flat_after] = 0.0
+    inner = share * before + (1.0 - share) * after
+    inner[flat_before | flat_after, 1:] = 0.0
+    ends = np.array([_SMOOTH_END_POSITION] + [_SMOOTH_END_COLOR] * 3)
+    tangents = np.vstack([chords[0] * ends, inner, chords[-1] * ends])
+
+    count = max(_SMOOTH_SAMPLES // len(chords), _SMOOTH_MIN_SAMPLES)
+    t = np.linspace(0.0, 1.0, count)[:, None, None]
+    table = (
+        (2 * t**3 - 3 * t**2 + 1) * points[:-1]
+        + (t**3 - 2 * t**2 + t) * tangents[:-1]
+        + (-2 * t**3 + 3 * t**2) * points[1:]
+        + (t**3 - t**2) * tangents[1:]
+    )
+    table = table.transpose(1, 0, 2).reshape(-1, points.shape[1])
+    # Uneven stops can fold the position curve back on itself.
+    positions = np.maximum.accumulate(table[:, 0])
+    colors = _oklab_to_srgb(table[:, 1:])
+
+    def interpolate(z: np.ndarray) -> np.ndarray:
+        z = np.asarray(z, dtype=np.float64)
+        return np.stack(
+            [np.interp(z, positions, colors[:, i]) for i in range(3)], axis=-1
+        )
+
+    return interpolate
 
 
 def _make_gradient_color(
@@ -1006,7 +1084,11 @@ def _make_linear_gradient_color(
         grad.get(Key.Colors, []),
         lambda stop: np.array(_get_color(color_mode, stop), dtype=np.float32),
     )
-    G = _bent_interpolation(Xc, Yc, ramp)
+    if ramp == _SMOOTH_RAMP and len(Xc) <= _SMOOTH_MAX_STOPS and np.isfinite(Xc).all():
+        G = _smooth_interpolation(Xc, Yc)
+    else:
+        linear = _LEGACY_RAMP if ramp == _SMOOTH_RAMP else ramp
+        G = _bent_interpolation(Xc, Yc, linear)
     if Key.Transparency not in grad:
         return G, None
 
