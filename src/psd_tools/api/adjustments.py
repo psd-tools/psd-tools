@@ -29,7 +29,7 @@ from psd_tools.api._descriptor import (
     set_scalar,
     set_text,
 )
-from psd_tools.api._gradient import read_gradient, write_gradient
+from psd_tools.api._gradient import read_gradient, write_gradient, write_gradient_kind
 from psd_tools.api._paint import read_color, write_color
 from psd_tools.api._pattern import (
     read_pattern,
@@ -538,20 +538,35 @@ class GradientFill(FillLayer):
 
     @property
     def angle(self) -> float | None:
-        """Angle of the gradient in degrees, or `None` if not set."""
+        """
+        Angle of the gradient in degrees, or `None` if not set.
+
+        The setter stores the value as given, without wrapping it.
+        """
         return get_scalar(self._data, b"Angl", float, None)
+
+    @angle.setter
+    @_mutates(settings=True)
+    def angle(self, value: float) -> None:
+        write_angle(self._data, value, default=None)
 
     @property
     def gradient_kind(self) -> str | None:
         """
         Kind of the gradient, or `None` if the file does not record one.
 
-        One of `Linear`, `Radial`, `Angle`, `Reflected` or `Diamond`.
+        One of `Linear`, `Radial`, `Angle`, `Reflected` or `Diamond`, which is what
+        the setter takes. It raises `ValueError` for any other name.
         """
         kind = get_enum(self._data, b"Type", GradientType)
         if kind is None or kind is GradientType.SHAPE_BURST:  # Stroke only.
             return None
         return kind.name.capitalize()
+
+    @gradient_kind.setter
+    @_mutates(settings=True)
+    def gradient_kind(self, value: str) -> None:
+        write_gradient_kind(self._data, value)
 
     @property
     def gradient(self) -> Gradient | None:
@@ -570,6 +585,7 @@ class GradientFill(FillLayer):
         write_gradient(self._psd.color_mode, self._data, value)
 
     @property
+    @deprecated_getter("gradient")
     def data(self) -> Descriptor | None:
         """Gradient in Descriptor(GRADIENT)."""
         return get_descriptor(self._data, b"Grad")

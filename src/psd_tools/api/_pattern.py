@@ -74,7 +74,7 @@ def _require(data: Descriptor | None) -> Descriptor:
 
 
 def _put(
-    data: Descriptor, key: bytes, stored: float, unit: Unit, default: float
+    data: Descriptor, key: bytes, stored: float, unit: Unit, default: float | None
 ) -> None:
     if key in data:
         set_scalar(data, key, stored, float)
@@ -91,9 +91,15 @@ def write_scale(data: Descriptor | None, value: Any) -> None:
     _put(_require(data), b"Scl ", percent, Unit.Percent, 100.0)
 
 
-def write_angle(data: Descriptor | None, value: Any) -> None:
-    """Write an angle in degrees."""
-    _put(_require(data), b"Angl", _number(value, "an angle"), Unit.Angle, 0.0)
+def write_angle(
+    data: Descriptor | None, value: Any, default: float | None = 0.0
+) -> None:
+    """Write an angle in degrees.
+
+    An absent key is left out when the angle equals *default*, and always added
+    when *default* is ``None``.
+    """
+    _put(_require(data), b"Angl", _number(value, "an angle"), Unit.Angle, default)
 
 
 def write_linked(data: Descriptor | None, value: Any) -> None:
