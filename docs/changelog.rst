@@ -13,7 +13,8 @@ Changelog
   ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. The compositor does not yet rotate a pattern by ``angle``. (#1283, #1316)
 - [api] Add ``Gradient``, ``ColorStop`` and ``OpacityStop``, with stop positions, midpoints,
   opacity and smoothness as 0 to 1 fractions. ``GradientFill.gradient`` reads and sets one,
-  and is ``None`` for a noise gradient. ``GradientFill.data`` is not yet deprecated. (#1284, #1316)
+  and is ``None`` for a noise gradient. ``GradientFill.angle`` and ``gradient_kind`` are
+  settable too, and ``GradientFill.data`` is deprecated. (#1284, #1316)
 - [fix] Setting ``left``, ``top`` or ``offset`` on a layer now also moves its vector mask,
   smart-object and type transforms, as ``duplicate(offset=)`` does. A move a vector path
   cannot store raises ``ValueError`` and leaves the layer unchanged; legacy type data and

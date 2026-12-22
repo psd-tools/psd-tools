@@ -11,7 +11,7 @@ import attrs
 from psd_tools.api._descriptor import get_descriptor, get_scalar, set_scalar, set_text
 from psd_tools.api._paint import blank_color, read_color, write_color
 from psd_tools.api.paint import ColorStop, Gradient, OpacityStop, StopKind
-from psd_tools.constants import ColorMode
+from psd_tools.constants import ColorMode, GradientType
 from psd_tools.psd.descriptor import (
     Descriptor,
     Double,
@@ -32,6 +32,7 @@ _KINDS: dict[bytes, StopKind] = {
 }
 _CODES = {kind: code for code, kind in _KINDS.items()}
 _SCALE = 4096.0
+_SHAPES = ("Linear", "Radial", "Angle", "Reflected", "Diamond")
 
 
 def _unit(value: float) -> float:
@@ -237,3 +238,29 @@ def _sync(target: Any, source: Any) -> Any:
 
 def _percent(stored: float) -> UnitFloat:
     return UnitFloat(stored, Unit.Percent)
+
+
+def write_gradient_kind(data: Descriptor | None, value: Any) -> None:
+    """Write the gradient kind at ``data[b"Type"]``.
+
+    *value* is ``Linear``, ``Radial``, ``Angle``, ``Reflected`` or ``Diamond``. An
+    existing element keeps its OSType and an absent one is added. Raises ``TypeError``
+    for a non-``str``, and ``ValueError`` for any other name, a layer with no
+    settings or a ``Type`` that is not an enumeration. Nothing is written then.
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"Cannot write {value!r} as a gradient kind")
+    if value not in _SHAPES:
+        raise ValueError(
+            f"A gradient kind is one of {', '.join(_SHAPES)}, not {value!r}"
+        )
+    if data is None:
+        raise ValueError("The layer has no settings")
+    code = GradientType[value.upper()].value
+    current = data.get(b"Type")
+    if current is None:
+        data[b"Type"] = Enumerated(b"GrdT", code)
+    elif isinstance(current, Enumerated):
+        current.enum = code
+    else:
+        raise ValueError("The layer's gradient kind is not an enumeration")

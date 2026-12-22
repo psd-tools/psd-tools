@@ -9,8 +9,8 @@ import pytest
 
 from psd_tools import Color, ColorStop, Gradient, OpacityStop, PSDImage
 from psd_tools.api.adjustments import GradientFill
-from psd_tools.psd.descriptor import Double, Enumerated
-from psd_tools.terminology import Enum
+from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, UnitFloat
+from psd_tools.terminology import Enum, Unit
 
 from ..utils import full_name
 
@@ -297,3 +297,143 @@ def test_surviving_stop_descriptors_stay_the_same_objects() -> None:
     assert layer.gradient.colors[0].color == _GREEN
     layer.gradient = Gradient.from_colors([_GREEN, _BLUE, _RED])
     assert grad[b"Clrs"][0] is stops[0] and len(grad[b"Clrs"]) == 3
+
+
+def _block(layer: Any) -> bytes:
+    return layer.tagged_blocks[type(layer)._KEY].data.tobytes()
+
+
+def test_angle_and_kind_round_trip_and_leave_the_rest_alone() -> None:
+    psd, layer = _open()
+    grad = layer._data[b"Grad"]
+    layer.angle = -30.5
+    layer.gradient_kind = "Diamond"
+    again = _reopen(psd)
+    assert (again.angle, again.gradient_kind) == (-30.5, "Diamond")
+    assert again.gradient == layer.gradient
+    assert layer._data[b"Grad"] is grad
+    assert list(again._data) == [b"Angl", b"Type", b"Grad"]
+
+
+@pytest.mark.parametrize("kind", ["Linear", "Radial", "Angle", "Reflected", "Diamond"])
+def test_every_kind_reads_back(kind: str) -> None:
+    _, layer = _open()
+    layer.gradient_kind = kind
+    assert layer.gradient_kind == kind
+
+
+def test_setting_what_it_already_reads_changes_nothing() -> None:
+    _, layer = _open()
+    before = _block(layer)
+    layer.angle = layer.angle
+    layer.gradient_kind = layer.gradient_kind
+    assert _block(layer) == before
+
+
+def test_the_written_elements_are_updated_in_place() -> None:
+    _, layer = _open()
+    kind = layer._data[b"Type"]
+    kind.typeID = b"Foo "
+    layer.gradient_kind = "Radial"
+    assert layer._data[b"Type"] is kind
+    assert (kind.typeID, kind.enum) == (b"Foo ", Enum.Radial)
+    layer._data[b"Angl"] = angle = Double(90.0)
+    layer.angle = 20.0
+    assert layer._data[b"Angl"] is angle
+    assert angle.value == 20.0
+
+
+def test_absent_angle_and_kind_are_added_even_at_their_defaults() -> None:
+    _, layer = _open()
+    del layer._data[b"Angl"]
+    del layer._data[b"Type"]
+    assert (layer.angle, layer.gradient_kind) == (None, None)
+    layer.angle = 0.0
+    layer.gradient_kind = "Linear"
+    assert (layer.angle, layer.gradient_kind) == (0.0, "Linear")
+    assert layer._data[b"Angl"] == UnitFloat(0.0, Unit.Angle)
+    assert layer._data[b"Type"].typeID == b"GrdT"
+
+
+def test_an_unreadable_kind_is_overwritten() -> None:
+    _, layer = _open()
+    layer._data[b"Type"].enum = b"shapeburst"
+    layer.gradient_kind = "Angle"
+    assert layer.gradient_kind == "Angle"
+
+
+@pytest.mark.parametrize(
+    ("attr", "value", "error"),
+    [
+        ("angle", "x", TypeError),
+        ("angle", True, TypeError),
+        ("angle", None, TypeError),
+        ("angle", float("nan"), ValueError),
+        ("angle", float("inf"), ValueError),
+        ("angle", 10**400, ValueError),
+        ("gradient_kind", None, TypeError),
+        ("gradient_kind", b"Lnr ", TypeError),
+        ("gradient_kind", 1, TypeError),
+        ("gradient_kind", "linear", ValueError),
+        ("gradient_kind", "Shapeburst", ValueError),
+        ("gradient_kind", "Spiral", ValueError),
+        ("gradient_kind", "", ValueError),
+    ],
+)
+def test_a_bad_value_is_refused_and_writes_nothing(
+    attr: str, value: Any, error: type[Exception]
+) -> None:
+    psd, layer = _open()
+    before = _block(layer)
+    with pytest.raises(error):
+        setattr(layer, attr, value)
+    assert _block(layer) == before
+    assert psd.revision == 0
+
+
+def test_a_kind_that_is_not_an_enumeration_is_refused() -> None:
+    psd, layer = _open()
+    layer._data[b"Type"] = Double(1.0)
+    with pytest.raises(ValueError, match="enumeration"):
+        layer.gradient_kind = "Radial"
+    assert layer._data[b"Type"] == Double(1.0)
+    assert psd.revision == 0
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"), [("angle", 1.0), ("gradient_kind", "Radial")]
+)
+def test_a_layer_without_settings_refuses(
+    monkeypatch: pytest.MonkeyPatch, attr: str, value: Any
+) -> None:
+    psd, layer = _open()
+    monkeypatch.setattr(GradientFill, "_data", property(lambda self: None))
+    with pytest.raises(ValueError, match="no settings"):
+        setattr(layer, attr, value)
+    assert psd.revision == 0
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"), [("angle", 45.0), ("gradient_kind", "Radial")]
+)
+def test_a_setting_marks_the_preview_stale(attr: str, value: Any) -> None:
+    psd, layer = _open()
+    setattr(layer, attr, value)
+    assert psd.revision == 1
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"), [("angle", 45.0), ("gradient_kind", "Radial")]
+)
+def test_a_setting_changes_the_render(attr: str, value: Any) -> None:
+    pytest.importorskip("scipy")
+    _, layer = _open()
+    before = layer.composite(force=True).tobytes()
+    setattr(layer, attr, value)
+    assert layer.composite(force=True).tobytes() != before
+
+
+def test_data_is_deprecated() -> None:
+    _, layer = _open()
+    with pytest.deprecated_call(match="GradientFill.data"):
+        assert isinstance(layer.data, Descriptor)

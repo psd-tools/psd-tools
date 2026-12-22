@@ -757,6 +757,19 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
             )
         ],
     ),
+    **{
+        f"GradientFill.{name}": (
+            True,
+            [
+                (
+                    "fill",
+                    lambda p, n=name, v=value: setattr(p[0], n, v),
+                    "layers/gradient-fill.psd",
+                )
+            ],
+        )
+        for name, value in (("angle", 45.0), ("gradient_kind", "Radial"))
+    },
     "PatternFill.pattern": (
         True,
         [("fill", _repattern, "layers/pattern-fill-settings.psd")],

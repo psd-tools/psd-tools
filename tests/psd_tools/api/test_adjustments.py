@@ -66,7 +66,8 @@ def test_gradient_fill() -> None:
     assert isinstance(layer, GradientFill)
     assert layer.angle
     assert layer.gradient_kind
-    assert isinstance(layer.data, Descriptor)
+    with pytest.deprecated_call(match="GradientFill.data"):
+        assert isinstance(layer.data, Descriptor)
 
 
 def test_pattern_fill() -> None:
