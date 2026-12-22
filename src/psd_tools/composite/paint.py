@@ -444,20 +444,24 @@ def _sample_rotated(
         else (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
     )
     # The anchor only moves the tiling by a whole number of periods, so it is
-    # reduced per axis before it meets the pixel coordinates.
-    shift_u = math.fmod(c * anchor[0], sx * width) - math.fmod(
-        s * anchor[1], sx * width
+    # reduced per axis, and in tile units, before it meets the pixel coordinates;
+    # a sum of two reduced terms in pixels can still overflow at a huge scale.
+    period_u, period_v = sx * width, sy * height
+    shift_u = (
+        math.fmod(c * anchor[0], period_u) / sx
+        - math.fmod(s * anchor[1], period_u) / sx
     )
-    shift_v = math.fmod(s * anchor[0], sy * height) + math.fmod(
-        c * anchor[1], sy * height
+    shift_v = (
+        math.fmod(s * anchor[0], period_v) / sy
+        + math.fmod(c * anchor[1], period_v) / sy
     )
     # A row at a time keeps the coordinate and interpolation arrays bounded
     # by the width, even for a tall viewport.
     x = np.arange(left, right, dtype=np.float64) + 0.5
     for row, dest in enumerate(pixels):
         y = top + row + 0.5
-        u = ((c * x - s * y - shift_u) / sx - 0.5) % width
-        v = ((s * x + c * y - shift_v) / sy - 0.5) % height
+        u = ((c * x - s * y) / sx - shift_u - 0.5) % width
+        v = ((s * x + c * y) / sy - shift_v - 0.5) % height
         i, j = u.astype(np.intp), v.astype(np.intp)
         dx = (u - i).astype(np.float32)[:, None]
         dy = (v - j).astype(np.float32)[:, None]

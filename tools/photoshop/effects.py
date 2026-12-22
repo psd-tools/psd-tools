@@ -263,6 +263,7 @@ def _pattern_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, A
         raise SpecError(f"{where}: pattern_overlay phase must be [x, y]")
     for value in phase:
         number(value, f"{where} pattern_overlay phase")
+    overlay["phase"] = list(phase)  # not the shared default's list
     return overlay
 
 

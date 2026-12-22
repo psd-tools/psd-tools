@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from tools.photoshop import spec
+from tools.photoshop import effects, spec
 
 CASE: dict[str, Any] = {"name": "a", "size": [40, 20]}
 TINY: dict[str, Any] = {"name": "a", "size": [2, 2]}
@@ -526,6 +526,16 @@ def test_pattern_overlay_defaults_merge_with_overrides() -> None:
         "name": "Tree Tile 4",
         "id": spec.PATTERNS["Tree Tile 4"],
     }
+
+
+def test_pattern_overlays_do_not_share_the_default_phase() -> None:
+    cases = [{**CASE, "name": name, "pattern_overlay": {}} for name in ("a", "b")]
+    first, second = (
+        c["pattern_overlay"] for c in spec.resolve(make(cases=cases))["cases"]
+    )
+    first["phase"][0] = 99
+    assert second["phase"] == [0, 0]
+    assert effects.PATTERN_OVERLAY_DEFAULTS["phase"] == [0, 0]
 
 
 @pytest.mark.parametrize(

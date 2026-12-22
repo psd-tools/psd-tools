@@ -112,6 +112,14 @@ def test_a_finite_anchor_past_the_float_range_does_not_make_nan() -> None:
     assert np.isfinite(drawn).all()
 
 
+def test_a_huge_scale_and_anchor_do_not_make_nan() -> None:
+    # The period, 128 rows at this scale, is past the largest float.
+    tile = np.arange(512, dtype=np.float32).reshape(128, 4, 1)
+    anchor = (1.7e308, 1.7e308)
+    drawn = paint._sample_rotated(tile, (0, 0, 6, 5), anchor, [1.7e306, 1.7e306], 30)
+    assert np.isfinite(drawn).all()
+
+
 def test_a_prefilter_keeps_one_sample_for_a_whole_period_at_minimum_scale() -> None:
     for size in (1, 3, 7, 4096):
         assert paint._prefilter_count(size, 1.0 / size) == 1
