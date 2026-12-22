@@ -80,6 +80,7 @@ from psd_tools.api.utils import AllocBudget, check_pixel_size
 from psd_tools.composite import paint, utils
 from psd_tools.composite._compat import HAS_SCIPY
 from psd_tools.composite.utils import divide
+from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor
 from psd_tools.terminology import Enum, Key
 
@@ -156,6 +157,7 @@ def stroke_bbox(
     desc: Descriptor,
     max_alloc_bytes: AllocBudget | None = None,
     max_dimension: int | None = None,
+    color_mode: ColorMode = ColorMode.RGB,
 ) -> tuple[int, int, int, int]:
     """The canvas :py:func:`draw_stroke_effect` needs to draw a stroke on.
 
@@ -202,7 +204,7 @@ def stroke_bbox(
         table = 0
         if _enum(desc, Key.PaintType) == Enum.GradientFill:
             per_pixel = max(per_pixel, paint.GRADIENT_FILL_BYTES)
-            table = paint.gradient_table_bytes(desc)
+            table = paint.gradient_table_bytes(color_mode, desc)
         width, height = grown[2] - grown[0], grown[3] - grown[1]
         check_pixel_size(
             width,

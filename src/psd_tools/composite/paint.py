@@ -1,5 +1,6 @@
 """Paint and fill operations for compositing."""
 
+import functools
 import itertools
 import logging
 import math
@@ -271,18 +272,26 @@ def check_fill_box(psd: Any, viewport: tuple[int, int, int, int]) -> None:
     )
 
 
-def gradient_table_bytes(desc: Any) -> int:
+def gradient_table_bytes(color_mode: ColorMode, desc: Any) -> int:
     """What the lookup table of *desc*'s ramp takes, whatever it is drawn on."""
     try:
-        if _gradient_ramp(ColorMode.RGB, desc) != _SMOOTH_RAMP:
+        if _gradient_ramp(color_mode, desc) != _SMOOTH_RAMP:
             return 0
-        stops = len(desc[Key.Gradient].get(Key.Colors, []))
-    except (AttributeError, KeyError, TypeError):
+        gradient = desc[Key.Gradient]
+        if _enum_of(gradient, Type.GradientForm) != Enum.CustomStops:
+            return 0
+        X, _ = _collect_stops(gradient.get(Key.Colors, []), lambda stop: None)
+    except (AttributeError, KeyError, TypeError, ValueError):
         return 0  # Unreadable; drawing it is what reports that.
-    if stops > _SMOOTH_MAX_STOPS:
+    if not _splines(X):
         return 0
-    chords = 2 * (max(stops, 2) - 1)
+    chords = 2 * (len(X) - 1)
     return _smooth_samples(chords) * chords * _SMOOTH_SAMPLE_BYTES
+
+
+def _splines(X: list[float]) -> bool:
+    """Whether a Smooth ramp with stops at *X* is drawn as the spline."""
+    return len(X) <= _SMOOTH_MAX_STOPS and bool(np.isfinite(X).all())
 
 
 def _smooth_samples(chords: int) -> int:
@@ -304,7 +313,7 @@ def _check_gradient_size(
         height,
         max_alloc_bytes=layer._psd._max_alloc_bytes,
         estimated_bytes=width * height * GRADIENT_FILL_BYTES
-        + gradient_table_bytes(desc),
+        + gradient_table_bytes(layer._psd.color_mode, desc),
         warn=False,
         max_dimension=dimension_limit(layer._psd.version),
     )
@@ -982,54 +991,62 @@ def _smooth_interpolation(
     """Interpolate RGB stops along the Smooth method's spline.
 
     Position and OKLab color are both cubic Hermite curves of one parameter, so
-    the spline is sampled and looked up by position.
+    the spline is sampled and looked up by position. The table is built for the
+    first pixel to color, so empty output, which no budget checks, costs nothing.
     """
-    order = np.argsort(X, kind="stable")
-    stops = np.column_stack(
-        [
-            np.asarray(X, dtype=np.float64)[order],
-            _srgb_to_oklab(np.asarray(Y, dtype=np.float64)[order]),
-        ]
-    )
-    knots = [stops[0]]
-    for before, after in itertools.pairwise(stops):
-        if after[0] > before[0]:  # A hard edge is one chord, with no midpoint.
-            knots.append((before + after) / 2.0)
-        knots.append(after)
-    points = np.array(knots)
-    chords = np.diff(points, axis=0)
 
-    # Each side of a knot weighs by the square root of the other side's length.
-    before, after = chords[:-1].copy(), chords[1:].copy()
-    root_before = np.sqrt(before[:, :1])
-    root_after = np.sqrt(after[:, :1])
-    total = root_before + root_after
-    share = np.where(total > 0, root_after / np.where(total > 0, total, 1.0), 0.5)
-    # A run of one color pulls no weight and keeps its neighbors level.
-    flat_before = np.all(np.abs(before[:, 1:]) < 1e-9, axis=1)
-    flat_after = np.all(np.abs(after[:, 1:]) < 1e-9, axis=1)
-    before[flat_before] = 0.0
-    after[flat_after] = 0.0
-    inner = share * before + (1.0 - share) * after
-    inner[flat_before | flat_after, 1:] = 0.0
-    ends = np.array([_SMOOTH_END_POSITION] + [_SMOOTH_END_COLOR] * 3)
-    tangents = np.vstack([chords[0] * ends, inner, chords[-1] * ends])
+    @functools.cache
+    def sample() -> tuple[np.ndarray, np.ndarray]:
+        order = np.argsort(X, kind="stable")
+        stops = np.column_stack(
+            [
+                np.asarray(X, dtype=np.float64)[order],
+                _srgb_to_oklab(np.asarray(Y, dtype=np.float64)[order]),
+            ]
+        )
+        knots = [stops[0]]
+        for before, after in itertools.pairwise(stops):
+            if after[0] > before[0]:  # A hard edge is one chord, with no midpoint.
+                knots.append((before + after) / 2.0)
+            knots.append(after)
+        points = np.array(knots)
+        chords = np.diff(points, axis=0)
 
-    t = np.linspace(0.0, 1.0, _smooth_samples(len(chords)))[:, None, None]
-    table = (
-        (2 * t**3 - 3 * t**2 + 1) * points[:-1]
-        + (t**3 - 2 * t**2 + t) * tangents[:-1]
-        + (-2 * t**3 + 3 * t**2) * points[1:]
-        + (t**3 - t**2) * tangents[1:]
-    )
-    # Uneven stops can bend the position curve past its knots or back on itself.
-    table[..., 0] = np.clip(table[..., 0], points[:-1, 0], points[1:, 0])
-    table = table.transpose(1, 0, 2).reshape(-1, points.shape[1])
-    positions = np.maximum.accumulate(table[:, 0])
-    colors = _oklab_to_srgb(table[:, 1:])
+        # Each side of a knot weighs by the square root of the other side's length.
+        before, after = chords[:-1].copy(), chords[1:].copy()
+        root_before = np.sqrt(before[:, :1])
+        root_after = np.sqrt(after[:, :1])
+        total = root_before + root_after
+        share = np.where(total > 0, root_after / np.where(total > 0, total, 1.0), 0.5)
+        # A run of one color pulls no weight and keeps its neighbors level.
+        flat_before = np.all(np.abs(before[:, 1:]) < 1e-9, axis=1)
+        flat_after = np.all(np.abs(after[:, 1:]) < 1e-9, axis=1)
+        before[flat_before] = 0.0
+        after[flat_after] = 0.0
+        inner = share * before + (1.0 - share) * after
+        inner[flat_before | flat_after, 1:] = 0.0
+        ends = np.array([_SMOOTH_END_POSITION] + [_SMOOTH_END_COLOR] * 3)
+        tangents = np.vstack([chords[0] * ends, inner, chords[-1] * ends])
+
+        t = np.linspace(0.0, 1.0, _smooth_samples(len(chords)))[:, None, None]
+        table = (
+            (2 * t**3 - 3 * t**2 + 1) * points[:-1]
+            + (t**3 - 2 * t**2 + t) * tangents[:-1]
+            + (-2 * t**3 + 3 * t**2) * points[1:]
+            + (t**3 - t**2) * tangents[1:]
+        )
+        # Uneven stops can bend the position curve past its knots or back on itself.
+        table[..., 0] = np.clip(table[..., 0], points[:-1, 0], points[1:, 0])
+        table = table.transpose(1, 0, 2).reshape(-1, points.shape[1])
+        positions = np.maximum.accumulate(table[:, 0])
+        colors = _oklab_to_srgb(table[:, 1:])
+        return positions, colors
 
     def interpolate(z: np.ndarray) -> np.ndarray:
         z = np.asarray(z, dtype=np.float64)
+        if not z.size:
+            return np.empty((*z.shape, 3))
+        positions, colors = sample()
         return np.stack(
             [np.interp(z, positions, colors[:, i]) for i in range(3)], axis=-1
         )
@@ -1107,7 +1124,7 @@ def _make_linear_gradient_color(
         grad.get(Key.Colors, []),
         lambda stop: np.array(_get_color(color_mode, stop), dtype=np.float32),
     )
-    if ramp == _SMOOTH_RAMP and len(Xc) <= _SMOOTH_MAX_STOPS and np.isfinite(Xc).all():
+    if ramp == _SMOOTH_RAMP and _splines(Xc):
         G = _smooth_interpolation(Xc, Yc)
     else:
         linear = _LEGACY_RAMP if ramp == _SMOOTH_RAMP else ramp

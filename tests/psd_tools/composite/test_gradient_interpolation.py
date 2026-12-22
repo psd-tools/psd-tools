@@ -9,7 +9,7 @@ from psd_tools import PSDImage
 from psd_tools.composite import paint
 from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, Integer
-from psd_tools.terminology import Key, Klass
+from psd_tools.terminology import Enum, Key, Klass, Type
 
 from ..utils import full_name
 
@@ -319,6 +319,7 @@ def test_a_smooth_ramp_it_cannot_spline_is_left_linear(
 @pytest.mark.parametrize("stops", [2, 3, 1024])
 def test_a_smooth_table_is_budgeted_for_its_peak(stops: int) -> None:
     desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
     desc[b"Grad"][Key.Colors] = [
         _color_stop(round(4096 * i / (stops - 1)), RED if i % 2 else BLUE)
         for i in range(stops)
@@ -326,10 +327,10 @@ def test_a_smooth_table_is_budgeted_for_its_peak(stops: int) -> None:
     X = np.linspace(0.0, 1.0, stops).tolist()
     Y = [np.full(3, i % 2, np.float32) for i in range(stops)]
     tracemalloc.start()
-    paint._smooth_interpolation(X, Y)
+    paint._smooth_interpolation(X, Y)(np.zeros(1))
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    assert peak <= paint.gradient_table_bytes(desc)
+    assert peak <= paint.gradient_table_bytes(ColorMode.RGB, desc)
 
 
 @pytest.mark.parametrize("method", [b"Gcls", b"Smoo"])
@@ -347,3 +348,33 @@ def test_a_small_smooth_fill_counts_its_table_against_the_budget(
         return
     with pytest.raises(ValueError):
         paint._check_gradient_size(layer, viewport, desc)
+
+
+@pytest.mark.parametrize(
+    ("color_mode", "form", "location"),
+    [
+        (ColorMode.CMYK, Enum.CustomStops, 4096.0),
+        (ColorMode.RGB, Enum.ColorNoise, 4096.0),
+        (ColorMode.RGB, Enum.CustomStops, float("nan")),
+    ],
+)
+def test_a_ramp_with_no_spline_is_charged_no_table(
+    color_mode: ColorMode, form: bytes, location: float
+) -> None:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=form)
+    stops = [_color_stop(0, RED), _color_stop(4096, BLUE)]
+    stops[1][Key.Location] = Double(location)
+    desc[b"Grad"][Key.Colors] = stops
+    assert paint.gradient_table_bytes(color_mode, desc) == 0
+
+
+def test_empty_output_builds_no_smooth_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(c: np.ndarray) -> np.ndarray:
+        raise AssertionError("the table was built")
+
+    color = paint._smooth_interpolation([0.0, 1.0], [np.zeros(3), np.ones(3)])
+    monkeypatch.setattr(paint, "_oklab_to_srgb", refuse)
+    assert color(np.zeros((0, 0))).shape == (0, 0, 3)
+    with pytest.raises(AssertionError, match="the table was built"):
+        color(np.zeros(1))
