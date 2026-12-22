@@ -70,15 +70,23 @@ def test_a_rotated_pattern_averages_the_whole_tile_at_minimum_scale() -> None:
     np.testing.assert_allclose(drawn, np.broadcast_to(average, drawn.shape), atol=1e-6)
 
 
-def test_a_rotated_odd_tile_at_half_scale_keeps_its_stripes() -> None:
+def test_a_rotated_odd_tile_at_half_scale_keeps_its_stripes_and_brightness() -> None:
     stripes = np.zeros((3, 3, 1), dtype=np.float32)
-    stripes[:, 1] = 1.0  # varies along x
+    stripes[:, 0] = 1.0  # varies along x
     viewport = (0, 0, 12, 12)
     upright = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 0)
     turned = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 90)
-    assert np.ptp(turned) > 0
     assert np.ptp(upright, axis=1).max() > np.ptp(upright, axis=0).max()
     assert np.ptp(turned, axis=0).max() > np.ptp(turned, axis=1).max()
+    for drawn in (upright, turned):
+        assert drawn.mean() == pytest.approx(stripes.mean(), abs=0.05)
+
+
+def test_a_tile_averaged_to_two_thirds_is_averaged_not_interpolated() -> None:
+    ramp = np.array([[[0.0], [1.0], [0.0]]], dtype=np.float32)
+    kept = paint._sample_axis(ramp, 1, 0, 2, 0, 2 / 3, True)
+    assert np.allclose(kept[0, :, 0], [1 / 3, 1 / 3])
+    assert kept.mean() == pytest.approx(ramp.mean())
 
 
 def test_a_prefilter_keeps_one_sample_for_a_whole_period_at_minimum_scale() -> None:

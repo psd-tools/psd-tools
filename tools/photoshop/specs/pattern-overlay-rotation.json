@@ -11,6 +11,7 @@
     {"name": "overlay-30-unlinked", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "align": false}},
     {"name": "overlay-30-phase", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "phase": [10, 20]}},
     {"name": "overlay-30-scale150", "size": [60, 40], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "scale": 150}},
-    {"name": "overlay-neg45-offset", "size": [60, 40], "position": [70, 80], "color": [255, 255, 0], "pattern_overlay": {"angle": -45}}
+    {"name": "overlay-30-moved", "size": [60, 40], "position": [60, 70], "translate": [37, 29], "color": [255, 255, 0], "pattern_overlay": {"angle": 30}},
+    {"name": "overlay-30-unlinked-moved", "size": [60, 40], "position": [60, 70], "translate": [37, 29], "color": [255, 255, 0], "pattern_overlay": {"angle": 30, "align": false}}
   ]
 }

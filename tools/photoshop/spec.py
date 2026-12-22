@@ -57,6 +57,7 @@ _CASE_KEYS = {
     "fill",
     "twin",
     "position",
+    "translate",
     "empty",
     *EFFECTS,
 }
@@ -153,6 +154,12 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
                 left, top = cell[0] + position[0], cell[1] + position[1]
                 case["rect"] = [left, top, left + size_w, top + size_h]
                 _fits(case["rect"], reach, cell, (cell_w, cell_h), case["name"])
+            dx, dy = case.get("translate", [0, 0])
+            if (dx, dy) != (0, 0):
+                # Drawn where the move starts, so the layer ends in ``rect``.
+                left, top, right, bottom = case["rect"]
+                case["draw_rect"] = [left - dx, top - dy, right - dx, bottom - dy]
+                _fits(case["draw_rect"], 0, cell, (cell_w, cell_h), case["name"])
         group = [case]
         if case["twin"] is not None:
             if not isinstance(raw_backdrop, (list, tuple)):
@@ -325,7 +332,14 @@ def _case(
     position = raw.get("position")
     if position is not None:
         position = _pair(position, f"{where} position")
+    translate = raw.get("translate")
+    if translate is not None:
+        if parent is not None:
+            raise SpecError(f"{where}: a group child cannot be translated")
+        translate = _pair(translate, f"{where} translate")
     twin = _flag(raw.get("twin", False), f"{where} twin")
+    if translate is not None and twin:
+        raise SpecError(f"{where}: a twin cannot be translated")
     if twin and parent is not None:
         raise SpecError(f"{where}: a group child cannot have a twin")
     active = [key for key, value in effects.items() if value is not None]
@@ -338,6 +352,7 @@ def _case(
         "kind": "layer",
         "empty": False,
         "position": position,
+        "translate": translate or [0, 0],
         "twin": name + TWIN_SUFFIX if twin else None,
         "twin_of": None,
         "size": size,

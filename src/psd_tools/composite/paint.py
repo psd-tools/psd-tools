@@ -326,7 +326,7 @@ def _pattern_anchor(
     """Where the tiling starts, as a zero-size box; ``None`` leaves it to the viewport.
 
     ``link`` is the key of the flag that ties the tiling to the layer's reference
-    point: ``Algn`` on a fill, ``Lnkd`` on a layer-effect pattern.
+    point: ``Algn`` on a fill and on a pattern overlay, ``Lnkd`` on a pattern stroke.
     """
     try:
         if bool(desc.get(link, True)):
@@ -348,20 +348,27 @@ def _pattern_anchor(
 
 
 def _sample_axis(
-    src: np.ndarray, axis: int, origin: int, count: int, anchor: float, scale: float
+    src: np.ndarray,
+    axis: int,
+    origin: int,
+    count: int,
+    anchor: float,
+    scale: float,
+    average: bool = False,
 ) -> np.ndarray:
     """
     Sample ``src`` tiled along ``axis`` at ``scale``, for ``count`` pixels from ``origin``.
 
     The tiling starts at ``anchor``. Photoshop reads a pattern bilinearly above
-    half size and averages the source span a pixel covers at or below it.
+    half size and averages the source span a pixel covers at or below it;
+    ``average`` averages at any scale.
     """
     size = src.shape[axis]
     offset = origin - math.fmod(float(anchor), size * scale)
     at = np.mod((np.arange(count) + offset) / scale, size)
     shape = [1] * src.ndim
     shape[axis] = -1
-    if scale > 0.5:
+    if scale > 0.5 and not average:
         first = np.floor(at)
         weight = (at - first).astype(np.float32).reshape(shape)
         index = first.astype(np.intp)
@@ -390,7 +397,7 @@ def _sample_axis(
 def _prefilter_count(size: int, scale: float) -> int:
     """Samples a ``size`` period keeps once averaged for a ``scale`` of at most one half.
 
-    Rounded up so a period of a few pixels keeps its variation; the tolerance
+    Rounded up so a period of a few pixels keeps some variation; the tolerance
     stops ``size * (1 / size)`` from rounding up to a second sample.
     """
     return max(1, math.ceil(size * scale - 1e-9))
@@ -411,7 +418,7 @@ def _sample_rotated(
         if scale <= 0.5:
             size = panel.shape[axis]
             count = _prefilter_count(size, scale)
-            panel = _sample_axis(panel, axis, 0, count, 0, count / size)
+            panel = _sample_axis(panel, axis, 0, count, 0, count / size, True)
             if axis == 0:
                 sy = scale * size / count
             else:

@@ -8,6 +8,7 @@ import pytest
 
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import paint
+from psd_tools.psd.descriptor import Bool
 
 from ..utils import full_name
 
@@ -64,3 +65,16 @@ def test_layer_box_anchor_does_not_match(name: str, renders) -> None:
     reference = expected[top + EDGE : bottom - EDGE, left + EDGE : right - EDGE]
     cropped = wrong_image[EDGE:-EDGE, EDGE:-EDGE]
     assert np.abs(reference.astype(float) - cropped).mean() > TOLERANCE
+
+
+def test_overlay_is_linked_by_algn_not_lnkd(renders) -> None:
+    """Photoshop drops ``Lnkd`` from an overlay and follows ``Algn`` alone."""
+    forged = PSDImage.open(full_name("effects/pattern-overlay-rotation.psd"))
+    layer = next(layer for layer in forged if layer.name == "overlay-30-moved")
+    overlay = layer.effects.pattern_overlay
+    assert overlay is not None and overlay.low_level[b"Algn"]
+    overlay.low_level[b"Lnkd"] = Bool(False)
+    image = forged.composite(force=True)
+    assert image is not None
+    _, actual = renders
+    assert _mean_error(np.asarray(image.convert("RGB")), actual, layer) == 0

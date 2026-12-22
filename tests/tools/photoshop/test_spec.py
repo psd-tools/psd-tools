@@ -546,6 +546,32 @@ def test_a_bad_pattern_overlay_is_rejected(overlay: dict, reason: str) -> None:
         spec.resolve(make(cases=[{**CASE, "pattern_overlay": overlay}]))
 
 
+def test_a_translated_layer_is_drawn_where_the_move_starts() -> None:
+    case = {**CASE, "size": [20, 10], "position": [30, 40], "translate": [7, 5]}
+    layer = spec.resolve(make(cell=[100, 100], cases=[case]))["cases"][0]
+    assert layer["rect"] == [30, 40, 50, 50]
+    assert layer["draw_rect"] == [23, 35, 43, 45]
+    assert layer["translate"] == [7, 5]
+
+
+def test_a_layer_without_a_translate_is_drawn_in_its_rect() -> None:
+    layer = spec.resolve(make(cases=[CASE]))["cases"][0]
+    assert "draw_rect" not in layer and layer["translate"] == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ({"translate": [1]}, "translate"),
+        ({"translate": [1, 2], "twin": True, "stroke": {}}, "twin"),
+        ({"translate": [90, 0], "position": [10, 10]}, "fit"),
+    ],
+)
+def test_a_bad_translate_is_rejected(extra: dict, reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cell=[100, 100], cases=[{**CASE, "size": [20, 20], **extra}]))
+
+
 def test_a_twin_leaves_out_one_effect_only() -> None:
     case = {**CASE, "drop_shadow": {}, "stroke": {}, "twin": True}
     with pytest.raises(spec.SpecError, match="one effect"):
