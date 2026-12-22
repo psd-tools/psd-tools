@@ -240,7 +240,7 @@ def _gradient_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, 
 def _pattern_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, Any]:
     overlay = _merge(raw, PATTERN_OVERLAY, where)
     overlay["opacity"] = percent(overlay["opacity"], f"{where} pattern_overlay opacity")
-    if overlay["pattern"] not in PATTERNS:
+    if not isinstance(overlay["pattern"], str) or overlay["pattern"] not in PATTERNS:
         raise SpecError(
             f"{where}: pattern_overlay pattern must be one of {list(PATTERNS)}"
         )

@@ -387,6 +387,15 @@ def _sample_axis(
     return ((integral(at + span) - integral(at)) / span).astype(np.float32)
 
 
+def _prefilter_count(size: int, scale: float) -> int:
+    """Samples a ``size`` period keeps once averaged for a ``scale`` of at most one half.
+
+    Rounded up so a period of a few pixels keeps its variation; the tolerance
+    stops ``size * (1 / size)`` from rounding up to a second sample.
+    """
+    return max(1, math.ceil(size * scale - 1e-9))
+
+
 def _sample_rotated(
     panel: np.ndarray,
     viewport: tuple[int, int, int, int],
@@ -401,7 +410,7 @@ def _sample_rotated(
     for axis, scale in enumerate(scales):
         if scale <= 0.5:
             size = panel.shape[axis]
-            count = max(1, int(size * scale))
+            count = _prefilter_count(size, scale)
             panel = _sample_axis(panel, axis, 0, count, 0, count / size)
             if axis == 0:
                 sy = scale * size / count
@@ -443,6 +452,45 @@ def _sample_peak_bytes(panel: np.ndarray, height: int, width: int) -> int:
         + 7 * height * width * channels * wide  # the second pass's own
         + 16 * (height + width) * wide  # the coordinates and indices along each axis
     )
+
+
+def _rotated_peak_bytes(
+    panel: np.ndarray, scales: list[float], height: int, width: int
+) -> int:
+    """What :py:func:`_sample_rotated` holds at its peak over a ``height`` x ``width`` viewport."""
+    channels = panel.shape[2]
+    wide = np.dtype(np.float64).itemsize
+    held = panel.nbytes  # the caller's panel stays alive throughout
+    shape = [panel.shape[0], panel.shape[1]]
+    peak = held
+    for axis, scale in enumerate(scales):
+        if scale > 0.5:
+            continue
+        reduced = list(shape)
+        reduced[axis] = _prefilter_count(shape[axis], scale)
+        source = shape[0] * shape[1] * channels
+        result = reduced[0] * reduced[1] * channels
+        peak = max(
+            peak,
+            held
+            + (source * 4 if axis else 0)  # the first pass's result is this one's input
+            + source * wide * 2  # the cumulative sums and their padded copy
+            + 7 * result * wide  # integral()'s temporaries
+            + result * 4
+            + 16 * reduced[axis] * wide,
+        )
+        shape = reduced
+    reduced_bytes = shape[0] * shape[1] * channels * 4
+    row = (
+        12 * width * wide + 12 * width * channels * 4
+    )  # one row's coordinates and taps
+    final = (
+        held
+        + (reduced_bytes if shape != list(panel.shape[:2]) else 0)
+        + height * width * channels * 4
+        + row
+    )
+    return max(peak, final)
 
 
 def draw_solid_color_fill(
@@ -514,9 +562,11 @@ def draw_pattern_fill(
         pixels = np.zeros((max(height, 0), max(width, 0), panel.shape[2]), np.float32)
     else:
         # The limit is on the viewport; the sampling is sized from it, not from the scale.
-        peak = _sample_peak_bytes(panel, height, width)
-        if angle and min(scales) <= 0.5:
-            peak = max(peak, _sample_peak_bytes(panel, *panel.shape[:2]))
+        peak = (
+            _rotated_peak_bytes(panel, scales, height, width)
+            if angle
+            else _sample_peak_bytes(panel, height, width)
+        )
         check_pixel_size(
             width,
             height,

@@ -70,6 +70,31 @@ def test_a_rotated_pattern_averages_the_whole_tile_at_minimum_scale() -> None:
     np.testing.assert_allclose(drawn, np.broadcast_to(average, drawn.shape), atol=1e-6)
 
 
+def test_a_rotated_odd_tile_at_half_scale_keeps_its_stripes() -> None:
+    stripes = np.zeros((3, 3, 1), dtype=np.float32)
+    stripes[:, 1] = 1.0  # varies along x
+    viewport = (0, 0, 12, 12)
+    upright = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 0)
+    turned = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 90)
+    assert np.ptp(turned) > 0
+    assert np.ptp(upright, axis=1).max() > np.ptp(upright, axis=0).max()
+    assert np.ptp(turned, axis=0).max() > np.ptp(turned, axis=1).max()
+
+
+def test_a_prefilter_keeps_one_sample_for_a_whole_period_at_minimum_scale() -> None:
+    for size in (1, 3, 7, 4096):
+        assert paint._prefilter_count(size, 1.0 / size) == 1
+
+
+def test_the_rotated_estimate_follows_the_prefilter_not_a_tile_sized_viewport() -> None:
+    tile = np.empty((4096, 4096, 3), dtype=np.float32)
+    minimum = 1.0 / 4096
+    assert paint._rotated_peak_bytes(tile, [minimum, minimum], 1, 1) < 2**30
+    assert paint._rotated_peak_bytes(tile, [minimum, minimum], 1, 1) < (
+        paint._sample_peak_bytes(tile, 4096, 4096)
+    )
+
+
 @pytest.mark.parametrize("percent", [HUGE, 0.0, -50.0])
 def test_a_pattern_scale_does_not_size_the_allocation(percent: float) -> None:
     """The viewport is sampled from the panel, so the scale only moves the samples."""
@@ -132,7 +157,12 @@ def test_the_sampling_estimate_covers_its_traced_peak(
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert peak <= paint._sample_peak_bytes(panel, 1000, 1200)
+    if angle:
+        scale = percent / 100
+        scales = [max(scale, 1.0 / size) for size in panel.shape[:2]]
+        assert peak <= paint._rotated_peak_bytes(panel, scales, 1000, 1200)
+    else:
+        assert peak <= paint._sample_peak_bytes(panel, 1000, 1200)
 
 
 def test_the_sampled_pattern_is_checked_at_the_viewport() -> None:

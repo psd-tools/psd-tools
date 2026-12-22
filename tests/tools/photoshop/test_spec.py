@@ -533,6 +533,8 @@ def test_pattern_overlay_defaults_merge_with_overrides() -> None:
     [
         ({"spread": 1}, "unknown keys"),
         ({"pattern": "Bogus"}, "pattern"),
+        ({"pattern": []}, "pattern"),
+        ({"pattern": {}}, "pattern"),
         ({"angle": 181}, "angle"),
         ({"scale": 0}, "scale"),
         ({"align": "yes"}, "align"),
