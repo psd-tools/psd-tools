@@ -8,8 +8,8 @@ import pytest
 from psd_tools import PSDImage
 from psd_tools.composite import paint
 from psd_tools.constants import ColorMode
-from psd_tools.psd.descriptor import Descriptor, Double, Enumerated
-from psd_tools.terminology import Key
+from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, Integer
+from psd_tools.terminology import Key, Klass
 
 from ..utils import full_name
 
@@ -158,3 +158,62 @@ def test_an_overlay_ramp_matches_photoshop(name: str) -> None:
     row = OVERLAY_CELLS.index(name) * CELL_HEIGHT + OVERLAY_ROW
     error = np.abs(drawn[row, OVERLAY_COLUMNS] - reference[row, OVERLAY_COLUMNS])
     assert error.max() <= OVERLAY_MAX_ERROR
+
+
+def _color_stop(location: int, rgb: tuple[float, float, float]) -> Descriptor:
+    stop = Descriptor(classID=b"Clrt")
+    stop[Key.Color] = Descriptor(classID=Klass.RGBColor)
+    for key, value in zip((Key.Red, Key.Green, Key.Blue), rgb, strict=True):
+        stop[Key.Color][key] = Double(value)
+    stop[Key.Location] = Integer(location)
+    stop[Key.Midpoint] = Integer(50)
+    return stop
+
+
+def _opacity_stop(location: int, opacity: float) -> Descriptor:
+    stop = Descriptor(classID=b"TrnS")
+    stop[Key.Opacity] = Double(opacity)
+    stop[Key.Location] = Integer(location)
+    stop[Key.Midpoint] = Integer(50)
+    return stop
+
+
+RED = (255.0, 0.0, 0.0)
+BLUE = (0.0, 0.0, 255.0)
+RED_DRAWN = [1.0, 0.0, 0.0]
+BLUE_DRAWN = [0.0, 0.0, 1.0]
+
+
+@pytest.mark.parametrize("ramp", [paint._LEGACY_RAMP, ("oklab", 0.5)])
+def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(0, RED),
+        _color_stop(2048, RED),
+        _color_stop(2048, BLUE),
+        _color_stop(4096, BLUE),
+    ]
+    grad[Key.Transparency] = [
+        _opacity_stop(0, 100.0),
+        _opacity_stop(2048, 100.0),
+        _opacity_stop(2048, 0.0),
+        _opacity_stop(4096, 0.0),
+    ]
+    color, alpha = paint._make_linear_gradient_color(ColorMode.RGB, grad, ramp)
+    assert color is not None and alpha is not None
+    z = np.array([0.0, 0.25, 0.49, 0.5, 0.75, 1.0])
+    np.testing.assert_allclose(color(z), [RED_DRAWN] * 3 + [BLUE_DRAWN] * 3, atol=1e-6)
+    np.testing.assert_allclose(alpha(z), [1, 1, 1, 0, 0, 0], atol=1e-6)
+
+
+def test_a_hard_edge_at_the_end_holds_the_last_stop_past_it() -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(0, RED),
+        _color_stop(4096, RED),
+        _color_stop(4096, BLUE),
+    ]
+    color, _ = paint._make_linear_gradient_color(ColorMode.RGB, grad)
+    assert color is not None
+    z = np.array([0.5, 1.0, 1.5])
+    np.testing.assert_allclose(color(z), [RED_DRAWN, BLUE_DRAWN, BLUE_DRAWN], atol=1e-6)
