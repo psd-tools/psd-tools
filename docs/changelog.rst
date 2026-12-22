@@ -4,7 +4,10 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
-- [fix] The compositor now rotates pattern fills by their stored angle. (#1333, #1340)
+- [fix] The compositor now rotates pattern fills and pattern overlays by their stored angle, and a
+  pattern overlay starts tiling at its layer's reference point plus phase, as Photoshop does,
+  not at the layer's corner. Pattern strokes with an angle are not checked against Photoshop.
+  (#1333, #1340, #1219)
 - [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
   blending into the second stop's colour or opacity before the edge. (#1337, #1338)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
