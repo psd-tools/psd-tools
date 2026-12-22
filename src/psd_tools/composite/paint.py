@@ -280,7 +280,10 @@ def gradient_table_bytes(color_mode: ColorMode, desc: Any) -> int:
         gradient = desc[Key.Gradient]
         if _enum_of(gradient, Type.GradientForm) != Enum.CustomStops:
             return 0
-        X, _ = _collect_stops(gradient.get(Key.Colors, []), lambda stop: None)
+        stops = gradient.get(Key.Colors, [])
+        if len(stops) > _SMOOTH_MAX_STOPS:
+            return 0  # Before the locations are copied out.
+        X, _ = _collect_stops(stops, lambda stop: None)
     except (AttributeError, KeyError, TypeError, ValueError):
         return 0  # Unreadable; drawing it is what reports that.
     if not _splines(X):
@@ -303,6 +306,10 @@ def _check_gradient_size(
 ) -> None:
     """Raise :class:`ValueError` when a gradient drawn on ``viewport`` is over budget."""
     width, height = viewport[2] - viewport[0], viewport[3] - viewport[1]
+    # Empty output colors no pixel, so it builds no table.
+    table = 0
+    if width > 0 and height > 0:
+        table = gradient_table_bytes(layer._psd.color_mode, desc)
     # An empty axis still builds a ramp along the other, so that one is bounded.
     if width < 1 or height < 1:
         width, height = max(width, height, 0), 1
@@ -312,8 +319,7 @@ def _check_gradient_size(
         width,
         height,
         max_alloc_bytes=layer._psd._max_alloc_bytes,
-        estimated_bytes=width * height * GRADIENT_FILL_BYTES
-        + gradient_table_bytes(layer._psd.color_mode, desc),
+        estimated_bytes=width * height * GRADIENT_FILL_BYTES + table,
         warn=False,
         max_dimension=dimension_limit(layer._psd.version),
     )

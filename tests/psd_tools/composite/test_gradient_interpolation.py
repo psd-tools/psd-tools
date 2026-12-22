@@ -7,6 +7,7 @@ import pytest
 
 from psd_tools import PSDImage
 from psd_tools.composite import paint
+from psd_tools.composite.effects import stroke_bbox
 from psd_tools.constants import ColorMode
 from psd_tools.psd.descriptor import Descriptor, Double, Enumerated, Integer
 from psd_tools.terminology import Enum, Key, Klass, Type
@@ -378,3 +379,52 @@ def test_empty_output_builds_no_smooth_table(monkeypatch: pytest.MonkeyPatch) ->
     assert color(np.zeros((0, 0))).shape == (0, 0, 3)
     with pytest.raises(AssertionError, match="the table was built"):
         color(np.zeros(1))
+
+
+def _smooth_desc(stops: int = 2) -> Descriptor:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
+    desc[b"Grad"][Key.Colors] = [
+        _color_stop(round(4096 * i / (stops - 1)), RED) for i in range(stops)
+    ]
+    return desc
+
+
+@pytest.mark.parametrize("viewport", [(0, 0, 4, 0), (0, 0, 0, 4)])
+def test_an_empty_smooth_fill_is_charged_no_table(
+    viewport: tuple[int, int, int, int],
+) -> None:
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    psd._psd._max_alloc_bytes = 4 * paint.GRADIENT_FILL_BYTES
+    paint._check_gradient_size(psd[0], viewport, _smooth_desc())
+
+
+def test_an_over_limit_ramp_is_not_read_to_be_measured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*args: object) -> None:
+        raise AssertionError("the stops were copied")
+
+    desc = _smooth_desc(paint._SMOOTH_MAX_STOPS + 1)
+    monkeypatch.setattr(paint, "_collect_stops", refuse)
+    assert paint.gradient_table_bytes(ColorMode.RGB, desc) == 0
+
+
+@pytest.mark.parametrize("color_mode", [ColorMode.RGB, ColorMode.CMYK])
+def test_a_smooth_stroke_effect_counts_its_table_against_the_budget(
+    color_mode: ColorMode,
+) -> None:
+    pytest.importorskip("scipy")
+    bbox = (0, 0, 4, 4)
+    desc = _smooth_desc()
+    desc[Key.PaintType] = Enumerated(enum=Enum.GradientFill)
+    desc[b"gradientsInterpolationMethod"] = Enumerated(enum=b"Smoo")
+    desc[Key.SizeKey] = Double(1.0)
+    desc[Key.Style] = Enumerated(enum=Enum.OutsetFrame)
+    left, top, right, bottom = stroke_bbox(bbox, desc, color_mode=color_mode)
+    pixels = (right - left) * (bottom - top) * paint.GRADIENT_FILL_BYTES
+    table = paint.gradient_table_bytes(color_mode, desc)
+    assert bool(table) == (color_mode == ColorMode.RGB)
+    stroke_bbox(bbox, desc, pixels + table, color_mode=color_mode)
+    with pytest.raises(ValueError, match="over the configured budget"):
+        stroke_bbox(bbox, desc, pixels + table - 1, color_mode=color_mode)
