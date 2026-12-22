@@ -491,8 +491,8 @@ class _PatternMixin(_EffectProtocol):
 
     @property
     def linked(self) -> bool:
-        """Linked."""
-        return get_scalar(self.low_level, b"Lnkd", bool, False)
+        """Linked; `True` when not stored."""
+        return get_scalar(self.low_level, b"Lnkd", bool, True)
 
     @property
     def angle(self) -> float:
@@ -548,8 +548,8 @@ class _AlignScaleMixin(_EffectProtocol):
 
     @property
     def aligned(self) -> bool:
-        """Aligned."""
-        return get_scalar(self.low_level, Key.Alignment, bool, False)
+        """Aligned; `True` when not stored."""
+        return get_scalar(self.low_level, Key.Alignment, bool, True)
 
 
 @register(Klass.DropShadow.value)

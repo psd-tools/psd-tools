@@ -233,11 +233,10 @@ def test_pattern_overlay_linked_reads_algn_while_stroke_keeps_lnkd() -> None:
         assert overlay.linked is expected
         assert overlay.aligned is expected
 
-    # Absent Algn defaults to linked (matching compositor and PatternFill.linked).
     overlay = overlays[0][1]
     assert overlay is not None
     overlay.low_level.pop(b"Algn", None)
-    assert overlay.aligned is False
+    assert overlay.aligned is True
     assert overlay.linked is True
 
     stroke_psd = PSDImage.open(full_name("effects/stroke-effects.psd"))
@@ -1074,3 +1073,15 @@ def test_single_slot_accessor_returns_its_own_kind(
     entry[Key.Enabled] = Bool(True)
     data[key] = entry
     assert type(getattr(view, attr)).__name__ == cls
+
+
+@pytest.mark.parametrize(
+    "index, key, name",
+    [(8, b"Algn", "aligned"), (9, b"Algn", "aligned"), (10, b"Lnkd", "linked")],
+)
+def test_absent_alignment_key_reads_true(
+    fixture: PSDImage, index: int, key: bytes, name: str
+) -> None:
+    effect = fixture[index].effects[0]
+    effect.low_level.pop(key, None)
+    assert getattr(effect, name) is True
