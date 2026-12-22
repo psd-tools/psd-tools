@@ -1,7 +1,5 @@
 """Bridge to Photoshop: build the ExtendScript source, run it, fail on ERR."""
 
-from __future__ import annotations
-
 import json
 import os
 import re

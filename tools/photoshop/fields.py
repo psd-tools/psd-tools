@@ -1,7 +1,5 @@
 """Field validators shared by the spec and its effects."""
 
-from __future__ import annotations
-
 import math
 from typing import Any
 

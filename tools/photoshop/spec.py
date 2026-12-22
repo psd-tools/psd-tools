@@ -1,7 +1,5 @@
 """Load a fixture spec, validate it and lay its cases out on a canvas."""
 
-from __future__ import annotations
-
 import copy
 import json
 import math

@@ -1,7 +1,5 @@
 """Setters on adjustment and fill layers write the block, and the block alone."""
 
-from __future__ import annotations
-
 import io
 import struct
 import warnings

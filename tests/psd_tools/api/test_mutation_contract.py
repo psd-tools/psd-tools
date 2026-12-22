@@ -16,8 +16,6 @@ Two layers of guard:
   caches are checked afterwards.
 """
 
-from __future__ import annotations
-
 import copy
 import inspect
 from collections.abc import Callable

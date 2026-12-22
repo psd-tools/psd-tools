@@ -1,7 +1,5 @@
 """Typed boundary for reading descriptor values from ``psd_tools.api``."""
 
-from __future__ import annotations
-
 import logging
 import math
 import warnings

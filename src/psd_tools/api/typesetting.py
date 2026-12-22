@@ -23,8 +23,6 @@ Example::
                     print(f"'{run.text}': {s.font_name} {s.font_size}pt")
 """
 
-from __future__ import annotations
-
 import bisect
 import logging
 from collections.abc import Iterator

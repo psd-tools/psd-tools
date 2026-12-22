@@ -1,7 +1,5 @@
 """Pattern fill settings as plain values, shared by the fill layers."""
 
-from __future__ import annotations
-
 import copy
 import math
 from collections.abc import Iterable

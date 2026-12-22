@@ -50,8 +50,6 @@ The class inherits from :py:class:`~psd_tools.api.layers.GroupMixin`, providing
 group-like behavior for accessing child layers.
 """
 
-from __future__ import annotations
-
 import logging
 import os
 from collections.abc import Callable, Sequence
