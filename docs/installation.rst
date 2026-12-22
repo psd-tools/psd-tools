@@ -26,4 +26,13 @@ needs a missing package raises ``ImportError`` with this install command. See
 Installing from source
 ----------------------
 
+A C compiler is optional. If the Cython RLE extension cannot be built, the
+install succeeds with a warning that ``pip`` shows only under ``pip install -v``,
+and uses the slower pure-Python codec. To see which one loaded::
+
+    python -c "import psd_tools.compression as c; print(c.rle_impl.__name__)"
+
+This prints ``psd_tools.compression._rle`` for the extension and
+``psd_tools.compression.rle`` for the fallback.
+
 See :doc:`contributing` to set up a development environment.

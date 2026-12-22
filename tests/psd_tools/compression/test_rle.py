@@ -1,11 +1,15 @@
 from typing import Any
 
-import psd_tools.compression._rle as _rle  # type: ignore[import-not-found]
 import pytest
 
 import psd_tools.compression.rle as rle
 
 from .test_compression import EDGE_CASE_1, RAW_IMAGE_3x3_8bit
+
+_rle = pytest.importorskip(
+    "psd_tools.compression._rle",
+    reason="Cython RLE extension is optional for source installs",
+)
 
 
 def test_identical() -> None:

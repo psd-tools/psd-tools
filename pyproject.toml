@@ -46,6 +46,7 @@ composite = [
 test = [
     "pytest",
     "pytest-cov",
+    "setuptools",
 ]
 dev = [
     {include-group = "test"},

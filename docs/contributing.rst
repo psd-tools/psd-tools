@@ -52,6 +52,10 @@ Then install `psd-tools` with development dependencies::
 
     uv sync --group dev --extra composite
 
+A C compiler is optional for development installs. If the Cython RLE extension
+cannot be built, installation emits a warning and uses the pure-Python fallback.
+Release wheel builds remain strict.
+
 Install the git hooks (formatting, lint and type checks run on each commit)::
 
     uv run pre-commit install

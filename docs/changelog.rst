@@ -6,6 +6,9 @@ Changelog
 
 - [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
   blending into the second stop's colour or opacity before the edge. (#1337, #1338)
+- [fix] Editable and source installs no longer require a C compiler. If the optional
+  Cython RLE extension cannot be built, installation warns and uses the pure-Python
+  implementation; ``cibuildwheel`` release builds remain strict. (#1202)
 - [api] Add ``Color``, an immutable tuple of channels tagged with its colour space (``rgb``,
   ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
   returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
