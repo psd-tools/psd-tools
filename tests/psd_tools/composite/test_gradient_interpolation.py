@@ -239,26 +239,41 @@ SMOOTH_CASES = {
 SMOOTH_ROW_HEIGHT = 12
 
 
-@pytest.mark.parametrize("name", list(SMOOTH_CASES))
-def test_a_smooth_ramp_matches_photoshop(name: str) -> None:
+@pytest.fixture(scope="module")
+def smooth() -> tuple[PSDImage, np.ndarray, np.ndarray]:
     pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
     psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
     preview = psd.topil(apply_icc=False)
     assert preview is not None
-    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = psd.composite(force=True, apply_icc=False)
+    return (
+        psd,
+        np.asarray(preview.convert("RGB"), float),
+        np.asarray(drawn.convert("RGB"), float),
+    )
+
+
+@pytest.mark.parametrize("name", list(SMOOTH_CASES))
+def test_a_smooth_ramp_matches_photoshop(
+    smooth: tuple[PSDImage, np.ndarray, np.ndarray], name: str
+) -> None:
+    psd, reference, composited = smooth
     layer = next(layer for layer in psd if layer.name == name)
     desc = next(iter(layer.effects)).low_level
     color, _ = paint.draw_gradient_fill(layer.bbox, ColorMode.RGB, desc)
     assert color is not None
     row = list(SMOOTH_CASES).index(name) * SMOOTH_ROW_HEIGHT + SMOOTH_ROW_HEIGHT // 2
-    # The ramp's last pixel centre is not where Photoshop ends it, and a hard
-    # edge lands within a pixel of its place.
-    drawn = color[color.shape[0] // 2] * 255
-    error = np.abs(drawn - reference[row, layer.left : layer.right]).max(axis=1)
-    if name == "hard-edge":
-        middle = len(error) // 2
-        error[middle - 1 : middle + 2] = 0
-    assert error.max() <= SMOOTH_CASES[name]
+    columns = slice(layer.left, layer.right)
+    # The ramp alone, and as the compositor draws it on the layer.
+    for drawn in (color[color.shape[0] // 2] * 255, composited[row, columns]):
+        # The ramp's last pixel centre is not where Photoshop ends it, and a
+        # hard edge lands within a pixel of its place.
+        error = np.abs(drawn - reference[row, columns]).max(axis=1)
+        if name == "hard-edge":
+            middle = len(error) // 2
+            error[middle - 1 : middle + 2] = 0
+        assert error.max() <= SMOOTH_CASES[name]
 
 
 @pytest.mark.parametrize(
