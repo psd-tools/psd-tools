@@ -86,6 +86,23 @@ A layer moves between groups of one document, and is copied between documents.
   and ``create_group(layer_list=...)`` raise ``ValueError`` and leave both documents
   unchanged.
 
+Unsupported operations
+----------------------
+
+The exception type names why a call on a valid document fails:
+
+- The operation is not implemented, whatever the arguments or document contents:
+  ``NotImplementedError``. Setting ``left``, ``top`` or ``offset`` on ``Group``,
+  ``Artboard`` and ``ShapeLayer`` is one such case.
+- The argument has an unsupported type or value, or the document's contents make
+  the call impossible: ``TypeError`` or ``ValueError``. ``SmartObject.open()``
+  raising ``ValueError`` for an alias-linked smart object is one such case.
+- An optional dependency is missing: ``ImportError``.
+
+These are not exhaustive. ``NotImplementedError`` is a ``RuntimeError``, so the
+``except (ValueError, OSError)`` guard in :doc:`untrusted` does not catch it;
+that guard covers malformed input, not unsupported operations.
+
 Property getters
 ----------------
 
