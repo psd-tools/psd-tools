@@ -51,9 +51,13 @@ function drawCase(doc, c) {
     var layer = doc.artLayers.add();
     layer.name = c.name;
     if (!c.empty) {
-        fillRect(doc, c.rect, c.color, c.alpha, c.feather, c.shape);
+        fillRect(doc, c.draw_rect || c.rect, c.color, c.alpha, c.feather, c.shape);
     }
     applyEffects(c);
+    // Moved after the effects, as a user would: a linked pattern follows the move.
+    if (c.translate && (c.translate[0] !== 0 || c.translate[1] !== 0)) {
+        layer.translate(px(c.translate[0]), px(c.translate[1]));
+    }
     layer.opacity = c.opacity;
     layer.fillOpacity = c.fill;
     return layer;

@@ -2,6 +2,7 @@
 
 import io
 import logging
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -48,6 +49,89 @@ def test_a_non_finite_pattern_scale_is_rejected(scale: float) -> None:
     desc[b"Scl "] = Double(scale)
     with pytest.raises(ValueError, match="not finite"):
         draw_pattern_fill(psd.viewbox, psd, desc)
+
+
+@pytest.mark.parametrize("angle", [float("inf"), float("nan")])
+def test_a_non_finite_pattern_angle_is_rejected(angle: float) -> None:
+    psd, desc, _ = _pattern()
+    desc[Key.Angle] = Double(angle)
+    with pytest.raises(ValueError, match="not finite"):
+        draw_pattern_fill(psd.viewbox, psd, desc)
+
+
+def test_a_rotated_pattern_averages_the_whole_tile_at_minimum_scale() -> None:
+    psd, desc, _ = _pattern()
+    panel = _panel(psd, desc)
+    desc[Key.Scale] = Double(0)
+    desc[Key.Angle] = Double(30)
+    color, shape = draw_pattern_fill((-3, -1, 6, 7), psd, desc)
+    assert color is not None
+    drawn = np.concatenate([color, shape], axis=2) if shape is not None else color
+    average = panel.mean(axis=(0, 1), dtype=np.float64)
+    np.testing.assert_allclose(drawn, np.broadcast_to(average, drawn.shape), atol=1e-6)
+
+
+def test_a_rotated_odd_tile_at_half_scale_keeps_its_stripes_and_brightness() -> None:
+    stripes = np.zeros((3, 3, 1), dtype=np.float32)
+    stripes[:, 0] = 1.0  # varies along x
+    viewport = (0, 0, 12, 12)
+    upright = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 0)
+    turned = paint._sample_rotated(stripes, viewport, (0, 0), [0.5, 0.5], 90)
+    assert np.ptp(upright, axis=1).max() > np.ptp(upright, axis=0).max()
+    assert np.ptp(turned, axis=0).max() > np.ptp(turned, axis=1).max()
+    for drawn in (upright, turned):
+        assert drawn.mean() == pytest.approx(stripes.mean(), abs=0.05)
+
+
+def test_a_tile_averaged_to_two_thirds_is_averaged_not_interpolated() -> None:
+    ramp = np.array([[[0.0], [1.0], [0.0]]], dtype=np.float32)
+    kept = paint._sample_axis(ramp, 1, 0, 2, 0, 2 / 3, True)
+    assert np.allclose(kept[0, :, 0], [1 / 3, 1 / 3])
+    assert kept.mean() == pytest.approx(ramp.mean())
+
+
+def test_a_large_quarter_turn_anchor_moves_the_tiling_by_its_remainder() -> None:
+    tile = np.arange(12, dtype=np.float32).reshape(3, 4, 1)
+    viewport = (0, 0, 9, 8)
+    huge = 1e20
+    drawn = paint._sample_rotated(tile, viewport, (huge, 0), [1.0, 1.0], 90)
+    assert drawn.std(axis=0).max() > 0
+    # At a quarter turn the x anchor moves the tiling along the tile's height.
+    same = paint._sample_rotated(
+        tile, viewport, (math.fmod(huge, 3), 0), [1.0, 1.0], 90
+    )
+    np.testing.assert_allclose(drawn, same, atol=1e-4)
+
+
+def test_a_finite_anchor_past_the_float_range_does_not_make_nan() -> None:
+    tile = np.arange(6, dtype=np.float32).reshape(2, 3, 1)
+    # At 45 degrees the two terms add to more than the largest float.
+    drawn = paint._sample_rotated(
+        tile, (0, 0, 5, 5), (1.7e308, -1.7e308), [1.0, 1.0], 45
+    )
+    assert np.isfinite(drawn).all()
+
+
+def test_a_huge_scale_and_anchor_do_not_make_nan() -> None:
+    # The period, 128 rows at this scale, is past the largest float.
+    tile = np.arange(512, dtype=np.float32).reshape(128, 4, 1)
+    anchor = (1.7e308, 1.7e308)
+    drawn = paint._sample_rotated(tile, (0, 0, 6, 5), anchor, [1.7e306, 1.7e306], 30)
+    assert np.isfinite(drawn).all()
+
+
+def test_a_prefilter_keeps_one_sample_for_a_whole_period_at_minimum_scale() -> None:
+    for size in (1, 3, 7, 4096):
+        assert paint._prefilter_count(size, 1.0 / size) == 1
+
+
+def test_the_rotated_estimate_follows_the_prefilter_not_a_tile_sized_viewport() -> None:
+    tile = np.empty((4096, 4096, 3), dtype=np.float32)
+    minimum = 1.0 / 4096
+    assert paint._rotated_peak_bytes(tile, [minimum, minimum], 1, 1) < 2**30
+    assert paint._rotated_peak_bytes(tile, [minimum, minimum], 1, 1) < (
+        paint._sample_peak_bytes(tile, 4096, 4096)
+    )
 
 
 @pytest.mark.parametrize("percent", [HUGE, 0.0, -50.0])
@@ -97,9 +181,13 @@ def test_a_sampled_pattern_keeps_its_channels_apart() -> None:
 
 
 @pytest.mark.parametrize("percent", [30.0, 50.0, 170.0])
-def test_the_sampling_estimate_covers_its_traced_peak(percent: float) -> None:
+@pytest.mark.parametrize("angle", [0, 30])
+def test_the_sampling_estimate_covers_its_traced_peak(
+    percent: float, angle: int
+) -> None:
     psd, desc, _ = _pattern()
     desc[b"Scl "] = Double(percent)
+    desc[Key.Angle] = Double(angle)
     panel = _panel(psd, desc)
     viewport = (0, 0, 1200, 1000)
     tracemalloc.start()
@@ -108,7 +196,12 @@ def test_the_sampling_estimate_covers_its_traced_peak(percent: float) -> None:
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert peak <= paint._sample_peak_bytes(panel, 1000, 1200)
+    if angle:
+        scale = percent / 100
+        scales = [max(scale, 1.0 / size) for size in panel.shape[:2]]
+        assert peak <= paint._rotated_peak_bytes(panel, scales, 1000, 1200)
+    else:
+        assert peak <= paint._sample_peak_bytes(panel, 1000, 1200)
 
 
 def test_the_sampled_pattern_is_checked_at_the_viewport() -> None:

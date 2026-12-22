@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from tools.photoshop import spec
+from tools.photoshop import effects, spec
 
 CASE: dict[str, Any] = {"name": "a", "size": [40, 20]}
 TINY: dict[str, Any] = {"name": "a", "size": [2, 2]}
@@ -508,12 +508,81 @@ def test_a_stroke_that_covers_the_whole_layer_is_rejected(
 def test_a_layer_takes_several_effects_and_their_reach_adds() -> None:
     case = {**CASE, "size": [20, 20], "drop_shadow": {"distance": 4, "size": 4}}
     case |= {"stroke": {"size": 3}, "outer_glow": {"size": 5}, "gradient_overlay": {}}
+    case |= {"pattern_overlay": {}}
     resolved = spec.resolve(make(cell=[60, 60], cases=[case]))["cases"][0]
     assert all(resolved[key] is not None for key in spec.EFFECTS)
     tight = make(cell=[20 + 2 * 16, 60], cases=[case])
     assert spec.resolve(tight)
     with pytest.raises(spec.SpecError, match="does not fit"):
         spec.resolve(make(cell=[20 + 2 * 16 - 1, 60], cases=[case]))
+
+
+def test_pattern_overlay_defaults_merge_with_overrides() -> None:
+    raw = make(cases=[{**CASE, "pattern_overlay": {"angle": 30, "phase": [1, 2]}}])
+    overlay = spec.resolve(raw)["cases"][0]["pattern_overlay"]
+    assert overlay["angle"] == 30
+    assert overlay["phase"] == [1, 2]
+    assert overlay["pattern"] == {
+        "name": "Tree Tile 4",
+        "id": spec.PATTERNS["Tree Tile 4"],
+    }
+
+
+def test_pattern_overlays_do_not_share_the_default_phase() -> None:
+    cases = [{**CASE, "name": name, "pattern_overlay": {}} for name in ("a", "b")]
+    first, second = (
+        c["pattern_overlay"] for c in spec.resolve(make(cases=cases))["cases"]
+    )
+    first["phase"][0] = 99
+    assert second["phase"] == [0, 0]
+    assert effects.PATTERN_OVERLAY_DEFAULTS["phase"] == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("overlay", "reason"),
+    [
+        ({"spread": 1}, "unknown keys"),
+        ({"pattern": "Bogus"}, "pattern"),
+        ({"pattern": []}, "pattern"),
+        ({"pattern": {}}, "pattern"),
+        ({"angle": 181}, "angle"),
+        ({"scale": 0}, "scale"),
+        ({"align": "yes"}, "align"),
+        ({"phase": [1]}, "phase"),
+    ],
+)
+def test_a_bad_pattern_overlay_is_rejected(overlay: dict, reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cases=[{**CASE, "pattern_overlay": overlay}]))
+
+
+def test_a_translated_layer_is_drawn_where_the_move_starts() -> None:
+    case = {**CASE, "size": [20, 10], "position": [30, 40], "translate": [7, 5]}
+    layer = spec.resolve(make(cell=[100, 100], cases=[case]))["cases"][0]
+    assert layer["rect"] == [30, 40, 50, 50]
+    assert layer["draw_rect"] == [23, 35, 43, 45]
+    assert layer["translate"] == [7, 5]
+
+
+def test_a_layer_without_a_translate_is_drawn_in_its_rect() -> None:
+    layer = spec.resolve(make(cases=[CASE]))["cases"][0]
+    assert "draw_rect" not in layer and layer["translate"] == [0, 0]
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ({"translate": [1]}, "translate"),
+        ({"translate": [1, 2], "twin": True, "stroke": {}}, "twin"),
+        ({"translate": [90, 0], "position": [10, 10]}, "fit"),
+        # Centred in the cell, the layer starts at the left edge before the move
+        # and its feather would be clipped there.
+        ({"translate": [40, 0], "feather": 5, "position": [40, 40]}, "fit"),
+    ],
+)
+def test_a_bad_translate_is_rejected(extra: dict, reason: str) -> None:
+    with pytest.raises(spec.SpecError, match=reason):
+        spec.resolve(make(cell=[100, 100], cases=[{**CASE, "size": [20, 20], **extra}]))
 
 
 def test_a_twin_leaves_out_one_effect_only() -> None:
