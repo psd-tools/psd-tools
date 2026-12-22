@@ -440,6 +440,20 @@ def test_a_departure_in_a_pattern_overlay_is_reported(
     )
 
 
+def test_a_pattern_overlay_phase_missing_a_coordinate_is_reported() -> None:
+    psd = PSDImage.open(PATTERN_OVERLAY_FIXTURE)
+    layer = next(layer for layer in psd if layer.name == "overlay-30-phase")
+    overlay = layer.effects.pattern_overlay
+    assert overlay is not None
+    del overlay.low_level[b"phase"][b"Vrtc"]
+    resolved = spec.load(PATTERN_OVERLAY_SPEC)
+    case = next(c for c in resolved["cases"] if c["name"] == "overlay-30-phase")
+    problems = verify_module._pattern_overlay(
+        "overlay-30-phase", overlay.low_level, case["pattern_overlay"]
+    )
+    assert any("phase" in problem for problem in problems), problems
+
+
 COMBINED_SPEC = ROOT / "tools/photoshop/specs/effects-combined.json"
 COMBINED_FIXTURE = ROOT / "tests/psd_files/effects/effects-combined.psd"
 

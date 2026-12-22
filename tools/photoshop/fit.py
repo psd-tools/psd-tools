@@ -115,11 +115,12 @@ def fit(
     mode = pair.effect.get("mode", "normal")
     if mode != "normal":
         raise ValueError(f"fit solves normal blend mode only, not {mode!r}")
+    _color(pair)
     if channel is None:
         channel = max(
             range(3), key=lambda c: np.count_nonzero(_usable(pair, c) & _outside(pair))
         )
-    solved = solve_factor(pair.on, pair.off, pair.color, channel)
+    solved = solve_factor(pair.on, pair.off, _color(pair), channel)
     solved[~_outside(pair)] = np.nan
     scored = [
         _score(pair, candidate, solved, step, channel) for candidate in candidates
@@ -127,12 +128,20 @@ def fit(
     return sorted(scored, key=lambda result: result.spread)
 
 
+def _color(pair: Pair) -> tuple[float, float, float]:
+    if pair.color is None:
+        raise ValueError(f"{pair.effect_kind} has no single colour to solve against")
+    return pair.color
+
+
 def _outside(pair: Pair) -> NDArray[np.bool_]:
     return np.asarray(pair.matte == 0)
 
 
 def _usable(pair: Pair, channel: int) -> NDArray[np.bool_]:
-    return np.asarray(np.abs(pair.color[channel] - pair.off[..., channel]) >= _MIN_SPAN)
+    return np.asarray(
+        np.abs(_color(pair)[channel] - pair.off[..., channel]) >= _MIN_SPAN
+    )
 
 
 def _score(
@@ -155,7 +164,7 @@ def _score(
     keep = ~np.isnan(solved) & ~np.isnan(inputs)
     curve = np.interp(inputs[keep], [b.level for b in bins], [b.median for b in bins])
     base = pair.off[..., channel][keep]
-    rebuilt = base + curve * (pair.color[channel] - base)
+    rebuilt = base + curve * (_color(pair)[channel] - base)
     error = np.abs(rebuilt - pair.on[..., channel][keep]) * 255
     return Fit(candidate, bins, spread, float(error.mean()), float(error.max()))
 

@@ -51,7 +51,9 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
   `fill` `color`, `gradient` or `pattern`). A gradient stroke takes two `gradient_colors`,
   `gradient_style`, `gradient_method` (`classic`, `perceptual`, `linear` or `smooth`; left out, Photoshop
   writes `classic`), `gradient_smoothness` (0-100), `angle`, `scale`, `reverse` and `align`; a pattern stroke takes a `pattern`
-  preset name (see `PATTERNS`), `scale` and `align`. A group takes only a drop shadow; a twin leaves out one effect, so it takes one.
+  preset name (see `PATTERNS`), `scale` and `align`. `pattern_overlay` takes `mode`,
+  `opacity`, a `pattern` preset name, `scale` (1-400), `angle` (-180 to 180), `align`
+  (Photoshop's link with layer, stored as `Algn`) and `phase` `[x, y]`. A group takes only a drop shadow; a twin leaves out one effect, so it takes one.
 - `twin: true` on a layer case adds `<name>-off`: the same geometry with the effect left
   out, in the next cell. It needs an effect, a plain-colour backdrop and a free cell to
   the right in its row; groups and group children take none. `pair.Pair.load(psd, resolved,
@@ -63,10 +65,14 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
   top-level layer's `position: [x, y]` is its top-left within its cell, replacing
   centring (the layer and its effects must still fit the cell). `empty: true` is a
   layer with no pixels, taking only `name`, `opacity` and `fill`; not a group child.
+- `translate: [dx, dy]` moves a layer after its effects are applied, as a user would, so
+  a linked pattern follows and its reference point is no longer zero. The layer is drawn
+  at `rect - translate` and ends in `rect`; both must fit the cell, the drawn one with
+  its feather margin. A twin or a group child takes none.
 - Unknown keys are an error, so a typo cannot silently do nothing.
 - Set `photoshop_version` to the version authored with (printed by the runner); a
   mismatch only warns.
-- Defaults live in `DROP_SHADOW_DEFAULTS`, `OUTER_GLOW_DEFAULTS` and `STROKE_DEFAULTS` in `effects.py`. Name every parameter the fixture is about.
+- Defaults live in `DROP_SHADOW_DEFAULTS`, `OUTER_GLOW_DEFAULTS`, `STROKE_DEFAULTS`, `GRADIENT_OVERLAY_DEFAULTS` and `PATTERN_OVERLAY_DEFAULTS` in `effects.py`. Name every parameter the fixture is about.
 
 A new effect is one `Effect` entry in `effects.py`, a `jsx/effects/<effect>.jsx` that
 registers `APPLY.<key>`, and its readback in `verify.CHECKERS`.

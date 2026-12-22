@@ -8,6 +8,7 @@ import pytest
 
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.composite import paint
+from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import Bool
 
 from ..utils import full_name
@@ -78,3 +79,18 @@ def test_overlay_is_linked_by_algn_not_lnkd(renders) -> None:
     assert image is not None
     _, actual = renders
     assert _mean_error(np.asarray(image.convert("RGB")), actual, layer) == 0
+
+
+def test_a_linked_overlay_without_a_reference_point_still_takes_its_phase() -> None:
+    psd = PSDImage.open(full_name("effects/pattern-overlay-rotation.psd"))
+    layer = next(layer for layer in psd if layer.name == "overlay-30-phase")
+    overlay = layer.effects.pattern_overlay
+    assert overlay is not None
+    phase = overlay.low_level[b"phase"]
+    left, top = layer.bbox[:2]
+    del layer.tagged_blocks[Tag.REFERENCE_POINT]
+    anchor = paint._pattern_anchor(layer, overlay.low_level, fallback=(left, top))
+    assert anchor is not None
+    x, y = left + float(phase[b"Hrzn"]), top + float(phase[b"Vrtc"])
+    assert anchor == (x, y, x, y)
+    assert paint._pattern_anchor(layer, overlay.low_level) is None

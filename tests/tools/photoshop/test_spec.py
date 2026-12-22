@@ -565,6 +565,9 @@ def test_a_layer_without_a_translate_is_drawn_in_its_rect() -> None:
         ({"translate": [1]}, "translate"),
         ({"translate": [1, 2], "twin": True, "stroke": {}}, "twin"),
         ({"translate": [90, 0], "position": [10, 10]}, "fit"),
+        # Centred in the cell, the layer starts at the left edge before the move
+        # and its feather would be clipped there.
+        ({"translate": [40, 0], "feather": 5, "position": [40, 40]}, "fit"),
     ],
 )
 def test_a_bad_translate_is_rejected(extra: dict, reason: str) -> None:

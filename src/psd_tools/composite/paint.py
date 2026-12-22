@@ -321,19 +321,27 @@ def create_fill(
 
 
 def _pattern_anchor(
-    layer: "Layer", desc: Descriptor, link: bytes = b"Algn"
+    layer: "Layer",
+    desc: Descriptor,
+    link: bytes = b"Algn",
+    fallback: tuple[float, float] | None = None,
 ) -> tuple[float, float, float, float] | None:
     """Where the tiling starts, as a zero-size box; ``None`` leaves it to the viewport.
 
     ``link`` is the key of the flag that ties the tiling to the layer's reference
     point: ``Algn`` on a fill and on a pattern overlay, ``Lnkd`` on a pattern stroke.
+    A linked layer with no reference point starts at ``fallback``, or at the viewport
+    without one; the phase applies either way.
     """
     try:
         if bool(desc.get(link, True)):
             reference = layer.tagged_blocks.get_data(Tag.REFERENCE_POINT)
-            if reference is None:
+            if reference is not None:
+                x, y = float(reference[0]), float(reference[1])
+            elif fallback is None:
                 return None
-            x, y = float(reference[0]), float(reference[1])
+            else:
+                x, y = float(fallback[0]), float(fallback[1])
         else:
             x = y = 0.0
         phase = desc.get(b"phase")
@@ -427,14 +435,29 @@ def _sample_rotated(
     left, top, right, bottom = viewport
     height, width, channels = panel.shape
     pixels = np.empty((bottom - top, right - left, channels), dtype=np.float32)
-    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    # A quarter turn is exact, so a large anchor does not pick up the rounding
+    # error of cos(90 degrees).
+    quarter = angle % 90 == 0
+    c, s = (
+        [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][int(angle // 90) % 4]
+        if quarter
+        else (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
+    )
+    # The anchor only moves the tiling by a whole number of periods, so it is
+    # reduced per axis before it meets the pixel coordinates.
+    shift_u = math.fmod(c * anchor[0], sx * width) - math.fmod(
+        s * anchor[1], sx * width
+    )
+    shift_v = math.fmod(s * anchor[0], sy * height) + math.fmod(
+        c * anchor[1], sy * height
+    )
     # A row at a time keeps the coordinate and interpolation arrays bounded
     # by the width, even for a tall viewport.
-    x = np.arange(left, right, dtype=np.float64) + 0.5 - anchor[0]
+    x = np.arange(left, right, dtype=np.float64) + 0.5
     for row, dest in enumerate(pixels):
-        y = top + row + 0.5 - anchor[1]
-        u = ((c * x - s * y) / sx - 0.5) % width
-        v = ((s * x + c * y) / sy - 0.5) % height
+        y = top + row + 0.5
+        u = ((c * x - s * y - shift_u) / sx - 0.5) % width
+        v = ((s * x + c * y - shift_v) / sy - 0.5) % height
         i, j = u.astype(np.intp), v.astype(np.intp)
         dx = (u - i).astype(np.float32)[:, None]
         dy = (v - j).astype(np.float32)[:, None]

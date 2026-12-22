@@ -214,9 +214,10 @@ def _draw_color_overlay(
 def _draw_pattern_overlay(
     layer: Layer, descriptor: Any, channels: int
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
-    fill, shape = paint.draw_pattern_fill(
-        layer.bbox, layer._psd, descriptor, paint._pattern_anchor(layer, descriptor)
+    anchor = paint._pattern_anchor(
+        layer, descriptor, fallback=(layer.bbox[0], layer.bbox[1])
     )
+    fill, shape = paint.draw_pattern_fill(layer.bbox, layer._psd, descriptor, anchor)
     if fill is None:
         return None, None
     # A pattern carries its own color mode, so a grayscale one reaches a CMYK

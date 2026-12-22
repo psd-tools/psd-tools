@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from psd_tools import PSDImage
+from tools.photoshop import fit as fit_module
 from tools.photoshop import spec
 from tools.photoshop.pair import Pair, _matte
 from tools.photoshop.verify import verify
@@ -91,3 +92,12 @@ def test_the_cells_are_read_without_icc_conversion(
     monkeypatch.setattr(psd, "topil", topil)
     Pair.load(psd, spec.load(SPEC), "obj")
     assert seen == [False]
+
+
+def test_an_effect_without_a_colour_still_loads() -> None:
+    resolved = spec.load(SPEC)
+    del next(c for c in resolved["cases"] if c["name"] == "obj")["outer_glow"]["color"]
+    pair = Pair.load(FIXTURE, resolved, "obj")
+    assert pair.color is None
+    with pytest.raises(ValueError, match="no single colour"):
+        fit_module.fit(pair, [])

@@ -2,6 +2,7 @@
 
 import io
 import logging
+import math
 import tracemalloc
 from pathlib import Path
 
@@ -87,6 +88,28 @@ def test_a_tile_averaged_to_two_thirds_is_averaged_not_interpolated() -> None:
     kept = paint._sample_axis(ramp, 1, 0, 2, 0, 2 / 3, True)
     assert np.allclose(kept[0, :, 0], [1 / 3, 1 / 3])
     assert kept.mean() == pytest.approx(ramp.mean())
+
+
+def test_a_large_quarter_turn_anchor_moves_the_tiling_by_its_remainder() -> None:
+    tile = np.arange(12, dtype=np.float32).reshape(3, 4, 1)
+    viewport = (0, 0, 9, 8)
+    huge = 1e20
+    drawn = paint._sample_rotated(tile, viewport, (huge, 0), [1.0, 1.0], 90)
+    assert drawn.std(axis=0).max() > 0
+    # At a quarter turn the x anchor moves the tiling along the tile's height.
+    same = paint._sample_rotated(
+        tile, viewport, (math.fmod(huge, 3), 0), [1.0, 1.0], 90
+    )
+    np.testing.assert_allclose(drawn, same, atol=1e-4)
+
+
+def test_a_finite_anchor_past_the_float_range_does_not_make_nan() -> None:
+    tile = np.arange(6, dtype=np.float32).reshape(2, 3, 1)
+    # At 45 degrees the two terms add to more than the largest float.
+    drawn = paint._sample_rotated(
+        tile, (0, 0, 5, 5), (1.7e308, -1.7e308), [1.0, 1.0], 45
+    )
+    assert np.isfinite(drawn).all()
 
 
 def test_a_prefilter_keeps_one_sample_for_a_whole_period_at_minimum_scale() -> None:

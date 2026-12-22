@@ -357,7 +357,7 @@ def _pattern_overlay(where: str, effect: Any, overlay: dict[str, Any]) -> list[s
     _expect(problems, prefix, "pattern name", _text(pattern, b"Nm  "), want["name"])
     _expect(problems, prefix, "pattern id", _text(pattern, b"Idnt"), want["id"])
     phase = effect.get(b"phase")
-    got = None if phase is None else [float(phase[b"Hrzn"]), float(phase[b"Vrtc"])]
+    got = None if phase is None else [_float(phase, b"Hrzn"), _float(phase, b"Vrtc")]
     _expect(problems, prefix, "phase", got, [float(v) for v in overlay["phase"]])
     return problems
 

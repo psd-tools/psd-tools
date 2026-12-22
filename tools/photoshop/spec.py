@@ -159,7 +159,8 @@ def resolve(spec: dict[str, Any]) -> dict[str, Any]:
                 # Drawn where the move starts, so the layer ends in ``rect``.
                 left, top, right, bottom = case["rect"]
                 case["draw_rect"] = [left - dx, top - dy, right - dx, bottom - dy]
-                _fits(case["draw_rect"], 0, cell, (cell_w, cell_h), case["name"])
+                margin = math.ceil(FEATHER_REACH * case["feather"])
+                _fits(case["draw_rect"], margin, cell, (cell_w, cell_h), case["name"])
         group = [case]
         if case["twin"] is not None:
             if not isinstance(raw_backdrop, (list, tuple)):

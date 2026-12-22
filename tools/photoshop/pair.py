@@ -22,7 +22,8 @@ class Pair:
 
     ``on`` and ``off`` are ``(H, W, 3)`` floats in 0..1, cropped to the cell in the document's own colour space, as ``color`` is. ``matte``
     is the layer's raw pixel alpha in cell coordinates, before fill, opacity and effect.
-    ``effect`` is the resolved effect dict and ``color`` its colour in 0..1.
+    ``effect`` is the resolved effect dict and ``color`` its colour in 0..1, or ``None``
+    for an effect with no single colour, such as a pattern overlay.
     ``cell`` is the ``on`` cell's ``(left, top, right, bottom)`` in the document.
     """
 
@@ -32,7 +33,7 @@ class Pair:
     matte: NDArray[np.floating]
     effect_kind: str
     effect: dict[str, Any]
-    color: tuple[float, float, float]
+    color: tuple[float, float, float] | None
     cell: tuple[int, int, int, int]
 
     @classmethod
@@ -60,9 +61,13 @@ class Pair:
             effect_kind=kind,
             effect=effect,
             color=(
-                effect["color"][0] / 255,
-                effect["color"][1] / 255,
-                effect["color"][2] / 255,
+                None
+                if "color" not in effect
+                else (
+                    effect["color"][0] / 255,
+                    effect["color"][1] / 255,
+                    effect["color"][2] / 255,
+                )
             ),
             cell=(left, top, right, bottom),
         )
