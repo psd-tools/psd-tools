@@ -766,7 +766,11 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
                 )
             ],
         )
-        for name, value in (("angle", 45.0), ("gradient_kind", "Radial"))
+        for name, value in (
+            ("angle", 45.0),
+            ("gradient_kind", "Radial"),
+            ("interpolation_method", "Perceptual"),
+        )
     },
     "PatternFill.pattern": (
         True,

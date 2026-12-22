@@ -29,7 +29,13 @@ from psd_tools.api._descriptor import (
     set_scalar,
     set_text,
 )
-from psd_tools.api._gradient import read_gradient, write_gradient, write_gradient_kind
+from psd_tools.api._gradient import (
+    read_gradient,
+    read_interpolation_method,
+    write_gradient,
+    write_gradient_kind,
+    write_interpolation_method,
+)
 from psd_tools.api._paint import read_color, write_color
 from psd_tools.api._pattern import (
     read_pattern,
@@ -567,6 +573,21 @@ class GradientFill(FillLayer):
     @_mutates(settings=True)
     def gradient_kind(self, value: str) -> None:
         write_gradient_kind(self._data, value)
+
+    @property
+    def interpolation_method(self) -> str | None:
+        """
+        How colours are mixed between stops, or `None` if the file does not record it.
+
+        One of `Classic`, `Perceptual`, `Linear` or `Smooth`, which is what the
+        setter takes. It raises `ValueError` for any other name.
+        """
+        return read_interpolation_method(self._data)
+
+    @interpolation_method.setter
+    @_mutates(settings=True)
+    def interpolation_method(self, value: str) -> None:
+        write_interpolation_method(self._data, value)
 
     @property
     def gradient(self) -> Gradient | None:
