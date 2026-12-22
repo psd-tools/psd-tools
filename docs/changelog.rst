@@ -9,7 +9,7 @@ Changelog
   (#1345, #1351)
 - [fix] ``composite()`` now follows the interpolation method of RGB gradient fill layers,
   shape fills and vector strokes instead of mixing linearly, so files that set one render
-  differently. (#1356)
+  differently. (#1356, #1357)
 - [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
   instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
   saturated multi-colour corners are still approximate. (#1256, #1347)
