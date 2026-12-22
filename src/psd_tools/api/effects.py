@@ -604,7 +604,7 @@ class PatternOverlay(_OverlayEffect, _AlignScaleMixin, _PatternMixin):
     @property
     def linked(self) -> bool:
         """Whether the tiling is linked to the layer (stored as ``Algn``)."""
-        return self.aligned
+        return get_scalar(self.low_level, Key.Alignment, bool, True)
 
 
 @register(Klass.FrameFX.value)

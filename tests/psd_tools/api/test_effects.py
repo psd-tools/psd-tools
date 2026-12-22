@@ -233,6 +233,13 @@ def test_pattern_overlay_linked_reads_algn_while_stroke_keeps_lnkd() -> None:
         assert overlay.linked is expected
         assert overlay.aligned is expected
 
+    # Absent Algn defaults to linked (matching compositor and PatternFill.linked).
+    overlay = overlays[0][1]
+    assert overlay is not None
+    overlay.low_level.pop(b"Algn", None)
+    assert overlay.aligned is False
+    assert overlay.linked is True
+
     stroke_psd = PSDImage.open(full_name("effects/stroke-effects.psd"))
     pattern_layer = next(
         layer for layer in stroke_psd.descendants() if layer.name == "Pattern"
