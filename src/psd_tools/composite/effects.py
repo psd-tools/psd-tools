@@ -199,15 +199,17 @@ def stroke_bbox(
     if grown[0] < grown[2] and grown[1] < grown[3]:
         # A gradient paint peaks above the distance field it is drawn under.
         per_pixel = _STROKE_BYTES
+        table = 0
         if _enum(desc, Key.PaintType) == Enum.GradientFill:
             per_pixel = max(per_pixel, paint.GRADIENT_FILL_BYTES)
+            table = paint.gradient_table_bytes(desc)
         width, height = grown[2] - grown[0], grown[3] - grown[1]
         check_pixel_size(
             width,
             height,
             max_alloc_bytes=max_alloc_bytes,
             max_dimension=max_dimension,
-            estimated_bytes=width * height * per_pixel,
+            estimated_bytes=width * height * per_pixel + table,
             warn=False,
         )
     return grown

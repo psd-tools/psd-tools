@@ -2674,7 +2674,8 @@ class Compositor:
                     if getattr(desc.get("strokeStyleContent"), "classID", None)
                     == b"gradientLayer"
                     else self.channels * 4
-                ),
+                )
+                + paint.gradient_table_bytes(desc.get("strokeStyleContent")),
                 warn=False,
                 max_dimension=dimension_limit(layer._psd.version),
             )

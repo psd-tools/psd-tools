@@ -275,6 +275,11 @@ def test_a_smooth_ramp_survives_crowded_stops(locations: tuple[int, ...]) -> Non
     drawn = color(np.linspace(-0.5, 1.5, 101))
     assert np.isfinite(drawn).all()
     assert drawn.min() >= 0.0 and drawn.max() <= 1.0
+    # A stop with a location to itself keeps its color there.
+    for i, x in enumerate(locations):
+        if locations.count(x) == 1:
+            expected = RED_DRAWN if i % 2 else BLUE_DRAWN
+            np.testing.assert_allclose(color(x / 4096), expected, atol=1e-3)
 
 
 def test_a_smooth_ramp_keeps_a_hard_edge() -> None:
@@ -309,3 +314,36 @@ def test_a_smooth_ramp_it_cannot_spline_is_left_linear(
     )
     assert color is not None
     assert color.__qualname__.startswith("_bent_interpolation")
+
+
+@pytest.mark.parametrize("stops", [2, 3, 1024])
+def test_a_smooth_table_is_budgeted_for_its_peak(stops: int) -> None:
+    desc = _desc(b"Smoo")
+    desc[b"Grad"][Key.Colors] = [
+        _color_stop(round(4096 * i / (stops - 1)), RED if i % 2 else BLUE)
+        for i in range(stops)
+    ]
+    X = np.linspace(0.0, 1.0, stops).tolist()
+    Y = [np.full(3, i % 2, np.float32) for i in range(stops)]
+    tracemalloc.start()
+    paint._smooth_interpolation(X, Y)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak <= paint.gradient_table_bytes(desc)
+
+
+@pytest.mark.parametrize("method", [b"Gcls", b"Smoo"])
+def test_a_small_smooth_fill_counts_its_table_against_the_budget(
+    method: bytes,
+) -> None:
+    psd = PSDImage.open(full_name("effects/gradient-overlay-smooth.psd"))
+    layer = next(layer for layer in psd if layer.name == "two")
+    desc = next(iter(layer.effects)).low_level
+    desc[b"gs99"] = Enumerated(enum=method)
+    viewport = (0, 0, 4, 4)
+    psd._psd._max_alloc_bytes = 4 * 4 * paint.GRADIENT_FILL_BYTES
+    if method == b"Gcls":
+        paint._check_gradient_size(layer, viewport, desc)
+        return
+    with pytest.raises(ValueError):
+        paint._check_gradient_size(layer, viewport, desc)

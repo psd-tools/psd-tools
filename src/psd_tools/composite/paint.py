@@ -247,7 +247,7 @@ def create_fill_desc(
     if desc.classID == b"patternLayer":
         return draw_pattern_fill(viewport, layer._psd, desc, anchor)
     if desc.classID == b"gradientLayer":
-        _check_gradient_size(layer, viewport)
+        _check_gradient_size(layer, viewport, desc)
         return draw_gradient_fill(viewport, layer._psd.color_mode, desc, anchor)
     return None, None
 
@@ -271,7 +271,27 @@ def check_fill_box(psd: Any, viewport: tuple[int, int, int, int]) -> None:
     )
 
 
-def _check_gradient_size(layer: "Layer", viewport: tuple[int, int, int, int]) -> None:
+def gradient_table_bytes(desc: Any) -> int:
+    """What the lookup table of *desc*'s ramp takes, whatever it is drawn on."""
+    try:
+        if _gradient_ramp(ColorMode.RGB, desc) != _SMOOTH_RAMP:
+            return 0
+        stops = len(desc[Key.Gradient].get(Key.Colors, []))
+    except (AttributeError, KeyError, TypeError):
+        return 0  # Unreadable; drawing it is what reports that.
+    if stops > _SMOOTH_MAX_STOPS:
+        return 0
+    chords = 2 * (max(stops, 2) - 1)
+    return _smooth_samples(chords) * chords * _SMOOTH_SAMPLE_BYTES
+
+
+def _smooth_samples(chords: int) -> int:
+    return max(_SMOOTH_SAMPLES // chords, _SMOOTH_MIN_SAMPLES)
+
+
+def _check_gradient_size(
+    layer: "Layer", viewport: tuple[int, int, int, int], desc: Descriptor
+) -> None:
     """Raise :class:`ValueError` when a gradient drawn on ``viewport`` is over budget."""
     width, height = viewport[2] - viewport[0], viewport[3] - viewport[1]
     # An empty axis still builds a ramp along the other, so that one is bounded.
@@ -283,7 +303,8 @@ def _check_gradient_size(layer: "Layer", viewport: tuple[int, int, int, int]) ->
         width,
         height,
         max_alloc_bytes=layer._psd._max_alloc_bytes,
-        estimated_bytes=width * height * GRADIENT_FILL_BYTES,
+        estimated_bytes=width * height * GRADIENT_FILL_BYTES
+        + gradient_table_bytes(desc),
         warn=False,
         max_dimension=dimension_limit(layer._psd.version),
     )
@@ -305,7 +326,7 @@ def create_fill(
             viewport, layer._psd, desc, _pattern_anchor(layer, desc)
         )
     if (desc := blocks.get_data(Tag.GRADIENT_FILL_SETTING)) is not None:
-        _check_gradient_size(layer, viewport)
+        _check_gradient_size(layer, viewport, desc)
         return draw_gradient_fill(viewport, layer._psd.color_mode, desc)
     if (desc := blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)) is not None:
         if Key.Color in desc:
@@ -316,7 +337,7 @@ def create_fill(
                 viewport, layer._psd, desc, _pattern_anchor(layer, desc)
             )
         elif Key.Gradient in desc:
-            _check_gradient_size(layer, viewport)
+            _check_gradient_size(layer, viewport, desc)
             return draw_gradient_fill(viewport, layer._psd.color_mode, desc)
     return None, None
 
@@ -672,7 +693,7 @@ def _vertical_overlay_geometry(
     smoothness = float(gradient.get(b"Intr", 4096))
     if (
         gradient[Type.GradientForm].enum != Enum.CustomStops
-        or smoothness not in (0, 4096)
+        or (desc[b"gs99"].enum == b"Gcls" and smoothness not in (0, 4096))
         or any(
             float(stop.get(Key.Midpoint, 50)) != 50
             for key in (Key.Colors, Key.Transparency)
@@ -735,7 +756,7 @@ def draw_gradient_overlay(
     layer: "Layer", desc: Descriptor
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Draw a gradient overlay without changing fill or stroke geometry."""
-    _check_gradient_size(layer, layer.bbox)
+    _check_gradient_size(layer, layer.bbox, desc)
     try:
         geometry = _vertical_overlay_geometry(layer, desc)
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -870,9 +891,11 @@ def _enum_of(desc: Descriptor, key: bytes) -> bytes:
 _SMOOTH_METHOD = b"Smoo"
 _SMOOTH_END_POSITION = 0.75
 _SMOOTH_END_COLOR = 0.45
-# Samples of the spline across the whole ramp, and the least one piece of it gets.
-_SMOOTH_SAMPLES = 8192
+# Samples of the spline across the whole ramp, the least one piece of it gets,
+# and what building the table peaks at per sample.
+_SMOOTH_SAMPLES = 2048
 _SMOOTH_MIN_SAMPLES = 16
+_SMOOTH_SAMPLE_BYTES = 256
 # The table grows with the stops, so a ramp with more of them is left linear.
 _SMOOTH_MAX_STOPS = 1024
 
@@ -992,16 +1015,16 @@ def _smooth_interpolation(
     ends = np.array([_SMOOTH_END_POSITION] + [_SMOOTH_END_COLOR] * 3)
     tangents = np.vstack([chords[0] * ends, inner, chords[-1] * ends])
 
-    count = max(_SMOOTH_SAMPLES // len(chords), _SMOOTH_MIN_SAMPLES)
-    t = np.linspace(0.0, 1.0, count)[:, None, None]
+    t = np.linspace(0.0, 1.0, _smooth_samples(len(chords)))[:, None, None]
     table = (
         (2 * t**3 - 3 * t**2 + 1) * points[:-1]
         + (t**3 - 2 * t**2 + t) * tangents[:-1]
         + (-2 * t**3 + 3 * t**2) * points[1:]
         + (t**3 - t**2) * tangents[1:]
     )
+    # Uneven stops can bend the position curve past its knots or back on itself.
+    table[..., 0] = np.clip(table[..., 0], points[:-1, 0], points[1:, 0])
     table = table.transpose(1, 0, 2).reshape(-1, points.shape[1])
-    # Uneven stops can fold the position curve back on itself.
     positions = np.maximum.accumulate(table[:, 0])
     colors = _oklab_to_srgb(table[:, 1:])
 

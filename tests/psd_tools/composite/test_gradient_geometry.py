@@ -110,7 +110,8 @@ def test_vertical_overlay_uses_pixel_coordinates(angle: int, reverse: bool) -> N
 
 
 @pytest.mark.parametrize(
-    "method,smoothness", [(b"Gcls", 4096), (b"Smoo", 0), (b"Smoo", 4096)]
+    "method,smoothness",
+    [(b"Gcls", 4096), (b"Smoo", 0), (b"Smoo", 2048), (b"Smoo", 4096)],
 )
 @pytest.mark.parametrize("force", [False, True])
 def test_smooth_vertical_overlay_keeps_geometry(
