@@ -4,8 +4,6 @@ Adding an effect is one entry in ``EFFECTS``, a ``jsx/effects/<key>.jsx`` regist
 drawing function, and its readback in ``verify.CHECKERS``.
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Callable
 from dataclasses import dataclass

@@ -11,8 +11,6 @@ be iterated offline. ``--install SUBDIR`` copies the verified PSD into
 through PowerShell).
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os

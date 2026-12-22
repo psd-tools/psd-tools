@@ -1,7 +1,5 @@
 """Read an authored PSD back and diff it against its resolved spec."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any

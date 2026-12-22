@@ -4,8 +4,6 @@ Photoshop renders a feathered mask as the hard mask blurred by three box
 passes, each ``2 * feather`` wide, along both axes.
 """
 
-from __future__ import annotations
-
 import math
 from collections.abc import Callable
 
