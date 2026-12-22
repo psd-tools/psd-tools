@@ -3,6 +3,7 @@ import os
 import zlib
 
 import pytest
+from PIL import Image
 
 from psd_tools.api import pil_io, utils
 from psd_tools.api.psd_image import PSDImage
@@ -27,10 +28,25 @@ logger = logging.getLogger(__name__)
         "CMYKA",
         "LAB",
         "1",
+        "P",
     ],
 )
 def test_get_color_mode(mode: str) -> None:
     assert isinstance(pil_io.get_color_mode(mode), ColorMode)
+
+
+def test_get_color_mode_maps_p_to_indexed() -> None:
+    assert pil_io.get_color_mode("P") == ColorMode.INDEXED
+
+
+def test_get_color_table_reads_a_palette() -> None:
+    image = Image.new("P", (4, 4))
+    image.putpalette([1, 2, 3, 4, 5, 6])
+    assert pil_io.get_color_table(image) == [(1, 2, 3), (4, 5, 6)]
+
+
+def test_get_color_table_is_empty_without_a_palette() -> None:
+    assert pil_io.get_color_table(Image.new("P", (4, 4))) == []
 
 
 @pytest.mark.parametrize(

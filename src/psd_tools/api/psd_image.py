@@ -81,7 +81,11 @@ from psd_tools.constants import (
     SectionDivider,
     Tag,
 )
-from psd_tools.psd.color_mode_data import HDRT_DEFAULT, ColorModeData
+from psd_tools.psd.color_mode_data import (
+    DEFAULT_COLOR_TABLE,
+    HDRT_DEFAULT,
+    ColorModeData,
+)
 from psd_tools.psd.document import PSD
 from psd_tools.psd.header import FileHeader
 from psd_tools.psd.image_data import ImageData
@@ -156,6 +160,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         size: tuple[int, int],
         color: ColorInput = 0,
         depth: Literal[1, 8, 16, 32] | None = None,
+        palette: Sequence[tuple[int, int, int]] | None = None,
         **kwargs: Any,
     ) -> Self:
         """
@@ -172,8 +177,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:attr:`~PSDImage.background_color` compositing backdrop
             when saving.
         :param depth: Bit depth, or ``None`` to select 1 for mode ``"1"`` and
-            8 otherwise. Mode ``"1"`` accepts only 1; every other mode accepts
-            8, 16 or 32.
+            8 otherwise. Mode ``"1"`` accepts only 1; indexed modes accept only
+            8; every other mode accepts 8, 16 or 32.
+        :param palette: Color table of an indexed document, as up to 256
+            (red, green, blue) tuples of 0-255 values; missing entries are
+            filled with black. Defaults to a 256-step grayscale ramp. Only
+            valid for indexed modes (``"INDEXED"`` or ``"P"``).
         :return: A :py:class:`~psd_tools.PSDImage` object.
 
         .. note::
@@ -182,6 +191,13 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             32-bit file (#869).
         """
         header = cls._make_header(mode, size, depth)
+        color_mode_data = ColorModeData(HDRT_DEFAULT if header.depth == 32 else b"")
+        if header.color_mode == ColorMode.INDEXED:
+            color_mode_data = ColorModeData.from_color_table(
+                DEFAULT_COLOR_TABLE if palette is None else palette
+            )
+        elif palette is not None:
+            raise ValueError("A palette is only valid for indexed color modes")
         # Strip alpha channel(s) from color for background_color since
         # composite() only expects color channels (alpha is separate).
         bg_input: ColorInput = color
@@ -201,9 +217,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         psdimage = cls(
             PSD(
                 header=header,
-                color_mode_data=ColorModeData(
-                    HDRT_DEFAULT if header.depth == 32 else b""
-                ),
+                color_mode_data=color_mode_data,
                 image_data=image_data,
                 image_resources=ImageResources.new(),
             )
@@ -230,8 +244,19 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:meth:`~PSDImage.save` will composite layers against an
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
+
+        .. note::
+            A ``"P"`` image is stored as an indexed document, with its palette
+            written to the color mode data section. A palette shorter than 256
+            entries is filled up with black; an image without a palette uses
+            the default grayscale ramp.
         """
         header = cls._make_header(image.mode, image.size)
+        color_mode_data = ColorModeData(b"")
+        if header.color_mode == ColorMode.INDEXED:
+            color_mode_data = ColorModeData.from_color_table(
+                pil_io.get_color_table(image) or DEFAULT_COLOR_TABLE
+            )
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
         image_data = ImageData(compression=compression)
@@ -245,6 +270,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         psdimage = cls(
             PSD(
                 header=header,
+                color_mode_data=color_mode_data,
                 image_data=image_data,
                 image_resources=ImageResources.new(),
             )
@@ -1037,6 +1063,11 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             if depth not in (None, 1):
                 raise ValueError(f"Invalid depth: {depth}. Must be 1")
             depth = 1
+        elif color_mode == ColorMode.INDEXED:
+            # Indexed color stores palette indices, one 8-bit byte each.
+            if depth not in (None, 8):
+                raise ValueError(f"Invalid depth: {depth}. Must be 8")
+            depth = 8
         elif depth is None:
             depth = 8
         elif depth not in (8, 16, 32):

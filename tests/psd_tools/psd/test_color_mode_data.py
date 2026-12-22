@@ -106,3 +106,56 @@ def test_interleave_rejects_a_short_color_table(size: int) -> None:
 def test_interleave_reads_three_planes() -> None:
     table = bytes([1] * 256 + [2] * 256 + [3] * 256)
     assert ColorModeData(table).interleave() == b"\x01\x02\x03" * 256
+
+
+def test_color_table_reads_three_planes() -> None:
+    table = bytes([1] * 256 + [2] * 256 + [3] * 256)
+    assert ColorModeData(table).color_table == [(1, 2, 3)] * 256
+
+
+@pytest.mark.parametrize("size", [0, 9, 10, 767])
+def test_color_table_rejects_a_short_color_table(size: int) -> None:
+    with pytest.raises(ValueError, match="Color table"):
+        ColorModeData(b"\x00" * size).color_table
+
+
+def test_color_table_matches_interleave_on_an_indexed_fixture() -> None:
+    data = ColorModeData.frombytes(pack("I", len(INDEX_COLOR_DATA)) + INDEX_COLOR_DATA)
+    table = data.color_table
+    assert len(table) == 256
+    assert bytes(value for entry in table for value in entry) == data.interleave()
+
+
+def test_from_color_table_round_trips_entries() -> None:
+    palette = [(i, 255 - i, (i * 7) % 256) for i in range(256)]
+    data = ColorModeData.from_color_table(palette)
+    assert data.value == (
+        bytes(red for red, _, _ in palette)
+        + bytes(green for _, green, _ in palette)
+        + bytes(blue for _, _, blue in palette)
+    )
+    assert data.color_table == palette
+    assert data.interleave() == bytes(value for entry in palette for value in entry)
+
+
+def test_from_color_table_pads_a_short_palette_with_black() -> None:
+    data = ColorModeData.from_color_table([(10, 20, 30)])
+    assert len(data.value) == 768
+    assert data.color_table == [(10, 20, 30)] + [(0, 0, 0)] * 255
+
+
+@pytest.mark.parametrize(
+    "palette",
+    [
+        [(0, 0, 0)] * 257,
+        [(256, 0, 0)],
+        [(0, -1, 0)],
+        [(0, 0, 0, 255)],
+        [(0.5, 0, 0)],
+        [("1", 0, 0)],
+        [None],
+    ],
+)
+def test_from_color_table_rejects_invalid_palettes(palette: list) -> None:
+    with pytest.raises(ValueError, match="Color table"):
+        ColorModeData.from_color_table(palette)

@@ -7,6 +7,10 @@ Changelog
 - [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
   instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
   saturated multi-colour corners are still approximate. (#1256, #1347)
+- [api] ``PSDImage.frompil()`` now accepts a PIL image in mode ``"P"`` and writes its
+  palette as the indexed color table; ``PSDImage.new()`` takes a ``palette`` for indexed
+  modes, defaults to a grayscale ramp, and accepts only depth 8 for them. Add
+  ``ColorModeData.color_table`` and ``ColorModeData.from_color_table()``. (#1354, #1355)
 - [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (defaulting to ``True``
   when absent) instead of ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344, #1346)
 - [fix] The ``aligned`` property of gradient and pattern overlays and ``Stroke.linked`` now
