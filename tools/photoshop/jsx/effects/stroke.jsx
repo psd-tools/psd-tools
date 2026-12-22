@@ -9,6 +9,7 @@ APPLY.stroke = function (effects, p) {
     stroke.putEnumerated(charId("Md  "), charId("BlnM"), s(p.mode));
     stroke.putUnitDouble(charId("Opct"), charId("#Prc"), p.opacity);
     stroke.putUnitDouble(charId("Sz  "), charId("#Pxl"), p.size);
+    stroke.putBoolean(stringIDToTypeID("overprint"), false);
     if (p.fill === "gradient") {
         stroke.putEnumerated(charId("PntT"), charId("FrFl"), charId("GrFl"));
         putGradientFields(stroke, p, stringIDToTypeID("gradientsInterpolationMethod"));

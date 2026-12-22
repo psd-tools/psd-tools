@@ -1,7 +1,5 @@
 """Candidate inputs for a fit: each maps a pair's matte to one value per pixel."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol

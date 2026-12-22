@@ -1,7 +1,5 @@
 """Compare psd-tools' render of a twin pair's cell with Photoshop's own pixels."""
 
-from __future__ import annotations
-
 import argparse
 from dataclasses import dataclass
 from pathlib import Path

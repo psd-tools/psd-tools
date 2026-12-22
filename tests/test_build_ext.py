@@ -8,6 +8,9 @@ import pytest
 
 setuptools = pytest.importorskip("setuptools")
 build_ext = importlib.import_module("setuptools.command.build_ext").build_ext
+CompileError = importlib.import_module("setuptools.errors").CompileError
+Distribution = setuptools.Distribution
+Extension = setuptools.Extension
 
 
 @pytest.fixture
@@ -117,3 +120,33 @@ def test_failed_rebuild_removes_stale_outputs(
     assert not build_output.exists()
     assert not inplace_output.exists()
     assert command.inplace is False
+
+
+@pytest.fixture
+def dispatched_build(optional_build_ext, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "mod.c").write_text("")
+    extension = Extension("pkg._mod", ["mod.c"])
+    command = optional_build_ext(Distribution({"ext_modules": [extension]}))
+    command.build_lib = str(tmp_path / "lib")
+    command.build_temp = str(tmp_path / "tmp")
+    command.ensure_finalized()
+
+    def fail(self, ext):
+        raise CompileError("compiler missing")
+
+    monkeypatch.setattr(build_ext, "build_extension", fail)
+    return command
+
+
+def test_dispatcher_falls_back_on_compile_error(dispatched_build, monkeypatch):
+    monkeypatch.delenv("CIBUILDWHEEL", raising=False)
+    with pytest.warns(UserWarning, match="pure-Python"):
+        dispatched_build.build_extensions()
+    assert dispatched_build._failed_extensions == {"pkg._mod"}
+
+
+def test_dispatcher_fails_release_build_on_compile_error(dispatched_build, monkeypatch):
+    monkeypatch.setenv("CIBUILDWHEEL", "1")
+    with pytest.raises(CompileError, match="compiler missing"):
+        dispatched_build.build_extensions()

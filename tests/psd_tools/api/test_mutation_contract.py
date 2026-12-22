@@ -16,8 +16,6 @@ Two layers of guard:
   caches are checked afterwards.
 """
 
-from __future__ import annotations
-
 import copy
 import inspect
 from collections.abc import Callable
@@ -38,7 +36,7 @@ from psd_tools.api.layers import (
     PixelLayer,
     ShapeLayer,
 )
-from psd_tools.api.paint import PatternRef
+from psd_tools.api.paint import Color, Gradient, PatternRef
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.constants import (
     BlendMode,
@@ -743,6 +741,20 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
             ("phase", (1.0, 2.0)),
         )
     },
+    "GradientFill.gradient": (
+        True,
+        [
+            (
+                "fill",
+                lambda p: setattr(
+                    p[0],
+                    "gradient",
+                    Gradient.from_colors([Color.rgb(0, 0, 1), Color.rgb(0, 1, 0)]),
+                ),
+                "layers/gradient-fill.psd",
+            )
+        ],
+    ),
     "PatternFill.pattern": (
         True,
         [("fill", _repattern, "layers/pattern-fill-settings.psd")],

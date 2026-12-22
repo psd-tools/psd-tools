@@ -29,6 +29,7 @@ from psd_tools.api._descriptor import (
     set_scalar,
     set_text,
 )
+from psd_tools.api._gradient import read_gradient, write_gradient
 from psd_tools.api._paint import read_color, write_color
 from psd_tools.api._pattern import (
     read_pattern,
@@ -39,7 +40,7 @@ from psd_tools.api._pattern import (
     write_scale,
 )
 from psd_tools.api.layers import AdjustmentLayer, FillLayer, _mutates
-from psd_tools.api.paint import Color, PatternRef
+from psd_tools.api.paint import Color, Gradient, PatternRef
 from psd_tools.constants import ColorMode, GradientType, Tag
 from psd_tools.psd.adjustments import BrightnessContrast as BrightnessContrastData
 from psd_tools.psd.adjustments import Curves as CurvesData
@@ -551,6 +552,22 @@ class GradientFill(FillLayer):
         if kind is None or kind is GradientType.SHAPE_BURST:  # Stroke only.
             return None
         return kind.name.capitalize()
+
+    @property
+    def gradient(self) -> Gradient | None:
+        """
+        Colour and opacity stops of the gradient, or `None` for a noise gradient.
+
+        The setter takes a :py:class:`~psd_tools.api.paint.Gradient` and keeps the
+        stored stops' other keys. It raises `ValueError` for a noise gradient or a
+        colour the document mode cannot hold.
+        """
+        return read_gradient(self._data)
+
+    @gradient.setter
+    @_mutates(settings=True)
+    def gradient(self, value: Gradient) -> None:
+        write_gradient(self._psd.color_mode, self._data, value)
 
     @property
     def data(self) -> Descriptor | None:

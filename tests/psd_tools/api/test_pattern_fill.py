@@ -1,7 +1,5 @@
 """PatternFill reads and writes its pattern, scale, angle, link and phase."""
 
-from __future__ import annotations
-
 import copy
 import io
 from typing import Any

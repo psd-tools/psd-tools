@@ -1,7 +1,5 @@
 """Helpers for deprecating public and private attribute names."""
 
-from __future__ import annotations
-
 import functools
 import warnings
 from collections.abc import Callable

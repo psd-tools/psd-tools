@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
+  blending into the second stop's colour or opacity before the edge. (#1337, #1338)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
   Cython RLE extension cannot be built, installation warns and uses the pure-Python
   implementation; ``cibuildwheel`` release builds remain strict. (#1202)
@@ -14,6 +16,9 @@ Changelog
 - [api] Add ``PatternRef`` and ``PSDImage.patterns``. ``PatternFill`` gains ``pattern``,
   ``scale`` (a fraction), ``angle``, ``linked`` and ``phase``, all settable; ``pattern`` raises
   ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. The compositor does not yet rotate a pattern by ``angle``. (#1283, #1316)
+- [api] Add ``Gradient``, ``ColorStop`` and ``OpacityStop``, with stop positions, midpoints,
+  opacity and smoothness as 0 to 1 fractions. ``GradientFill.gradient`` reads and sets one,
+  and is ``None`` for a noise gradient. ``GradientFill.data`` is not yet deprecated. (#1284, #1316)
 - [fix] Setting ``left``, ``top`` or ``offset`` on a layer now also moves its vector mask,
   smart-object and type transforms, as ``duplicate(offset=)`` does. A move a vector path
   cannot store raises ``ValueError`` and leaves the layer unchanged; legacy type data and

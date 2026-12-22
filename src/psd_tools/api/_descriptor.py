@@ -1,7 +1,5 @@
 """Typed boundary for reading descriptor values from ``psd_tools.api``."""
 
-from __future__ import annotations
-
 import logging
 import math
 import warnings
@@ -96,10 +94,11 @@ def is_finite(value: Any) -> bool:
         return True
 
 
-def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
+def clamp(value: Any, bounds: tuple[float, float], label: str, frames: int = 0) -> Any:
     """Return *value* limited to *bounds*, warning when it had to move.
 
-    The warning points at the caller of the setter that reached here.
+    The warning points at the caller of the setter that reached here; *frames*
+    counts the helper frames between the setter and this call.
     """
     low, high = bounds
     clamped = min(max(value, low), high)
@@ -111,7 +110,7 @@ def clamp(value: Any, bounds: tuple[float, float], label: str) -> Any:
         warnings.warn(
             f"{label}: {shown} is outside {low:g} to {high:g}; stored {clamped:g}",
             UserWarning,
-            stacklevel=_SETTER_STACKLEVEL,
+            stacklevel=_SETTER_STACKLEVEL + frames,
         )
     return clamped
 

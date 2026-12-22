@@ -1,7 +1,5 @@
 """Read an authored PSD back and diff it against its resolved spec."""
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -318,6 +316,7 @@ def _stroke(where: str, effect: Any, stroke: dict[str, Any]) -> list[str]:
     _enum(problems, prefix, "fill type", effect, b"PntT", {STROKE_FILL_ENUMS[fill]})
     _expect(problems, prefix, "opacity", _float(effect, b"Opct"), stroke["opacity"])
     _expect(problems, prefix, "size", _float(effect, b"Sz  "), stroke["size"])
+    _expect(problems, prefix, "overprint", _bool(effect, b"overprint"), False)
     if fill == "color":
         _expect(problems, prefix, "color", _color(effect), stroke["color"])
         return problems

@@ -29,7 +29,14 @@ For most users, the :py:class:`PSDImage` class provides all necessary functional
 Advanced users can access low-level structures via the ``low_level`` property.
 """
 
-from psd_tools.api.paint import Book, Color, PatternRef
+from psd_tools.api.paint import (
+    Book,
+    Color,
+    ColorStop,
+    Gradient,
+    OpacityStop,
+    PatternRef,
+)
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.utils import PSDLargeImageWarning
 from psd_tools.compression import PSDDecompressionWarning
@@ -39,6 +46,9 @@ from psd_tools.version import __version__
 __all__ = [
     "Book",
     "Color",
+    "ColorStop",
+    "Gradient",
+    "OpacityStop",
     "PSDDecompressionWarning",
     "PSDImage",
     "PSDLargeImageWarning",

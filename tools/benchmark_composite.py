@@ -22,8 +22,6 @@ Reports wall time, peak Python allocation, and the total bytes returned by
 ``paste()`` expressed as a multiple of one full-canvas RGBA float32 buffer.
 """
 
-from __future__ import annotations
-
 import argparse
 import importlib
 import time
