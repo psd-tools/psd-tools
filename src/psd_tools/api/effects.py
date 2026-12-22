@@ -601,6 +601,11 @@ class GradientOverlay(_OverlayEffect, _AlignScaleMixin, _GradientMixin):
 class PatternOverlay(_OverlayEffect, _AlignScaleMixin, _PatternMixin):
     """Pattern overlay effect."""
 
+    @property
+    def linked(self) -> bool:
+        """Whether the tiling is linked to the layer (stored as ``Algn``)."""
+        return get_scalar(self.low_level, Key.Alignment, bool, True)
+
 
 @register(Klass.FrameFX.value)
 class Stroke(_Effect, _ColorMixin, _PatternMixin, _GradientMixin):
