@@ -4,6 +4,10 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and ``create_group()``
+  accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
+  ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
+  on creation, as setting ``layer.name`` does.
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)
