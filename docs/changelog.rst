@@ -4,6 +4,10 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``rgb_to_grayscale``, ``rgb_to_cmyk``, ``cmyk_to_rgb``, ``gray_to_rgb`` and
+  ``gray_to_cmyk`` in ``psd_tools.color_convert`` now clamp out-of-range and
+  non-finite inputs to ``[0, 1]`` (NaN maps to ``0.0``), matching the HSB/Lab
+  conversions, instead of returning components outside that range. (#1358)
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)
