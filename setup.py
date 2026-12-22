@@ -9,6 +9,7 @@ import warnings
 from Cython.Build import cythonize
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
+from setuptools.errors import BaseError, CCompilerError
 
 # Free-threaded Python (cp314t) does not support the Limited API / stable ABI.
 # Each cp314t version needs its own version-specific wheel.
@@ -46,7 +47,7 @@ class OptionalBuildExt(build_ext):
         """Build one extension, tolerating compiler failures outside wheel releases."""
         try:
             super().build_extension(ext)
-        except Exception as error:
+        except (BaseError, CCompilerError, OSError) as error:
             if os.environ.get("CIBUILDWHEEL"):
                 raise
             self._failed_extensions.add(ext.name)

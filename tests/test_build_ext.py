@@ -30,14 +30,15 @@ def optional_build_ext(monkeypatch):
     return setup_calls[0]["cmdclass"]["build_ext"]
 
 
-def test_failed_extension_is_optional(optional_build_ext, monkeypatch):
+@pytest.mark.parametrize("error", [CompileError, FileNotFoundError])
+def test_failed_extension_is_optional(optional_build_ext, monkeypatch, error):
     command = object.__new__(optional_build_ext)
     command._failed_extensions = set()
     monkeypatch.setattr(command, "_remove_extension_outputs", lambda ext: None)
     extension = SimpleNamespace(name="psd_tools.compression._rle")
 
     def fail(self, ext):
-        raise RuntimeError("compiler missing")
+        raise error("compiler missing")
 
     monkeypatch.setattr(build_ext, "build_extension", fail)
     with pytest.warns(UserWarning, match="pure-Python"):
@@ -52,10 +53,10 @@ def test_cibuildwheel_is_strict(optional_build_ext, monkeypatch):
     monkeypatch.setenv("CIBUILDWHEEL", "1")
 
     def fail(self, ext):
-        raise RuntimeError("compiler missing")
+        raise CompileError("compiler missing")
 
     monkeypatch.setattr(build_ext, "build_extension", fail)
-    with pytest.raises(RuntimeError, match="compiler missing"):
+    with pytest.raises(CompileError, match="compiler missing"):
         command.build_extension(extension)
     assert extension.name not in command._failed_extensions
 
@@ -111,7 +112,7 @@ def test_failed_rebuild_removes_stale_outputs(
         return str(inplace_output if self.inplace else build_output)
 
     def fail(self, ext):
-        raise RuntimeError("compiler missing")
+        raise CompileError("compiler missing")
 
     monkeypatch.setattr(optional_build_ext, "get_ext_fullpath", fullpath)
     monkeypatch.setattr(build_ext, "build_extension", fail)
@@ -150,3 +151,16 @@ def test_dispatcher_fails_release_build_on_compile_error(dispatched_build, monke
     monkeypatch.setenv("CIBUILDWHEEL", "1")
     with pytest.raises(CompileError, match="compiler missing"):
         dispatched_build.build_extensions()
+
+
+def test_unexpected_error_propagates(optional_build_ext, monkeypatch):
+    command = object.__new__(optional_build_ext)
+    command._failed_extensions = set()
+    extension = SimpleNamespace(name="psd_tools.compression._rle")
+
+    def fail(self, ext):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(build_ext, "build_extension", fail)
+    with pytest.raises(RuntimeError, match="bug"):
+        command.build_extension(extension)
