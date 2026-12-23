@@ -504,7 +504,7 @@ def _reduce_axis(
     Resample a periodic ``src`` down to ``count`` samples along ``axis``.
 
     This is Photoshop's reducing filter, which sharpens more the further
-    ``scale``, in (0.5, 1), is from 1. The result is clipped to ``bounds``.
+    ``scale``, below 1, is from 1, down to 0.5. The result is clipped to ``bounds``.
     """
     size = src.shape[axis]
     # Sized by ``scale``, as ``count`` rounds up and a tiny tile would not be
@@ -513,7 +513,9 @@ def _reduce_axis(
     centre = (np.arange(count) + 0.5) * size / count - 0.5
     first = np.floor(centre - 2 / stretch).astype(np.intp) + 1
     index = first[:, None] + np.arange(math.ceil(4 / stretch))
-    weight = _keys((index - centre[:, None]) * stretch, -1 - 1.6 * (1 - scale))
+    weight = _keys(
+        (index - centre[:, None]) * stretch, -1 - 1.6 * (1 - max(scale, 0.5))
+    )
     weight /= weight.sum(axis=1, keepdims=True)
     shape = [1] * src.ndim
     shape[axis] = -1
@@ -546,8 +548,12 @@ def _sample_rotated(
     blocks = [_block_size(scale) for scale in scales]
     # The filters overshoot; 32-bit colour outside [0, 1] widens what is kept.
     bounds = (
-        np.fmin(np.fmin.reduce(panel, axis=(0, 1)), 0),
-        np.fmax(np.fmax.reduce(panel, axis=(0, 1)), 1),
+        (
+            np.fmin(np.fmin.reduce(panel, axis=(0, 1)), 0),
+            np.fmax(np.fmax.reduce(panel, axis=(0, 1)), 1),
+        )
+        if any(scale != 1 for scale in scales)
+        else (panel, panel)  # unused: at 100% nothing is filtered
     )
     for axis, block in enumerate(blocks):
         if block > 1:
@@ -555,7 +561,8 @@ def _sample_rotated(
             panel = _sample_axis(panel, axis, 0, count, 0, count / sizes[axis], True)
     # Across the tile first: the clip between the passes makes the order show.
     for axis in (1, 0):
-        residual = scales[axis] * blocks[axis]
+        # The box pass rounds its count up, so the block can overstate what is left.
+        residual = scales[axis] * sizes[axis] / panel.shape[axis]
         if residual < 1 - 1e-9:
             count = _prefilter_count(sizes[axis], scales[axis])
             panel = _reduce_axis(panel, axis, count, residual, bounds)
@@ -684,10 +691,11 @@ def _rotated_peak_bytes(
         )
         current = result * 4
     for axis in (1, 0):
-        if scales[axis] * blocks[axis] >= 1 - 1e-9:
+        residual = scales[axis] * sizes[axis] / shape[axis]
+        if residual >= 1 - 1e-9:
             continue
         count = _prefilter_count(sizes[axis], scales[axis])
-        taps = math.ceil(4 / (scales[axis] * blocks[axis] * 20 / 21))
+        taps = math.ceil(4 / (residual * 20 / 21))
         shape[axis] = count
         result = shape[0] * shape[1] * channels
         peak = max(

@@ -1383,6 +1383,23 @@ def test_a_tile_of_two_texels_is_filtered_when_reduced(scale: float) -> None:
     assert np.ptp(drawn) < 0.1
 
 
+def test_an_uneven_box_pass_leaves_its_true_reduction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Five texels in blocks of two keep three samples, for two pixels at 40%."""
+    reduce_axis = paint._reduce_axis
+    scales = []
+
+    def spy(src, axis, count, scale, bounds):
+        scales.append(scale)
+        return reduce_axis(src, axis, count, scale, bounds)
+
+    monkeypatch.setattr(paint, "_reduce_axis", spy)
+    tile = np.zeros((5, 5, 1), dtype=np.float32)
+    paint._sample_rotated(tile, (0, 0, 4, 4), (0, 0), [0.4, 0.4], 90)
+    assert scales == pytest.approx([2 / 3, 2 / 3])
+
+
 def test_a_pattern_is_averaged_in_blocks_over_the_repeated_tile() -> None:
     """Three texels in blocks of two: the blocks only line up every two tiles."""
     ramp = np.array([0.0, 3.0, 6.0], dtype=np.float32)[None, :, None]
