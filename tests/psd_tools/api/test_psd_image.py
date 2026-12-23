@@ -225,6 +225,26 @@ def test_pilio(fixture: PSDImage) -> None:
     assert psd.low_level.image_data == fixture.low_level.image_data
 
 
+@pytest.mark.parametrize(
+    "mode, pixel, tolerance",
+    [
+        ("RGBA", (200, 100, 50, 128), 1),
+        ("LA", (100, 128), 1),
+        ("RGBA", (200, 100, 50, 255), 0),
+        ("LA", (100, 255), 0),
+    ],
+)
+def test_frompil_round_trip(
+    mode: str, pixel: tuple[int, ...], tolerance: int, tmp_path: Path
+) -> None:
+    path = tmp_path / "frompil.psd"
+    PSDImage.frompil(Image.new(mode, (4, 4), pixel)).save(path)
+    image = PSDImage.open(path).topil(apply_icc=False)
+    assert image is not None
+    assert image.mode == mode
+    np.testing.assert_allclose(np.asarray(image)[0, 0], pixel, rtol=0, atol=tolerance)
+
+
 def test_properties(fixture: PSDImage) -> None:
     assert fixture.name == "Root"
     assert fixture.kind == "psdimage"

@@ -229,8 +229,18 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:meth:`~PSDImage.new` ``color``. When set,
             :py:meth:`~PSDImage.save` will composite layers against an
             opaque backdrop of this color.
+            The color of an ``RGBA`` or ``LA`` image is stored composited over
+            white, as :py:meth:`fromarray` stores it.
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
+        # The merged preview stores color matted over white: use that encoder.
+        if image.mode in ("RGBA", "LA"):
+            return cls.fromarray(
+                np.asarray(image),
+                mode=image.mode,
+                compression=compression,
+                color=color,
+            )
         header = cls._make_header(image.mode, image.size)
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
