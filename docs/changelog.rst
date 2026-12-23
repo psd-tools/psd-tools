@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``PSDImage.frompil()`` no longer changes the color of partly transparent RGBA and LA
+  images. (#1369, #1370)
 - [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
   as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
   closely; other angles remain approximate. (#1363)
