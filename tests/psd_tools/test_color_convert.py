@@ -448,28 +448,23 @@ def test_module_doctests_run_and_pass():
 
 
 class TestOutOfRangeInputsSaturate:
-    """The remaining conversions clamp like hsb_to_rgb/rgb_to_hsb already do.
-
-    Their ``Returns:`` contract promises components in [0, 1] for every
-    float, including NaN and the infinities: without the clamps,
-    ``rgb_to_cmyk(2, 0, 0)`` returned a key of -1 and NaN propagated.
-    """
+    """Every float, NaN and the infinities included, converts into [0, 1]."""
 
     @pytest.mark.parametrize(
-        ("result", "expected"),
+        ("convert", "args", "expected"),
         [
-            (rgb_to_grayscale(2.0, 2.0, 2.0), 1.0),
-            (rgb_to_grayscale(-1.0, -1.0, -1.0), 0.0),
-            (rgb_to_grayscale(float("nan"), 0.0, 0.0), 0.0),
-            (rgb_to_cmyk(2.0, 0.0, 0.0), (0.0, 1.0, 1.0, 0.0)),
-            (rgb_to_cmyk(float("nan"), 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
-            (cmyk_to_rgb(2.0, 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
-            (cmyk_to_rgb(float("inf"), 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
-            (gray_to_rgb(2.0), (1.0, 1.0, 1.0)),
-            (gray_to_rgb(float("nan")), (0.0, 0.0, 0.0)),
-            (gray_to_cmyk(2.0), (0.0, 0.0, 0.0, 0.0)),
-            (gray_to_cmyk(-1.0), (0.0, 0.0, 0.0, 1.0)),
+            (rgb_to_grayscale, (2.0, 2.0, 2.0), 1.0),
+            (rgb_to_grayscale, (-1.0, -1.0, -1.0), 0.0),
+            (rgb_to_grayscale, (float("nan"), 0.0, 0.0), 0.0),
+            (rgb_to_cmyk, (2.0, 0.0, 0.0), (0.0, 1.0, 1.0, 0.0)),
+            (rgb_to_cmyk, (float("nan"), 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
+            (cmyk_to_rgb, (2.0, 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
+            (cmyk_to_rgb, (float("inf"), 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
+            (gray_to_rgb, (2.0,), (1.0, 1.0, 1.0)),
+            (gray_to_rgb, (float("nan"),), (0.0, 0.0, 0.0)),
+            (gray_to_cmyk, (2.0,), (0.0, 0.0, 0.0, 0.0)),
+            (gray_to_cmyk, (-1.0,), (0.0, 0.0, 0.0, 1.0)),
         ],
     )
-    def test_saturates(self, result, expected):
-        assert result == pytest.approx(expected)
+    def test_saturates(self, convert, args, expected):
+        assert convert(*args) == pytest.approx(expected)
