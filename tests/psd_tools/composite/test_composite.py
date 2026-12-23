@@ -1229,6 +1229,30 @@ def test_shallow_knockout_at_document_root_keeps_the_background() -> None:
     assert all(abs(a - b) <= 2 for a, b in zip(pixel[:3], (127, 127, 255), strict=True))
 
 
+@pytest.mark.parametrize("knockout", [Knockout.SHALLOW, Knockout.DEEP])
+@pytest.mark.parametrize("hidden", [True, False], ids=["hidden", "filtered"])
+def test_knockout_does_not_restore_an_excluded_background(
+    knockout: Knockout, hidden: bool
+) -> None:
+    psd = PSDImage.open(full_name("transparency/knockout-deep-normal.psd"))
+    background = psd[0]
+    group = next(layer for layer in psd.descendants() if layer.is_group())
+    group.tagged_blocks.set_data(Tag.KNOCKOUT_SETTING, ByteElement(int(knockout)))
+    if hidden:
+        background.visible = False
+    image = psd.composite(
+        ignore_preview=True,
+        layer_filter=None
+        if hidden
+        else lambda layer: layer.is_visible() and layer is not background,
+    )
+    assert image is not None
+    pixel = image.convert("RGBA").getpixel((16, 16))
+    assert isinstance(pixel, tuple)
+    # The knockout group's content alone, at the group's fill opacity.
+    assert pixel == pytest.approx((0, 0, 255, group.fill_opacity), abs=2)
+
+
 def test_composite_clipping_mask() -> None:
     psd = PSDImage.open(full_name("clipping-mask.psd"))
     reference = composite(psd)

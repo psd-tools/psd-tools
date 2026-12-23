@@ -17,7 +17,8 @@ Changelog
   Basic Multilingual Plane at the right places. Runs and paragraphs after such a character
   were shifted, so text was reported with a neighbouring run's style. (#1352)
 - [fix] A shallow knockout at the document root now stops at the Background layer instead of
-  punching through to transparency, as Photoshop does. (#1215, #1353)
+  punching through to transparency, as Photoshop does. A hidden Background, or one rejected by
+  ``layer_filter``, is no longer restored by either shallow or deep knockout. (#1215, #1353)
 - [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (defaulting to ``True``
   when absent) instead of ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344, #1346)
 - [fix] The ``aligned`` property of gradient and pattern overlays and ``Stroke.linked`` now

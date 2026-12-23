@@ -662,7 +662,7 @@ def composite(
         backdrop_alpha,
         layer_filter,
         force,
-        document_backdrop=lambda: _document_backdrop(_psd, viewport),
+        document_backdrop=lambda: _document_backdrop(_psd, viewport, layer_filter),
         widen=_widen_fn,
         color_mode=_psd.color_mode,
         document_root=isinstance(group, PSDImage),
@@ -762,11 +762,11 @@ def _read_knockout(layer: Layer) -> Knockout:
 
 
 def _document_backdrop(
-    psd: "PSDProtocol | None", viewport: tuple[int, int, int, int]
+    psd: "PSDProtocol | None",
+    viewport: tuple[int, int, int, int],
+    layer_filter: Callable[[Layer], bool],
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """The backdrop that deep knockout and root shallow knockout knock out to.
-
-    Shallow knockout uses it too, but only at the document root.
 
     Photoshop treats the Background layer as the canvas rather than as an
     ordinary layer: deep knockout removes every ordinary layer beneath the
@@ -774,13 +774,14 @@ def _document_backdrop(
     Background converted to an ordinary layer, the same document knocks all the
     way through to transparency instead.
 
-    Returns None when the document has no Background layer, in which case the
-    knockout falls back to the compositor's own initial backdrop.
+    Returns None when the document has no Background layer, or ``layer_filter``
+    excludes it, in which case the knockout falls back to the compositor' own
+    initial backdrop.
     """
     if psd is None or len(psd) == 0:
         return None
     bottom = psd[0]
-    if not _is_background_layer(bottom):
+    if not _is_background_layer(bottom) or not layer_filter(cast(Layer, bottom)):
         return None
     color = bottom.numpy("color")
     if color is None:
