@@ -452,6 +452,41 @@ def test_new_group(group: Group) -> None:
     )
 
 
+def _create_named_layer(psdimage: PSDImage, kind: str, name: str) -> Layer:
+    if kind == "group":
+        return psdimage.create_group(name=name)
+    if kind == "array":
+        array = np.zeros((2, 2, 3), dtype=np.uint8)
+        return psdimage.create_pixel_layer_from_array(array, name=name)
+    return psdimage.create_pixel_layer(Image.new("RGB", (2, 2)), name=name)
+
+
+@pytest.mark.parametrize("kind", ["pil", "array", "group"])
+@pytest.mark.parametrize(
+    "name, legacy_name",
+    [("Layer", "Layer"), ("é", "é"), ("レイヤー", "?"), ("👽", "?")],
+)
+def test_create_layer_name_round_trip(
+    kind: str, name: str, legacy_name: str, tmp_path: Path
+) -> None:
+    psdimage = PSDImage.new("RGB", (4, 4))
+    assert _create_named_layer(psdimage, kind, name).name == name
+
+    psdimage.save(tmp_path / "named.psd")
+    layer = PSDImage.open(tmp_path / "named.psd")[0]
+    assert layer.name == name
+    assert layer.low_level.name == legacy_name
+    assert layer.low_level.tagged_blocks.get_data(Tag.UNICODE_LAYER_NAME) == name
+
+
+@pytest.mark.parametrize("kind", ["pil", "array", "group"])
+def test_create_layer_rejects_a_name_too_long(kind: str) -> None:
+    psdimage = PSDImage.new("RGB", (4, 4))
+    with pytest.raises(ValueError, match="Layer name too long"):
+        _create_named_layer(psdimage, kind, "a" * 256)
+    assert len(psdimage) == 0
+
+
 def test_group_layers(
     pixel_layer: PixelLayer,
     smartobject_layer: SmartObjectLayer,

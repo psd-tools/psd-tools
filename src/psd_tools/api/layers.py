@@ -312,6 +312,23 @@ def _reencoded(
     return record, channels
 
 
+def _set_record_name(record: LayerRecord, name: str) -> None:
+    """Store *name* in *record*, both as Unicode and as the legacy Pascal string.
+
+    :raises ValueError: If the name is longer than 255 characters.
+    """
+    if len(name) >= 256:
+        raise ValueError(
+            "Layer name too long (%d characters, max 255): %s" % (len(name), name)
+        )
+    try:
+        name.encode("macroman")
+        record.name = name
+    except UnicodeEncodeError:
+        record.name = "?"
+    record.tagged_blocks.set_data(Tag.UNICODE_LAYER_NAME, name)
+
+
 _F = TypeVar("_F", bound=Callable[..., Any])
 
 
@@ -401,16 +418,7 @@ class Layer(LayerProtocol):
     @name.setter
     @_mutates(visual=False)
     def name(self, value: str) -> None:
-        if len(value) >= 256:
-            raise ValueError(
-                "Layer name too long (%d characters, max 255): %s" % (len(value), value)
-            )
-        try:
-            value.encode("macroman")
-            self.low_level.name = value
-        except UnicodeEncodeError:
-            self.low_level.name = "?"
-        self.low_level.tagged_blocks.set_data(Tag.UNICODE_LAYER_NAME, value)
+        _set_record_name(self.low_level, value)
 
     @property
     def kind(self) -> str:
@@ -2094,6 +2102,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         layer = PixelLayer.frompil(
             image, parent=self, name=name, top=top, left=left, compression=compression
@@ -2134,6 +2143,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         layer = PixelLayer.fromarray(
             array, parent=self, name=name, top=top, left=left, compression=compression
@@ -2165,6 +2175,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.PASS_THROUGH``.
         :param open_folder: Whether the group is an open folder in the Photoshop UI.
         :return: The created :py:class:`~psd_tools.api.layers.Group` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
@@ -2728,19 +2739,20 @@ class Group(GroupMixin, Layer):
         :param parent: Optional parent folder to move the newly created group into.
 
         :return: A :py:class:`~psd_tools.api.layers.Group` object
-        :raises ValueError: If parent is None
+        :raises ValueError: If parent is None, or the name is longer than 255
+            characters
         """
         if parent is None:
             raise ValueError("Parent cannot be None")
 
         # Create the layer record for the group.
-        record = LayerRecord(top=0, left=0, bottom=0, right=0, name=name)
+        record = LayerRecord(top=0, left=0, bottom=0, right=0)
         record.tagged_blocks = TaggedBlocks()
         kind = (
             SectionDivider.OPEN_FOLDER if open_folder else SectionDivider.CLOSED_FOLDER
         )
         record.tagged_blocks.set_data(Tag.SECTION_DIVIDER_SETTING, kind=kind)
-        record.tagged_blocks.set_data(Tag.UNICODE_LAYER_NAME, name)
+        _set_record_name(record, name)
         # TODO: Check the number of channels needed
         record.channel_info = [ChannelInfo(id=i - 1, length=2) for i in range(4)]
 
@@ -3135,7 +3147,8 @@ class PixelLayer(Layer):
 
         :return: A :py:class:`~psd_tools.api.layers.PixelLayer` object
         :raises TypeError: If image is not a PIL Image
-        :raises ValueError: If parent is None
+        :raises ValueError: If parent is None, or the name is longer than 255
+            characters
 
         .. note::
             If the image has an alpha channel and the parent PSD mode supports
@@ -3271,7 +3284,7 @@ class PixelLayer(Layer):
             channel_info=[],
             **kwargs,
         )
-        layer_record.name = name
+        _set_record_name(layer_record, name)
         channel_data_list = ChannelDataList()
 
         planes = chain(
@@ -3323,7 +3336,8 @@ class PixelLayer(Layer):
         :raises TypeError: If the array is not a float, ``uint8`` or ``uint16`` ``numpy.ndarray``
         :raises ValueError: If parent is None, or the array is empty,
             non-finite, or of the wrong shape for the document's colour mode,
-            or the document is indexed
+            or the document is indexed, or the name is longer than 255
+            characters
         """
         if parent is None:
             raise ValueError("Parent cannot be None")
