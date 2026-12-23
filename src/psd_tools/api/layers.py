@@ -1118,10 +1118,9 @@ class Layer(LayerProtocol):
         locks = self.locks
 
         if locks is None:
-            locks = ProtectedSetting(0)
-            self.tagged_blocks.set_data(Tag.PROTECTED_SETTING, locks)
-
-        locks.lock(lock_flags)
+            self.tagged_blocks.set_data(Tag.PROTECTED_SETTING, int(lock_flags))
+        else:
+            locks.lock(lock_flags)
 
     def unlock(self) -> None:
         """Clear every lock of the layer."""
