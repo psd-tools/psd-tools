@@ -1279,6 +1279,48 @@ def test_rotated_pattern_wraps_around_its_anchor(angle: int) -> None:
     )
 
 
+# A 30x22 noise tile below half scale, where a tile does not split into whole
+# blocks. Photoshop's preview is the expectation.
+@pytest.mark.parametrize(
+    "name, cell",
+    [
+        ("fill-33", (0, 0, 64, 64)),
+        ("fill-20-phase", (64, 0, 128, 64)),
+        ("overlay-33", (0, 64, 64, 128)),
+        ("stroke-33", (64, 64, 128, 128)),
+    ],
+)
+def test_downscaled_pattern_matches_photoshops_preview(
+    name: str, cell: tuple[int, int, int, int]
+) -> None:
+    psd = PSDImage.open(full_name("layers/pattern-downscale.psd"))
+    assert name in [layer.name for layer in psd]
+    expected = psd.topil()
+    assert expected is not None
+    rendered = psd.composite(force=True)
+    difference = np.asarray(rendered.convert("RGB").crop(cell), float) - np.asarray(
+        expected.convert("RGB").crop(cell), float
+    )
+    # Photoshop's 8-bit rounding.
+    assert np.abs(difference).max() <= 2
+
+
+def test_a_pattern_is_averaged_in_blocks_over_the_repeated_tile() -> None:
+    """Three texels in blocks of two: the blocks only line up every two tiles."""
+    ramp = np.array([0.0, 3.0, 6.0], dtype=np.float32)[None, :, None]
+    halved = paint._sample_axis(ramp, 1, 0, 4, 0, 0.5)
+    assert np.allclose(halved[0, :, 0], [1.5, 3.0, 4.5, 1.5])
+    before = paint._sample_axis(ramp, 1, -3, 4, 0, 0.5)
+    assert np.allclose(before[0, :, 0], halved[0, [0, 1, 2, 0], 0])
+
+
+def test_a_pattern_is_read_between_blocks_below_half_scale() -> None:
+    ramp = np.arange(4, dtype=np.float32)[None, :, None]
+    # Blocks of two average to 0.5 and 2.5; a third of scale steps 1.5 blocks.
+    third = paint._sample_axis(ramp, 1, 0, 3, 0, 1 / 3)
+    assert np.allclose(third[0, :, 0], [0.5, 1.5, 2.5])
+
+
 # Water pattern fills at scales around the 50% where Photoshop switches from
 # reading the pattern bilinearly to averaging it; s_down also has a fractional phase.
 @pytest.mark.parametrize("name", ["s_up", "s_down", "s_half", "s_quarter"])
