@@ -31,7 +31,7 @@ def get_color_mode(mode: str) -> ColorMode:
     """Convert PIL mode to ColorMode."""
     name = mode.upper()
     name = name.rstrip("A")  # Trim alpha.
-    name = {"1": "BITMAP", "L": "GRAYSCALE"}.get(name, name)
+    name = {"1": "BITMAP", "L": "GRAYSCALE", "P": "INDEXED"}.get(name, name)
     return getattr(ColorMode, name)
 
 

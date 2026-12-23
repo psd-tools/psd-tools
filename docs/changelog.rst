@@ -138,6 +138,10 @@ Changelog
   (#1221)
 - [fix] Clips outside a smaller pixel base are no longer dropped in an isolated group when
   Transparency Shapes Layer is off. (#1217, #1233)
+- [api] ``PSDImage.frompil()`` and ``PSDImage.new()`` accept mode ``"P"``. ``new()`` takes the
+  colors as ``palette``, by default a gray ramp, and ``ColorModeData.from_palette()`` builds
+  the color table. An indexed document with a transparency channel or a depth other than 8 now
+  raises ``ValueError``. (#1354, #1372)
 
 1.28.0 (2026-12-11)
 -------------------
