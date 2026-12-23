@@ -43,7 +43,7 @@ Changelog
   settable too, and ``GradientFill.data`` is deprecated. (#1284, #1316)
 - [fix] A fill layer whose right or bottom edge is moved to exactly 0, just off the canvas,
   keeps its size. The edge was read as the document's width or height, so ``composite()``
-  and a regenerated preview painted the fill over the whole canvas.
+  and a regenerated preview painted the fill over the whole canvas. (#1361)
 - [fix] Setting ``left``, ``top`` or ``offset`` on a layer now also moves its vector mask,
   smart-object and type transforms, as ``duplicate(offset=)`` does. A move a vector path
   cannot store raises ``ValueError`` and leaves the layer unchanged; legacy type data and
