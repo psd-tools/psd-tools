@@ -445,3 +445,26 @@ def test_module_doctests_run_and_pass():
     result = doctest.testmod(psd_tools.color_convert, verbose=False)
     assert result.attempted > 0
     assert result.failed == 0
+
+
+class TestOutOfRangeInputsSaturate:
+    """Every float, NaN and the infinities included, converts into [0, 1]."""
+
+    @pytest.mark.parametrize(
+        ("convert", "args", "expected"),
+        [
+            (rgb_to_grayscale, (2.0, 2.0, 2.0), 1.0),
+            (rgb_to_grayscale, (-1.0, -1.0, -1.0), 0.0),
+            (rgb_to_grayscale, (float("nan"), 0.0, 0.0), 0.0),
+            (rgb_to_cmyk, (2.0, 0.0, 0.0), (0.0, 1.0, 1.0, 0.0)),
+            (rgb_to_cmyk, (float("nan"), 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
+            (cmyk_to_rgb, (2.0, 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
+            (cmyk_to_rgb, (float("inf"), 0.0, 0.0, 0.0), (0.0, 1.0, 1.0)),
+            (gray_to_rgb, (2.0,), (1.0, 1.0, 1.0)),
+            (gray_to_rgb, (float("nan"),), (0.0, 0.0, 0.0)),
+            (gray_to_cmyk, (2.0,), (0.0, 0.0, 0.0, 0.0)),
+            (gray_to_cmyk, (-1.0,), (0.0, 0.0, 0.0, 1.0)),
+        ],
+    )
+    def test_saturates(self, convert, args, expected):
+        assert convert(*args) == pytest.approx(expected)

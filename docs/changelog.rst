@@ -8,6 +8,10 @@ Changelog
   accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
   ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
   on creation, as setting ``layer.name`` does. (#1359)
+- [fix] ``rgb_to_grayscale``, ``rgb_to_cmyk``, ``cmyk_to_rgb``, ``gray_to_rgb`` and
+  ``gray_to_cmyk`` in ``psd_tools.color_convert`` now clamp out-of-range and
+  non-finite inputs to ``[0, 1]`` (NaN maps to ``0.0``), matching the HSB/Lab
+  conversions, instead of returning components outside that range. (#1358)
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)
@@ -20,6 +24,9 @@ Changelog
 - [fix] ``TypeLayer.typesetting`` splits text containing emoji or other characters outside the
   Basic Multilingual Plane at the right places. Runs and paragraphs after such a character
   were shifted, so text was reported with a neighbouring run's style. (#1352)
+- [fix] A shallow knockout at the document root now stops at the Background layer instead of
+  punching through to transparency, as Photoshop does. A hidden Background, or one rejected by
+  ``layer_filter``, is no longer restored by either shallow or deep knockout. (#1215, #1353)
 - [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (defaulting to ``True``
   when absent) instead of ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344, #1346)
 - [fix] The ``aligned`` property of gradient and pattern overlays and ``Stroke.linked`` now

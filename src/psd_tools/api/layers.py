@@ -2102,6 +2102,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         layer = PixelLayer.frompil(
             image, parent=self, name=name, top=top, left=left, compression=compression
@@ -2142,6 +2143,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         layer = PixelLayer.fromarray(
             array, parent=self, name=name, top=top, left=left, compression=compression
@@ -2173,6 +2175,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.PASS_THROUGH``.
         :param open_folder: Whether the group is an open folder in the Photoshop UI.
         :return: The created :py:class:`~psd_tools.api.layers.Group` object.
+        :raises ValueError: If the name is longer than 255 characters.
         """
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
