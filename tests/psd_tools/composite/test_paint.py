@@ -1356,12 +1356,31 @@ def test_the_enlarging_kernel_keeps_brightness() -> None:
 
 def test_reducing_a_tile_sharpens_it_within_range() -> None:
     edge = np.repeat(np.array([0.0, 1.0], dtype=np.float32), 8)[None, :, None]
-    reduced = paint._reduce_axis(edge, 1, 12, 0.75)[0, :, 0]
+    bounds = (np.zeros(1), np.ones(1))
+    reduced = paint._reduce_axis(edge, 1, 12, 0.75, bounds)[0, :, 0]
     assert reduced.min() == 0.0 and reduced.max() == 1.0
     # The overshoot beside the edge, which a filter without negative lobes lacks.
     assert reduced[0] == pytest.approx(0.0562, abs=1e-4)
-    flat = paint._reduce_axis(np.full((1, 16, 1), 0.5, np.float32), 1, 12, 0.75)
+    flat = paint._reduce_axis(np.full((1, 16, 1), 0.5, np.float32), 1, 12, 0.75, bounds)
     np.testing.assert_allclose(flat, 0.5, atol=1e-6)
+
+
+@pytest.mark.parametrize("scale", [0.4, 0.75, 2.0])
+def test_a_rotated_32_bit_pattern_keeps_colour_above_one(scale: float) -> None:
+    tile = np.full((8, 8, 2), 2.0, dtype=np.float32)
+    tile[:, :, 1] = 1.0  # alpha
+    drawn = paint._sample_rotated(tile, (0, 0, 12, 12), (0, 0), [scale, scale], 30)
+    np.testing.assert_allclose(drawn[:, :, 0], 2.0, atol=1e-5)
+    np.testing.assert_allclose(drawn[:, :, 1], 1.0, atol=1e-5)
+    assert drawn[:, :, 1].max() <= 1.0
+
+
+@pytest.mark.parametrize("scale", [0.51, 0.75])
+def test_a_tile_of_two_texels_is_filtered_when_reduced(scale: float) -> None:
+    """Rounding up keeps both samples, so the kernel has to do the averaging."""
+    stripes = np.array([[[0.0], [1.0]]], dtype=np.float32)
+    drawn = paint._sample_rotated(stripes, (0, 0, 20, 1), (0, 0), [1.0, scale], 0)
+    assert np.ptp(drawn) < 0.1
 
 
 def test_a_pattern_is_averaged_in_blocks_over_the_repeated_tile() -> None:

@@ -493,16 +493,23 @@ def _smoother(x: np.ndarray) -> np.ndarray:
     return area(x + 0.5) - area(x - 0.5)
 
 
-def _reduce_axis(src: np.ndarray, axis: int, count: int, scale: float) -> np.ndarray:
+def _reduce_axis(
+    src: np.ndarray,
+    axis: int,
+    count: int,
+    scale: float,
+    bounds: tuple[np.ndarray, np.ndarray],
+) -> np.ndarray:
     """
     Resample a periodic ``src`` down to ``count`` samples along ``axis``.
 
     This is Photoshop's reducing filter, which sharpens more the further
-    ``scale``, in (0.5, 1), is from 1.
+    ``scale``, in (0.5, 1), is from 1. The result is clipped to ``bounds``.
     """
     size = src.shape[axis]
-    # The kernel is slightly narrower than the reduction alone would make it.
-    stretch = count / size * 20 / 21
+    # Sized by ``scale``, as ``count`` rounds up and a tiny tile would not be
+    # filtered; slightly narrower than the reduction alone would make it.
+    stretch = scale * 20 / 21
     centre = (np.arange(count) + 0.5) * size / count - 0.5
     first = np.floor(centre - 2 / stretch).astype(np.intp) + 1
     index = first[:, None] + np.arange(math.ceil(4 / stretch))
@@ -518,7 +525,7 @@ def _reduce_axis(src: np.ndarray, axis: int, count: int, scale: float) -> np.nda
         texels *= weight[:, tap].astype(np.float32).reshape(shape)
         result += texels
         del texels  # before the next tap is allocated
-    return np.clip(result, 0, 1, out=result)
+    return np.clip(result, *bounds, out=result)
 
 
 def _sample_rotated(
@@ -537,6 +544,11 @@ def _sample_rotated(
     # Keep the period exact even when its size in destination pixels is fractional.
     sizes = panel.shape[:2]
     blocks = [_block_size(scale) for scale in scales]
+    # The filters overshoot; 32-bit colour outside [0, 1] widens what is kept.
+    bounds = (
+        np.fmin(np.fmin.reduce(panel, axis=(0, 1)), 0),
+        np.fmax(np.fmax.reduce(panel, axis=(0, 1)), 1),
+    )
     for axis, block in enumerate(blocks):
         if block > 1:
             count = math.ceil(sizes[axis] / block)
@@ -546,7 +558,7 @@ def _sample_rotated(
         residual = scales[axis] * blocks[axis]
         if residual < 1 - 1e-9:
             count = _prefilter_count(sizes[axis], scales[axis])
-            panel = _reduce_axis(panel, axis, count, residual)
+            panel = _reduce_axis(panel, axis, count, residual, bounds)
     sy, sx = (
         scale * size / count if scale < 1 else scale
         for scale, size, count in zip(scales, sizes, panel.shape[:2], strict=True)
@@ -585,7 +597,7 @@ def _sample_rotated(
         v = ((s * x + c * y) / sy - shift_v - 0.5) % height
         i, j = u.astype(np.intp), v.astype(np.intp)
         if enlarge:
-            _smooth_row(panel, u - i, v - j, i, j, dest)
+            _smooth_row(panel, u - i, v - j, i, j, bounds, dest)
             continue
         dx = (u - i).astype(np.float32)[:, None]
         dy = (v - j).astype(np.float32)[:, None]
@@ -603,6 +615,7 @@ def _smooth_row(
     dy: np.ndarray,
     i: np.ndarray,
     j: np.ndarray,
+    bounds: tuple[np.ndarray, np.ndarray],
     dest: np.ndarray,
 ) -> None:
     """Write into ``dest`` the taps of :py:func:`_smoother` around (i + dx, j + dy)."""
@@ -620,10 +633,10 @@ def _smooth_row(
         line = np.zeros_like(dest)
         for column, weight in zip(columns, across, strict=True):
             line += panel[rows, column] * weight
-        np.clip(line, 0, 1, out=line)
+        np.clip(line, *bounds, out=line)
         line *= _smoother(dy - b).astype(np.float32)[:, None]
         dest += line
-    np.clip(dest, 0, 1, out=dest)
+    np.clip(dest, *bounds, out=dest)
 
 
 def _sample_peak_bytes(panel: np.ndarray, height: int, width: int) -> int:
@@ -674,7 +687,7 @@ def _rotated_peak_bytes(
         if scales[axis] * blocks[axis] >= 1 - 1e-9:
             continue
         count = _prefilter_count(sizes[axis], scales[axis])
-        taps = math.ceil(4 / (count / shape[axis] * 20 / 21))
+        taps = math.ceil(4 / (scales[axis] * blocks[axis] * 20 / 21))
         shape[axis] = count
         result = shape[0] * shape[1] * channels
         peak = max(
