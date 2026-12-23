@@ -809,6 +809,10 @@ class Layer(LayerProtocol):
         grayscale (``L`` mode). White (255) means fully unmasked, black (0)
         means fully masked.
 
+        On a group other than an artboard, the default offset is the top left of its
+        visible, non-clipping layers. If it has none, its ``bbox`` is empty and the mask is
+        placed at ``(0, 0)``; pass ``top`` and ``left`` to place it elsewhere.
+
         :param image: Source :py:class:`~PIL.Image.Image` for the mask.
         :param top: Top offset of the mask. Defaults to the layer's top.
         :param left: Left offset of the mask. Defaults to the layer's left.
@@ -832,6 +836,10 @@ class Layer(LayerProtocol):
 
         Unlike :py:meth:`create_mask`, a 16- or 32-bit document keeps more than
         8 bits. White (1.0) means fully unmasked, black (0.0) means fully masked.
+
+        On a group other than an artboard, the default offset is the top left of its
+        visible, non-clipping layers. If it has none, its ``bbox`` is empty and the mask is
+        placed at ``(0, 0)``; pass ``top`` and ``left`` to place it elsewhere.
 
         :param array: ``(height, width)`` or ``(height, width, 1)`` array;
             ``float32`` in [0, 1], ``uint8`` or ``uint16``.
@@ -863,9 +871,9 @@ class Layer(LayerProtocol):
         left: int | None,
     ) -> Mask:
         if top is None:
-            top = self.low_level.top
+            top = self.top
         if left is None:
-            left = self.low_level.left
+            left = self.left
 
         mask_data = MaskData(
             top=top,
