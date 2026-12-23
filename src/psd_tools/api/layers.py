@@ -1106,9 +1106,9 @@ class Layer(LayerProtocol):
     @_mutates(visual=False, on_change=False)
     def lock(self, lock_flags: int = ProtectedFlags.COMPLETE) -> None:
         """
-        Locks a layer accordind to the combination of flags.
+        Locks a layer according to the combination of flags.
 
-        :param lockflags: An integer representing the locking state
+        :param lock_flags: An integer representing the locking state
 
         Example using the constants of ProtectedFlags and bitwise or operation
         to lock both pixels and positions::
