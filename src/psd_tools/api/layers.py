@@ -3176,8 +3176,13 @@ class PixelLayer(Layer):
         if parent is None:
             raise ValueError("Parent cannot be None")
 
-        # Preserve original image to extract alpha for mask creation later.
+        # Materialize keyed or palette transparency before converting to a
+        # document mode that may discard it. Keep indices for indexed targets.
         original_image = image
+        if image.mode in ("RGB", "L", "P") and image.has_transparency_data:
+            original_image = image.convert("RGBA")
+            if parent._psd.pil_mode != "P":
+                image = original_image
 
         # Convert 1-bit images to 8-bit grayscale
         if image.mode == "1":

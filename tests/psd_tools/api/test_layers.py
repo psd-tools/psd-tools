@@ -596,6 +596,37 @@ def test_frompil_auto_mask_from_rgba() -> None:
     assert mask_pil.getpixel((0, 0)) == 200
 
 
+@pytest.mark.parametrize("mode", ["RGB", "L", "P", "RGBA-palette"])
+def test_frompil_transparency_without_alpha_band(mode: str, tmp_path: Path) -> None:
+    if mode == "RGB":
+        image = Image.new("RGB", (3, 1), (5, 6, 7))
+        image.putpixel((1, 0), (8, 9, 10))
+        image.info["transparency"] = (5, 6, 7)
+        expected = bytes((0, 255, 0))
+    elif mode == "L":
+        image = Image.frombytes("L", (3, 1), bytes((4, 5, 6)))
+        image.info["transparency"] = 5
+        expected = bytes((255, 0, 255))
+    else:
+        image = Image.frombytes("P", (3, 1), bytes((0, 1, 2)))
+        expected = bytes((0, 128, 255))
+        if mode == "P":
+            image.putpalette(bytes(range(9)))
+            image.info["transparency"] = expected
+        else:
+            image.putpalette(bytes((1, 2, 3, 0, 4, 5, 6, 128, 7, 8, 9, 255)), "RGBA")
+
+    document = PSDImage.new("RGB", image.size)
+    document.create_pixel_layer(image)
+    path = tmp_path / "transparent-layer.psd"
+    document.save(path)
+    mask = PSDImage.open(path)[0].mask
+    assert mask is not None
+    pixels = mask.topil()
+    assert pixels is not None
+    assert pixels.tobytes() == expected
+
+
 def test_frompil_rgba_psd_no_mask() -> None:
     # Issue #607: RGBA-mode PSD should store alpha as transparency channel,
     # not as an extra USER_LAYER_MASK.

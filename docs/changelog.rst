@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Pixel layers imported from PIL images preserve keyed transparency and
+  palette alpha, including partial transparency in palette PNGs.
 - [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
   as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
   closely; other angles remain approximate. (#1363)
