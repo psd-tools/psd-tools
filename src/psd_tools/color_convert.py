@@ -46,13 +46,22 @@ import math
 LAB_NEUTRAL_CHROMA = 128.0 / 255.0
 
 
+def _clamp(value: float, low: float, high: float) -> float:
+    """Clamp, mapping NaN to *low* so a malformed descriptor cannot poison the canvas.
+
+    ``max`` keeps its first argument when a comparison with NaN is false, so
+    the bound goes first; do not reverse it.
+    """
+    return min(high, max(low, value))
+
+
 def rgb_to_grayscale(r: float, g: float, b: float) -> float:
     """Convert normalized RGB to grayscale luminance (ITU-R BT.601).
 
     Args:
-        r: Red channel in [0.0, 1.0].
-        g: Green channel in [0.0, 1.0].
-        b: Blue channel in [0.0, 1.0].
+        r: Red channel in [0.0, 1.0]. Values outside are clamped.
+        g: Green channel in [0.0, 1.0]. Values outside are clamped.
+        b: Blue channel in [0.0, 1.0]. Values outside are clamped.
 
     Returns:
         Luminance value in [0.0, 1.0] using the BT.601 coefficients
@@ -64,6 +73,7 @@ def rgb_to_grayscale(r: float, g: float, b: float) -> float:
         >>> rgb_to_grayscale(0.0, 0.0, 0.0)
         0.0
     """
+    r, g, b = (_clamp(v, 0.0, 1.0) for v in (r, g, b))
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
@@ -74,9 +84,9 @@ def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, floa
     zero in the key-channel normalization step.
 
     Args:
-        r: Red channel in [0.0, 1.0].
-        g: Green channel in [0.0, 1.0].
-        b: Blue channel in [0.0, 1.0].
+        r: Red channel in [0.0, 1.0]. Values outside are clamped.
+        g: Green channel in [0.0, 1.0]. Values outside are clamped.
+        b: Blue channel in [0.0, 1.0]. Values outside are clamped.
 
     Returns:
         4-tuple ``(C, M, Y, K)`` with each component in [0.0, 1.0].
@@ -87,6 +97,7 @@ def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, floa
         >>> rgb_to_cmyk(1.0, 1.0, 1.0)
         (0.0, 0.0, 0.0, 0.0)
     """
+    r, g, b = (_clamp(v, 0.0, 1.0) for v in (r, g, b))
     if r == 0.0 and g == 0.0 and b == 0.0:
         return (0.0, 0.0, 0.0, 1.0)
     c, m, y = 1.0 - r, 1.0 - g, 1.0 - b
@@ -99,10 +110,10 @@ def cmyk_to_rgb(c: float, m: float, y: float, k: float) -> tuple[float, float, f
     """Convert normalized CMYK to RGB.
 
     Args:
-        c: Cyan channel in [0.0, 1.0].
-        m: Magenta channel in [0.0, 1.0].
-        y: Yellow channel in [0.0, 1.0].
-        k: Black (key) channel in [0.0, 1.0].
+        c: Cyan channel in [0.0, 1.0]. Values outside are clamped.
+        m: Magenta channel in [0.0, 1.0]. Values outside are clamped.
+        y: Yellow channel in [0.0, 1.0]. Values outside are clamped.
+        k: Black (key) channel in [0.0, 1.0]. Values outside are clamped.
 
     Returns:
         3-tuple ``(R, G, B)`` with each component in [0.0, 1.0].
@@ -113,6 +124,7 @@ def cmyk_to_rgb(c: float, m: float, y: float, k: float) -> tuple[float, float, f
         >>> cmyk_to_rgb(0.0, 0.0, 0.0, 1.0)
         (0.0, 0.0, 0.0)
     """
+    c, m, y, k = (_clamp(v, 0.0, 1.0) for v in (c, m, y, k))
     return (
         (1.0 - c) * (1.0 - k),
         (1.0 - m) * (1.0 - k),
@@ -220,7 +232,7 @@ def gray_to_rgb(gray: float) -> tuple[float, float, float]:
     """Expand a grayscale value to an achromatic RGB triple.
 
     Args:
-        gray: Luminance in [0.0, 1.0].
+        gray: Luminance in [0.0, 1.0]. Values outside are clamped.
 
     Returns:
         3-tuple ``(gray, gray, gray)``.
@@ -229,6 +241,7 @@ def gray_to_rgb(gray: float) -> tuple[float, float, float]:
         >>> gray_to_rgb(0.5)
         (0.5, 0.5, 0.5)
     """
+    gray = _clamp(gray, 0.0, 1.0)
     return (gray, gray, gray)
 
 
@@ -239,7 +252,7 @@ def gray_to_cmyk(gray: float) -> tuple[float, float, float, float]:
     Black (0.0) maps to full key ``(0, 0, 0, 1)``.
 
     Args:
-        gray: Luminance in [0.0, 1.0] where 1.0 is white.
+        gray: Luminance in [0.0, 1.0] where 1.0 is white. Values outside are clamped.
 
     Returns:
         4-tuple ``(0.0, 0.0, 0.0, 1.0 - gray)``.
@@ -250,7 +263,7 @@ def gray_to_cmyk(gray: float) -> tuple[float, float, float, float]:
         >>> gray_to_cmyk(0.0)
         (0.0, 0.0, 0.0, 1.0)
     """
-    return (0.0, 0.0, 0.0, 1.0 - gray)
+    return (0.0, 0.0, 0.0, 1.0 - _clamp(gray, 0.0, 1.0))
 
 
 # CIE 15:2004's transfer-function constants, in the exact-rational form that
@@ -288,15 +301,6 @@ def _srgb_gamma(c: float) -> float:
 
 def _srgb_ungamma(c: float) -> float:
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    """Clamp, mapping NaN to *low* so a malformed descriptor cannot poison the canvas.
-
-    ``max`` keeps its first argument when a comparison with NaN is false, so
-    the bound goes first; do not reverse it.
-    """
-    return min(high, max(low, value))
 
 
 def lab_to_rgb(lightness: float, a: float, b: float) -> tuple[float, float, float]:
