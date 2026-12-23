@@ -682,7 +682,7 @@ def _rotated_peak_bytes(
             held
             + current
             + 2 * result * 4  # the output and one tap
-            + 6 * count * taps * wide,  # indices, weights and the kernel's own
+            + 7 * count * taps * wide,  # indices, weights and the kernel's own
         )
         current = result * 4
     # One row's coordinates, indices and taps.

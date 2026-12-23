@@ -1358,6 +1358,8 @@ def test_reducing_a_tile_sharpens_it_within_range() -> None:
     edge = np.repeat(np.array([0.0, 1.0], dtype=np.float32), 8)[None, :, None]
     reduced = paint._reduce_axis(edge, 1, 12, 0.75)[0, :, 0]
     assert reduced.min() == 0.0 and reduced.max() == 1.0
+    # The overshoot beside the edge, which a filter without negative lobes lacks.
+    assert reduced[0] == pytest.approx(0.0562, abs=1e-4)
     flat = paint._reduce_axis(np.full((1, 16, 1), 0.5, np.float32), 1, 12, 0.75)
     np.testing.assert_allclose(flat, 0.5, atol=1e-6)
 
