@@ -863,9 +863,9 @@ class Layer(LayerProtocol):
         left: int | None,
     ) -> Mask:
         if top is None:
-            top = self.low_level.top
+            top = self.top
         if left is None:
-            left = self.low_level.left
+            left = self.left
 
         mask_data = MaskData(
             top=top,

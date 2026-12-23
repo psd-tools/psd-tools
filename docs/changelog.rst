@@ -17,6 +17,9 @@ Changelog
   conversions, instead of returning components outside that range. (#1358)
 - [fix] Adding a mask to a group made with ``create_group()`` or ``Group.new()`` no longer
   saves a corrupt file. (#1360)
+- [fix] ``create_mask()`` and ``create_mask_from_array()`` on a group, artboard or shape layer
+  now place the mask at the layer's top left by default, as documented, instead of at the
+  document origin. (#1366)
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)

@@ -641,6 +641,28 @@ def test_create_mask_round_trip(tmp_path: Any) -> None:
     assert mask_pil.tobytes() == mask_img.tobytes()
 
 
+def test_create_mask_on_group_defaults_to_group_position() -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(30, 30))
+    layer = psdimage.create_pixel_layer(Image.new("RGB", (6, 4)), top=10, left=5)
+    group = psdimage.create_group([layer], name="group")
+    mask = group.create_mask(Image.new("L", group.size, 255))
+    assert mask.bbox == group.bbox == (5, 10, 11, 14)
+
+
+def test_create_mask_on_shape_defaults_to_shape_position() -> None:
+    psdimage = PSDImage.open(full_name("vector-mask.psd"))
+    shape = next(
+        layer
+        for layer in psdimage.descendants()
+        if isinstance(layer, ShapeLayer)
+        and not layer.has_pixels()
+        and not layer.has_mask()
+        and layer.offset != (0, 0)
+    )
+    mask = shape.create_mask(Image.new("L", shape.size, 255))
+    assert mask.bbox == shape.bbox
+
+
 def test_create_mask_on_new_group_round_trip(tmp_path: Path) -> None:
     psd = PSDImage.new("RGB", (8, 8))
     group = psd.create_group(name="group")
