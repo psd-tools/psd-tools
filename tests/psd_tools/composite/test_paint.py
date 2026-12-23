@@ -1307,6 +1307,61 @@ def test_downscaled_pattern_matches_photoshops_preview(
     assert np.abs(difference).max() <= 2
 
 
+@pytest.mark.parametrize(
+    "name, cell, period",
+    [
+        ("fill-150-90", (0, 0, 64, 64), 60),
+        ("fill-75-270", (64, 0, 128, 64), 30),
+        ("fill-40-90", (0, 64, 64, 128), 16),
+        ("overlay-200-180", (68, 68, 124, 124), 80),
+    ],
+)
+def test_a_quarter_turned_pattern_matches_photoshops_preview(
+    name: str, cell: tuple[int, int, int, int], period: int
+) -> None:
+    psd = PSDImage.open(full_name("layers/pattern-rotated-scale.psd"))
+    assert name in [layer.name for layer in psd]
+    expected = psd.topil()
+    assert expected is not None
+    rendered = psd.composite(force=True)
+    difference = np.asarray(rendered.convert("RGB"), float) - np.asarray(
+        expected.convert("RGB"), float
+    )
+    # Photoshop stamps each turned tile at a whole pixel, which shows at its seams.
+    left, top, right, bottom = cell
+    y, x = np.mgrid[top:bottom, left:right]
+    seam = 4
+    inside = (np.minimum(x % period, -x % period) >= seam) & (
+        np.minimum(y % period, -y % period) >= seam
+    )
+    # Its 8-bit rounding, between the passes and at the end.
+    assert np.abs(difference[top:bottom, left:right][inside]).max() <= 4
+
+
+def test_an_enlarged_rotated_pattern_is_smoothed_not_interpolated() -> None:
+    """One bright texel spreads past its neighbours, and past them goes dark."""
+    tile = np.zeros((9, 9, 1), dtype=np.float32) + 0.25
+    tile[:, 4] = 0.75
+    drawn = paint._sample_rotated(tile, (0, 0, 18, 18), (0, 0), [2.0, 2.0], 0)
+    # Columns a quarter and three quarters of a texel either side of the bright one.
+    expected = 0.25 + 0.5 * paint._smoother(np.array([1.25, 0.75, 0.25]))
+    np.testing.assert_allclose(drawn[0, 6:9, 0], expected, atol=1e-6)
+    assert drawn.min() < 0.25
+
+
+def test_the_enlarging_kernel_keeps_brightness() -> None:
+    offsets = np.linspace(0, 1, 9)[:, None] - np.arange(-3, 5)
+    np.testing.assert_allclose(paint._smoother(offsets).sum(axis=1), 1.0)
+
+
+def test_reducing_a_tile_sharpens_it_within_range() -> None:
+    edge = np.repeat(np.array([0.0, 1.0], dtype=np.float32), 8)[None, :, None]
+    reduced = paint._reduce_axis(edge, 1, 12, 0.75)[0, :, 0]
+    assert reduced.min() == 0.0 and reduced.max() == 1.0
+    flat = paint._reduce_axis(np.full((1, 16, 1), 0.5, np.float32), 1, 12, 0.75)
+    np.testing.assert_allclose(flat, 0.5, atol=1e-6)
+
+
 def test_a_pattern_is_averaged_in_blocks_over_the_repeated_tile() -> None:
     """Three texels in blocks of two: the blocks only line up every two tiles."""
     ramp = np.array([0.0, 3.0, 6.0], dtype=np.float32)[None, :, None]

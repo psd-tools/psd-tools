@@ -17,7 +17,7 @@ pytest.importorskip("scipy")
 
 # Layer edge pixels are anti-aliased differently, so compare the interior.
 EDGE = 2
-# The resampling filter of a rotated or scaled tile is not Photoshop's exactly.
+# Away from quarter turns, the resampling is not Photoshop's exactly.
 TOLERANCE = 3.0
 
 PSD = PSDImage.open(full_name("effects/pattern-overlay-rotation.psd"))

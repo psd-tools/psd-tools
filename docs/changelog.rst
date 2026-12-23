@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
+  as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
+  closely; other angles remain approximate. (#1363)
 - [fix] Unrotated pattern fills, overlays and strokes scaled to 50% or less now average and
   interpolate as Photoshop does, so they render differently. They are no longer held at one
   pixel per tile. (#1362, #1364)
