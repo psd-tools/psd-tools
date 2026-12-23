@@ -5,7 +5,7 @@ Changelog
 -------------------
 
 - [fix] ``Layer.lock()`` now locks a layer that has no lock setting yet, such as one made with
-  ``create_pixel_layer()`` or ``create_group()``. The first call had no effect.
+  ``create_pixel_layer()`` or ``create_group()``. The first call had no effect. (#1367)
 - [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
   as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
   closely; other angles remain approximate. (#1363)
