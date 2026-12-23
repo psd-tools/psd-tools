@@ -19,6 +19,7 @@ import pytest
 from PIL import Image
 
 from psd_tools import PSDImage
+from psd_tools.api import numpy_io
 from psd_tools.api.layers import Layer
 from psd_tools.api.pil_io import post_process
 from psd_tools.api.utils import EXPECTED_CHANNELS
@@ -1293,6 +1294,7 @@ def test_rotated_pattern_wraps_around_its_anchor(angle: int) -> None:
 def test_downscaled_pattern_matches_photoshops_preview(
     name: str, cell: tuple[int, int, int, int]
 ) -> None:
+    pytest.importorskip("scipy")  # The stroke's distance field.
     psd = PSDImage.open(full_name("layers/pattern-downscale.psd"))
     assert name in [layer.name for layer in psd]
     expected = psd.topil()
@@ -1322,6 +1324,39 @@ def test_a_pattern_is_read_between_blocks_below_half_scale() -> None:
     # Blocks of two average to 0.5 and 2.5; a third of scale steps 1.5 blocks.
     third = paint._sample_axis(ramp, 1, 0, 3, 0, 1 / 3)
     assert np.allclose(third[0, :, 0], [0.5, 1.5, 2.5])
+
+
+def _fill_of_a_5x5_tile(
+    monkeypatch: pytest.MonkeyPatch, percent: float
+) -> tuple[np.ndarray, np.ndarray]:
+    panel = np.linspace(0, 1, 25, dtype=np.float32).reshape(5, 5, 1)
+    monkeypatch.setattr(numpy_io, "get_pattern", lambda pattern, budget=None: panel)
+    monkeypatch.setattr(numpy_io, "get_pattern_color_channels", lambda pattern: 1)
+    psd = PSDImage.open(full_name("layers/pattern-downscale.psd"))
+    desc = psd[0].tagged_blocks.get_data(Tag.PATTERN_FILL_SETTING)
+    desc[Key.Scale] = Double(percent)
+    color, _ = paint.draw_pattern_fill((0, 0, 40, 30), psd, desc)
+    assert color is not None
+    return panel, color
+
+
+def test_an_upright_pattern_is_drawn_below_one_pixel_a_tile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    panel, color = _fill_of_a_5x5_tile(monkeypatch, 15)
+    across = paint._sample_axis(panel, 1, 0, 40, 0, 0.15)
+    np.testing.assert_allclose(
+        color, paint._sample_axis(across, 0, 0, 30, 0, 0.15), atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("percent", [0.1, 0.0, -50.0])
+def test_an_upright_pattern_stops_at_one_percent(
+    monkeypatch: pytest.MonkeyPatch, percent: float
+) -> None:
+    _, smallest = _fill_of_a_5x5_tile(monkeypatch, 1)
+    _, color = _fill_of_a_5x5_tile(monkeypatch, percent)
+    np.testing.assert_array_equal(color, smallest)
 
 
 # Water pattern fills at scales around the 50% where Photoshop switches from
