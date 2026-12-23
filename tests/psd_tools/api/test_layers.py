@@ -1483,6 +1483,15 @@ def test_lock_layer_without_lock_block(kind: str, flags: ProtectedFlags) -> None
     assert locks.value == flags
 
 
+@pytest.mark.parametrize(
+    "extra", [ProtectedFlags.TRANSPARENCY, ProtectedFlags.POSITION, 0x0F]
+)
+def test_lock_complete_with_other_flags(pixel_layer: PixelLayer, extra: int) -> None:
+    pixel_layer.lock(ProtectedFlags.COMPLETE | extra)
+    assert pixel_layer.locks is not None
+    assert pixel_layer.locks.complete
+
+
 def test_group_copy_between_psdimages() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(100, 100))
     layer = psdimage.create_pixel_layer(
