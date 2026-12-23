@@ -24,12 +24,11 @@ CELLS = [
     "perceptual-smoothness-50",
 ]
 CELL_HEIGHT = 120
-# Mid-band of the top edge, over the straight part of it.
+# Mid-band of the top edge, up to its rounded corners.
 BAND_ROW = 34
-BAND_COLUMNS = slice(42, 78)
-# Levels. The ramp is laid first to last pixel centre, which is not where Photoshop
-# puts its ends; the wrong interpolation is off by 15 or more.
-MAX_ERROR = 4
+BAND_COLUMNS = slice(30, 90)
+# Levels. The wrong interpolation is off by 15 or more.
+MAX_ERROR = 1
 
 
 @pytest.fixture(scope="module")
@@ -159,10 +158,27 @@ def test_a_fill_ramp_matches_photoshop(
     reference, drawn = fills
     top = FILL_BANDS.index(name) * FILL_BAND_HEIGHT
     band = slice(top, top + FILL_BAND_HEIGHT)
-    error = np.abs(drawn[band] - reference[band])
-    assert error.mean() <= 1
-    # The ends of the ramp sit where Photoshop puts them only approximately.
-    assert error.max() <= 8
+    assert np.abs(drawn[band] - reference[band]).max() <= MAX_ERROR
+
+
+@pytest.mark.parametrize("name", ["gradient-linear", "gradient-radial"])
+def test_a_ramp_goes_around_a_stroke_as_in_photoshop(name: str) -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/stroke-fills.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    left, top, right, bottom = next(x for x in psd if x.name == name).bbox
+    # The four straight sides of the 12 px stroke, short of its corners.
+    for side in (
+        (slice(top - 12, top), slice(left, right)),
+        (slice(bottom, bottom + 12), slice(left, right)),
+        (slice(top, bottom), slice(left - 12, left)),
+        (slice(top, bottom), slice(right, right + 12)),
+    ):
+        assert np.abs(drawn[side] - reference[side]).max() <= MAX_ERROR
 
 
 @pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr ", b"Smoo"])
@@ -192,12 +208,8 @@ OVERLAY_CELLS = [
     "linear-smoothness-0",
     "default",
 ]
-# The overlay's ramp is 40 px, so the ramp's end placement is a larger share of
-# it than on a stroke, and the interior is held to a looser bound than the
-# strokes'. The ramp without its method is off by 14 or more.
-OVERLAY_MAX_ERROR = 12
 OVERLAY_ROW = 60
-OVERLAY_COLUMNS = slice(44, 76)
+OVERLAY_COLUMNS = slice(40, 80)
 
 
 @pytest.mark.parametrize("name", OVERLAY_CELLS)
@@ -211,7 +223,7 @@ def test_an_overlay_ramp_matches_photoshop(name: str) -> None:
     drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
     row = OVERLAY_CELLS.index(name) * CELL_HEIGHT + OVERLAY_ROW
     error = np.abs(drawn[row, OVERLAY_COLUMNS] - reference[row, OVERLAY_COLUMNS])
-    assert error.max() <= OVERLAY_MAX_ERROR
+    assert error.max() <= MAX_ERROR
 
 
 def _color_stop(location: int, rgb: tuple[float, float, float]) -> Descriptor:
@@ -274,17 +286,16 @@ def test_a_hard_edge_at_the_end_holds_the_last_stop_past_it() -> None:
 
 
 # Each case of the Smooth fixture and the levels it may be off by. Past two stops
-# at even spacing the fit loosens at a saturated corner or a hard edge; red to
-# green is also steep at its last pixel.
+# at even spacing the fit loosens at a saturated corner or a hard edge.
 SMOOTH_CASES = {
-    "two": 4,
-    "two-smoothness-0": 4,
-    "colors": 12,
-    "low": 4,
-    "zigzag": 4,
-    "uneven": 5,
-    "late": 4,
-    "flat": 4,
+    "two": 1,
+    "two-smoothness-0": 1,
+    "colors": 1,
+    "low": 1,
+    "zigzag": 1,
+    "uneven": 2,
+    "late": 1,
+    "flat": 2,
     "three-colors": 12,
     "hard-edge": 20,
 }
@@ -319,13 +330,7 @@ def test_a_smooth_ramp_matches_photoshop(
     columns = slice(layer.left, layer.right)
     # The ramp alone, and as the compositor draws it on the layer.
     for drawn in (color[color.shape[0] // 2] * 255, composited[row, columns]):
-        # The ramp's last pixel centre is not where Photoshop ends it, and a
-        # hard edge lands within a pixel of its place.
-        error = np.abs(drawn - reference[row, columns]).max(axis=1)
-        if name == "hard-edge":
-            middle = len(error) // 2
-            error[middle - 1 : middle + 2] = 0
-        assert error.max() <= SMOOTH_CASES[name]
+        assert np.abs(drawn - reference[row, columns]).max() <= SMOOTH_CASES[name]
 
 
 @pytest.mark.parametrize(

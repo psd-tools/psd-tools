@@ -1009,9 +1009,12 @@ def draw_gradient_fill(
 
 
 def _ramp_axis(start: int, count: int, extent: int, scale: float) -> np.ndarray:
-    """``count`` ramp coordinates from pixel ``start``, ``extent`` pixels spanning -1 to 1."""
-    step = 2.0 * extent / scale / (extent - 1) if extent > 1 else 0.0
-    return (-extent / scale + (start + np.arange(count)) * step).astype(np.float32)
+    """``count`` ramp coordinates from pixel ``start``, ``extent`` pixels spanning -1 to 1.
+
+    A pixel takes the ramp's value at its left or top edge, as in Photoshop.
+    """
+    step = 2.0 / scale
+    return ((start - extent / 2.0 + np.arange(count)) * step).astype(np.float32)
 
 
 def _make_linear_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
