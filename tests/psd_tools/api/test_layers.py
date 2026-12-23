@@ -1,3 +1,4 @@
+import io
 import logging
 from pathlib import Path
 from typing import Any
@@ -1428,6 +1429,29 @@ def test_lock_layer(pixel_layer: PixelLayer) -> None:
     assert locks is not None
 
     assert locks.complete
+
+
+@pytest.mark.parametrize("flags", [ProtectedFlags.POSITION, ProtectedFlags.COMPLETE])
+@pytest.mark.parametrize("kind", ["pixel", "group"])
+def test_lock_layer_without_lock_block(kind: str, flags: ProtectedFlags) -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(4, 4))
+    layer = (
+        psdimage.create_pixel_layer(Image.new("RGB", (4, 4)))
+        if kind == "pixel"
+        else psdimage.create_group()
+    )
+    assert layer.locks is None
+
+    layer.lock(flags)
+
+    assert layer.locks is not None
+    assert layer.locks.value == flags
+    buffer = io.BytesIO()
+    psdimage.save(buffer)
+    buffer.seek(0)
+    locks = PSDImage.open(buffer)[0].locks
+    assert locks is not None
+    assert locks.value == flags
 
 
 def test_group_copy_between_psdimages() -> None:
