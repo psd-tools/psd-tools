@@ -641,6 +641,27 @@ def test_create_mask_round_trip(tmp_path: Any) -> None:
     assert mask_pil.tobytes() == mask_img.tobytes()
 
 
+def test_create_mask_on_new_group_round_trip(tmp_path: Path) -> None:
+    psd = PSDImage.new("RGB", (8, 8))
+    group = psd.create_group(name="group")
+    group.create_pixel_layer(Image.new("RGB", (8, 8), (200, 30, 60)), name="child")
+    group.create_mask(Image.new("L", (6, 4), 128), top=1, left=2)
+
+    path = tmp_path / "group_mask.psd"
+    psd.save(path)
+    saved = PSDImage.open(path)[0]
+
+    assert isinstance(saved, Group)
+    assert saved.mask is not None
+    assert saved.mask.bbox == (2, 1, 8, 5)
+    mask_image = saved.mask.topil()
+    assert mask_image is not None
+    assert mask_image.getextrema() == (128, 128)
+    child_image = saved[0].topil()
+    assert child_image is not None
+    assert child_image.convert("RGB").getpixel((0, 0)) == (200, 30, 60)
+
+
 def test_remove_mask() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(30, 30))
     layer = psdimage.create_pixel_layer(Image.new("RGB", (30, 30)))

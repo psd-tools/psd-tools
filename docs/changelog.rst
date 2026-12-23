@@ -12,6 +12,8 @@ Changelog
   ``gray_to_cmyk`` in ``psd_tools.color_convert`` now clamp out-of-range and
   non-finite inputs to ``[0, 1]`` (NaN maps to ``0.0``), matching the HSB/Lab
   conversions, instead of returning components outside that range. (#1358)
+- [fix] Adding a mask to a group made with ``create_group()`` or ``Group.new()`` no longer
+  saves a corrupt file. (#1360)
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)

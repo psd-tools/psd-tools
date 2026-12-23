@@ -2769,10 +2769,12 @@ class Group(GroupMixin, Layer):
             ChannelInfo(id=i - 1, length=2) for i in range(4)
         ]
 
+        # One list per record: adding a mask to the group appends to its own.
         channels = ChannelDataList()
+        bounding_channels = ChannelDataList()
         for _ in range(4):  # TODO: Check the number of channels needed
             channels.append(ChannelData(compression=Compression.RAW, data=b""))
-        bounding_channels = channels
+            bounding_channels.append(ChannelData(compression=Compression.RAW, data=b""))
 
         group = cls(parent, record, channels)
         group._set_bounding_records(bounding_record, bounding_channels)
