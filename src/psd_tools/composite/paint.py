@@ -392,6 +392,9 @@ def _pattern_anchor(
     return x, y, x, y
 
 
+_MIN_PATTERN_SCALE = 0.01
+
+
 def _sample_axis(
     src: np.ndarray,
     axis: int,
@@ -404,16 +407,20 @@ def _sample_axis(
     """
     Sample ``src`` tiled along ``axis`` at ``scale``, for ``count`` pixels from ``origin``.
 
-    The tiling starts at ``anchor``. Photoshop reads a pattern bilinearly above
-    half size and averages the source span a pixel covers at or below it;
-    ``average`` averages at any scale.
+    The tiling starts at ``anchor``. As Photoshop does, average blocks of
+    :py:func:`_block_size` texels, counted from the anchor over the repeated
+    tile, then read bilinearly between them. ``average`` averages the span each
+    pixel covers instead.
     """
     size = src.shape[axis]
-    offset = origin - math.fmod(float(anchor), size * scale)
-    at = np.mod((np.arange(count) + offset) / scale, size)
+    block = 1 if average else _block_size(scale)
+    # Blocks need not divide a tile, so they repeat only after several.
+    tiles = block // math.gcd(size, block)
+    offset = origin - math.fmod(float(anchor), size * scale * tiles)
+    at = np.mod((np.arange(count) + offset) / scale, size * tiles)
     shape = [1] * src.ndim
     shape[axis] = -1
-    if scale > 0.5 and not average:
+    if block == 1 and not average:
         first = np.floor(at)
         weight = (at - first).astype(np.float32).reshape(shape)
         index = first.astype(np.intp)
@@ -435,8 +442,26 @@ def _sample_axis(
         high = np.take(cumulative, index + 1, axis=axis)
         return whole.reshape(shape) * total + low + part * (high - low)
 
-    span = 1.0 / scale
-    return ((integral(at + span) - integral(at)) / span).astype(np.float32)
+    def mean(x: np.ndarray, span: float) -> np.ndarray:
+        return (integral(x + span) - integral(x)) / span
+
+    if average:
+        return mean(at, 1.0 / scale).astype(np.float32)
+    first = np.floor(at / block)
+    weight = (at / block - first).reshape(shape)
+    low = mean(first * block, block)
+    return (low + (mean((first + 1) * block, block) - low) * weight).astype(np.float32)
+
+
+def _block_size(scale: float) -> int:
+    """Texels Photoshop averages before interpolating: a power of two.
+
+    It brings ``scale`` times the block above one half.
+    """
+    block = 1
+    while scale * block * 2 <= 1.0 + 1e-9:
+        block *= 2
+    return block
 
 
 def _prefilter_count(size: int, scale: float) -> int:
@@ -627,8 +652,13 @@ def draw_pattern_fill(
     if not math.isfinite(angle):
         raise _UnreadableDescriptor("Pattern angle is not finite.")
     angle %= 360
-    # A pattern is never drawn smaller than a pixel a tile.
-    scales = [max(scale, 1.0 / size) for size in panel.shape[:2]]
+    # A rotated tile is never drawn smaller than a pixel; an upright one stops at
+    # Photoshop's smallest scale.
+    scales = (
+        [max(scale, 1.0 / size) for size in panel.shape[:2]]
+        if angle
+        else [max(scale, _MIN_PATTERN_SCALE)] * 2
+    )
     if height <= 0 or width <= 0:
         pixels = np.zeros((max(height, 0), max(width, 0), panel.shape[2]), np.float32)
     else:
