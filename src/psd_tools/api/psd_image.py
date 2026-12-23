@@ -56,7 +56,7 @@ from collections.abc import Callable, Sequence
 from typing import IO, Any, Literal, Self
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
 from psd_tools.api._deprecation import deprecated_alias
@@ -235,6 +235,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
         image_data = ImageData(compression=compression)
+        if image.mode == "CMYK":
+            image = ImageChops.invert(image)
         # A bitmap channel is the complement of PIL mode "1". ``encode_channel``
         # is the depth-1 writer the other paths use.
         if header.depth == 1:
