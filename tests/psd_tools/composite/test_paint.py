@@ -1279,7 +1279,7 @@ def test_rotated_pattern_wraps_around_its_anchor(angle: int) -> None:
     )
 
 
-# A 30x22 noise tile below half scale, where a tile does not split into whole
+# A 30x22 noise tile below half scale; at 20% it does not split into whole
 # blocks. Photoshop's preview is the expectation.
 @pytest.mark.parametrize(
     "name, cell",
