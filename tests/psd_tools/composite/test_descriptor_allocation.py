@@ -204,6 +204,24 @@ def test_the_sampling_estimate_covers_its_traced_peak(
         assert peak <= paint._sample_peak_bytes(panel, 1000, 1200)
 
 
+@pytest.mark.parametrize("scale", [0.4, 0.75, 0.999, 2.0])
+@pytest.mark.parametrize("height, width", [(1, 20000), (256, 256)])
+def test_the_rotated_estimate_covers_its_resampling(
+    scale: float, height: int, width: int
+) -> None:
+    """One wide row holds the taps; a small viewport, the shrunk tile."""
+    tile = np.zeros((512, 512, 4), dtype=np.float32)
+    scales = [scale, scale]
+    tracemalloc.start()
+    try:
+        paint._sample_rotated(tile, (0, 0, width, height), (0, 0), scales, 30)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # The tile is already held when the trace starts.
+    assert peak + tile.nbytes <= paint._rotated_peak_bytes(tile, scales, height, width)
+
+
 def test_the_sampled_pattern_is_checked_at_the_viewport() -> None:
     psd, desc, _ = _pattern()
     panel = _panel(psd, desc)

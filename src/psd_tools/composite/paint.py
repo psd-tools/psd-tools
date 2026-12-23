@@ -473,6 +473,63 @@ def _prefilter_count(size: int, scale: float) -> int:
     return max(1, math.ceil(size * scale - 1e-9))
 
 
+def _keys(x: np.ndarray, a: float) -> np.ndarray:
+    """Keys' cubic convolution kernel."""
+    x = np.abs(x)
+    near = ((a + 2) * x - (a + 3)) * x * x + 1
+    far = a * (((x - 5) * x + 8) * x - 4)
+    return np.where(x < 1, near, np.where(x < 2, far, 0.0))
+
+
+def _smoother(x: np.ndarray) -> np.ndarray:
+    """Photoshop's enlarging kernel: :py:func:`_keys` at -1 averaged over a texel."""
+
+    def area(t: np.ndarray) -> np.ndarray:
+        u = np.minimum(np.abs(t), 2.0)
+        near = ((u / 4 - 2 / 3) * u * u + 1) * u
+        far = (((-u / 4 + 5 / 3) * u - 4) * u + 4) * u - 5 / 6
+        return np.copysign(np.where(u < 1, near, far), t)
+
+    return area(x + 0.5) - area(x - 0.5)
+
+
+def _reduce_axis(
+    src: np.ndarray,
+    axis: int,
+    count: int,
+    scale: float,
+    bounds: tuple[np.ndarray, np.ndarray],
+) -> np.ndarray:
+    """
+    Resample a periodic ``src`` down to ``count`` samples along ``axis``.
+
+    This is Photoshop's reducing filter, which sharpens more the further
+    ``scale``, below 1, is from 1, down to 0.5. The result is clipped to ``bounds``.
+    """
+    size = src.shape[axis]
+    # Sized by ``scale``, as ``count`` rounds up and a tiny tile would not be
+    # filtered; slightly narrower than the reduction alone would make it.
+    stretch = scale * 20 / 21
+    centre = (np.arange(count) + 0.5) * size / count - 0.5
+    first = np.floor(centre - 2 / stretch).astype(np.intp) + 1
+    index = first[:, None] + np.arange(math.ceil(4 / stretch))
+    weight = _keys(
+        (index - centre[:, None]) * stretch, -1 - 1.6 * (1 - max(scale, 0.5))
+    )
+    weight /= weight.sum(axis=1, keepdims=True)
+    shape = [1] * src.ndim
+    shape[axis] = -1
+    result = np.zeros(
+        (*src.shape[:axis], count, *src.shape[axis + 1 :]), dtype=np.float32
+    )
+    for tap in range(index.shape[1]):
+        texels = np.take(src, index[:, tap] % size, axis=axis)
+        texels *= weight[:, tap].astype(np.float32).reshape(shape)
+        result += texels
+        del texels  # before the next tap is allocated
+    return np.clip(result, *bounds, out=result)
+
+
 def _sample_rotated(
     panel: np.ndarray,
     viewport: tuple[int, int, int, int],
@@ -480,19 +537,40 @@ def _sample_rotated(
     scales: list[float],
     angle: float,
 ) -> np.ndarray:
-    """Map pixel centres back into the repeating tile about its phased origin."""
-    # At small scales, average one period before interpolating. Keep the
-    # period exact even when its size in destination pixels is fractional.
-    sy, sx = scales
-    for axis, scale in enumerate(scales):
-        if scale <= 0.5:
-            size = panel.shape[axis]
-            count = _prefilter_count(size, scale)
-            panel = _sample_axis(panel, axis, 0, count, 0, count / size, True)
-            if axis == 0:
-                sy = scale * size / count
-            else:
-                sx = scale * size / count
+    """
+    Map pixel centres back into the repeating tile about its phased origin.
+
+    As Photoshop does, shrink the tile before interpolating bilinearly, or
+    interpolate with :py:func:`_smoother` to enlarge it.
+    """
+    # Keep the period exact even when its size in destination pixels is fractional.
+    sizes = panel.shape[:2]
+    blocks = [_block_size(scale) for scale in scales]
+    # The filters overshoot; 32-bit colour outside [0, 1] widens what is kept.
+    bounds = (
+        (
+            np.fmin(np.fmin.reduce(panel, axis=(0, 1)), 0),
+            np.fmax(np.fmax.reduce(panel, axis=(0, 1)), 1),
+        )
+        if any(scale != 1 for scale in scales)
+        else (panel, panel)  # unused: at 100% nothing is filtered
+    )
+    for axis, block in enumerate(blocks):
+        if block > 1:
+            count = math.ceil(sizes[axis] / block)
+            panel = _sample_axis(panel, axis, 0, count, 0, count / sizes[axis], True)
+    # Across the tile first: the clip between the passes makes the order show.
+    for axis in (1, 0):
+        # The box pass rounds its count up, so the block can overstate what is left.
+        residual = scales[axis] * sizes[axis] / panel.shape[axis]
+        if residual < 1 - 1e-9:
+            count = _prefilter_count(sizes[axis], scales[axis])
+            panel = _reduce_axis(panel, axis, count, residual, bounds)
+    sy, sx = (
+        scale * size / count if scale < 1 else scale
+        for scale, size, count in zip(scales, sizes, panel.shape[:2], strict=True)
+    )
+    enlarge = max(scales) > 1
 
     left, top, right, bottom = viewport
     height, width, channels = panel.shape
@@ -525,6 +603,9 @@ def _sample_rotated(
         u = ((c * x - s * y) / sx - shift_u - 0.5) % width
         v = ((s * x + c * y) / sy - shift_v - 0.5) % height
         i, j = u.astype(np.intp), v.astype(np.intp)
+        if enlarge:
+            _smooth_row(panel, u - i, v - j, i, j, bounds, dest)
+            continue
         dx = (u - i).astype(np.float32)[:, None]
         dy = (v - j).astype(np.float32)[:, None]
         i, j = i % width, j % height
@@ -533,6 +614,36 @@ def _sample_rotated(
         lower = panel[j1, i] * (1 - dx) + panel[j1, i1] * dx
         dest[:] = upper + (lower - upper) * dy
     return pixels
+
+
+def _smooth_row(
+    panel: np.ndarray,
+    dx: np.ndarray,
+    dy: np.ndarray,
+    i: np.ndarray,
+    j: np.ndarray,
+    bounds: tuple[np.ndarray, np.ndarray],
+    dest: np.ndarray,
+) -> None:
+    """Write into ``dest`` the taps of :py:func:`_smoother` around (i + dx, j + dy)."""
+    height, width = panel.shape[:2]
+    # Its support of five texels starts two or three below, by the half.
+    i = i - 2 + (dx > 0.5)
+    j = j - 2 + (dy > 0.5)
+    dx = dx + 2 - (dx > 0.5)
+    dy = dy + 2 - (dy > 0.5)
+    columns = [(i + a) % width for a in range(5)]
+    across = [_smoother(dx - a).astype(np.float32)[:, None] for a in range(5)]
+    dest[:] = 0
+    for b in range(5):
+        rows = (j + b) % height
+        line = np.zeros_like(dest)
+        for column, weight in zip(columns, across, strict=True):
+            line += panel[rows, column] * weight
+        np.clip(line, *bounds, out=line)
+        line *= _smoother(dy - b).astype(np.float32)[:, None]
+        dest += line
+    np.clip(dest, *bounds, out=dest)
 
 
 def _sample_peak_bytes(panel: np.ndarray, height: int, width: int) -> int:
@@ -556,36 +667,51 @@ def _rotated_peak_bytes(
     """What :py:func:`_sample_rotated` holds at its peak over a ``height`` x ``width`` viewport."""
     channels = panel.shape[2]
     wide = np.dtype(np.float64).itemsize
+    sizes = panel.shape[:2]
+    shape = list(sizes)
     held = panel.nbytes  # the caller's panel stays alive throughout
-    shape = [panel.shape[0], panel.shape[1]]
     peak = held
-    for axis, scale in enumerate(scales):
-        if scale > 0.5:
+    current = 0  # the shrunk tile so far, apart from the caller's panel
+    blocks = [_block_size(scale) for scale in scales]
+    for axis, block in enumerate(blocks):
+        if block == 1:
             continue
-        reduced = list(shape)
-        reduced[axis] = _prefilter_count(shape[axis], scale)
+        count = math.ceil(sizes[axis] / block)
         source = shape[0] * shape[1] * channels
-        result = reduced[0] * reduced[1] * channels
+        shape[axis] = count
+        result = shape[0] * shape[1] * channels
         peak = max(
             peak,
             held
-            + (source * 4 if axis else 0)  # the first pass's result is this one's input
+            + current
             + source * wide * 2  # the cumulative sums and their padded copy
             + 7 * result * wide  # integral()'s temporaries
             + result * 4
-            + 16 * reduced[axis] * wide,
+            + 16 * count * wide,
         )
-        shape = reduced
-    reduced_bytes = shape[0] * shape[1] * channels * 4
-    row = (
-        12 * width * wide + 12 * width * channels * 4
-    )  # one row's coordinates and taps
-    final = (
-        held
-        + (reduced_bytes if shape != list(panel.shape[:2]) else 0)
-        + height * width * channels * 4
-        + row
-    )
+        current = result * 4
+    for axis in (1, 0):
+        residual = scales[axis] * sizes[axis] / shape[axis]
+        if residual >= 1 - 1e-9:
+            continue
+        count = _prefilter_count(sizes[axis], scales[axis])
+        taps = math.ceil(4 / (residual * 20 / 21))
+        shape[axis] = count
+        result = shape[0] * shape[1] * channels
+        peak = max(
+            peak,
+            held
+            + current
+            + 2 * result * 4  # the output and one tap
+            + 7 * count * taps * wide,  # indices, weights and the kernel's own
+        )
+        current = result * 4
+    # One row's coordinates, indices and taps.
+    if max(scales) > 1:
+        row = width * (30 * wide + 3 * channels * 4)
+    else:
+        row = 12 * width * wide + 12 * width * channels * 4
+    final = held + current + height * width * channels * 4 + row
     return max(peak, final)
 
 
