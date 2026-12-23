@@ -14,6 +14,8 @@ Changelog
 - [fix] Unrotated pattern fills, overlays and strokes scaled to 50% or less now average and
   interpolate as Photoshop does, so they render differently. They are no longer held at one
   pixel per tile. (#1362, #1364)
+- [fix] ``PSDImage.frompil()`` no longer inverts the colours of a ``CMYK`` image. Code that
+  inverts the image first to work around this must stop doing so. (#1368)
 - [fix] ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and ``create_group()``
   accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
   ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
