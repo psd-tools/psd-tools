@@ -775,7 +775,7 @@ def _document_backdrop(
     way through to transparency instead.
 
     Returns None when the document has no Background layer, or ``layer_filter``
-    excludes it, in which case the knockout falls back to the compositor' own
+    excludes it, in which case the knockout falls back to the compositor's own
     initial backdrop.
     """
     if psd is None or len(psd) == 0:
