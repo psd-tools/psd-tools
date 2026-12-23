@@ -1312,6 +1312,9 @@ def test_a_pattern_is_averaged_in_blocks_over_the_repeated_tile() -> None:
     assert np.allclose(halved[0, :, 0], [1.5, 3.0, 4.5, 1.5])
     before = paint._sample_axis(ramp, 1, -3, 4, 0, 0.5)
     assert np.allclose(before[0, :, 0], halved[0, [0, 1, 2, 0], 0])
+    # An anchor one tile along is not a whole number of blocks along.
+    moved = paint._sample_axis(ramp, 1, 0, 4, 1.5, 0.5)
+    assert np.allclose(moved[0, :, 0], [3.75, 3.0, 2.25, 3.75])
 
 
 def test_a_pattern_is_read_between_blocks_below_half_scale() -> None:
