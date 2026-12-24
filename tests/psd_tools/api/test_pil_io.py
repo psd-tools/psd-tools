@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
         "CMYKA",
         "LAB",
         "1",
+        "P",
     ],
 )
 def test_get_color_mode(mode: str) -> None:

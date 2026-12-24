@@ -53,7 +53,7 @@ group-like behavior for accessing child layers.
 import logging
 import os
 from collections.abc import Callable, Sequence
-from typing import IO, Any, Literal, Self
+from typing import IO, Any, Literal, Self, cast
 
 import numpy as np
 from PIL import Image, ImageChops
@@ -156,6 +156,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         size: tuple[int, int],
         color: ColorInput = 0,
         depth: Literal[1, 8, 16, 32] | None = None,
+        palette: Sequence[int] | None = None,
         **kwargs: Any,
     ) -> Self:
         """
@@ -163,17 +164,23 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :param mode: The color mode to use for the new image.
         :param size: A tuple containing (width, height) in pixels.
-        :param color: What color to use for the image. Default is black.
+        :param color: What color to use for the image. Default is 0, which is
+            black except in an indexed document, where it is the first palette
+            entry.
             Accepts a single integer (0-255 for 8-bit, 0 or 1 at depth 1)
             or float in the [0.0, 1.0] range, or a sequence of per-channel
             values using the same ranges (e.g., 3 values for ``"RGB"``, 4 for
             ``"CMYK"``). Mixed int/float sequences are allowed. The color
             is used both as the initial image data fill and as the
             :py:attr:`~PSDImage.background_color` compositing backdrop
-            when saving.
+            when saving. In an indexed document it is an index into the
+            palette.
         :param depth: Bit depth, or ``None`` to select 1 for mode ``"1"`` and
-            8 otherwise. Mode ``"1"`` accepts only 1; every other mode accepts
-            8, 16 or 32.
+            8 otherwise. Mode ``"1"`` accepts only 1, ``"P"`` only 8; every
+            other mode accepts 8, 16 or 32.
+        :param palette: Colors of an indexed document, mode ``"P"``, as up to
+            256 interleaved RGB entries with values in 0-255. Default is a
+            gray ramp, in which each index is its own gray level.
         :return: A :py:class:`~psd_tools.PSDImage` object.
 
         .. note::
@@ -192,6 +199,14 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         expected_channels = color_channels(header.color_mode, header.channels)
         if isinstance(color, Sequence) and len(color) > expected_channels:
             bg_input = tuple(color[:expected_channels])
+        color_mode_data = ColorModeData(HDRT_DEFAULT if header.depth == 32 else b"")
+        if header.color_mode == ColorMode.INDEXED:
+            if palette is None:
+                palette = [level for level in range(256) for _ in range(3)]
+            color_mode_data = ColorModeData.from_palette(palette)
+            bg_input = _palette_color(color, color_mode_data)
+        elif palette is not None:
+            raise ValueError(f"Mode {mode} has no palette")
         bg_color = normalize_color(
             bg_input, header.depth, header.color_mode, expected_channels
         )
@@ -201,9 +216,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         psdimage = cls(
             PSD(
                 header=header,
-                color_mode_data=ColorModeData(
-                    HDRT_DEFAULT if header.depth == 32 else b""
-                ),
+                color_mode_data=color_mode_data,
                 image_data=image_data,
                 image_resources=ImageResources.new(),
             )
@@ -224,12 +237,14 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         The color of an ``RGBA`` or ``LA`` image is stored composited over
         white, as :py:meth:`fromarray` stores it.
 
-        :param image: PIL Image object.
+        :param image: PIL Image object. The palette of a mode ``"P"`` image is
+            kept, but not its transparent color.
         :param compression: ImageData compression option. See
             :py:class:`~psd_tools.constants.Compression`.
         :param color: Background color for the compositing backdrop when
             saving. Accepts the same types as
-            :py:meth:`~PSDImage.new` ``color``. When set,
+            :py:meth:`~PSDImage.new` ``color``, a palette index for mode ``"P"``
+            included. When set,
             :py:meth:`~PSDImage.save` will composite layers against an
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
@@ -250,14 +265,20 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         else:
             planes = [channel.tobytes() for channel in image.split()]
         image_data.set_data(planes, header)
+        color_mode_data = ColorModeData()
+        if header.color_mode == ColorMode.INDEXED:
+            color_mode_data = ColorModeData.from_palette(image.getpalette() or ())
         psdimage = cls(
             PSD(
                 header=header,
+                color_mode_data=color_mode_data,
                 image_data=image_data,
                 image_resources=ImageResources.new(),
             )
         )
         if color is not None:
+            if header.color_mode == ColorMode.INDEXED:
+                color = _palette_color(color, color_mode_data)
             psdimage.background_color = color
         return psdimage
 
@@ -310,9 +331,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                 depth = {np.dtype(np.uint8): 8, np.dtype(np.uint16): 16}.get(
                     array.dtype, 32
                 )  # type: ignore[assignment]
-        header = cls._make_header(mode, (width, height), depth)
-        if header.color_mode == ColorMode.INDEXED:
+        if pil_io.get_color_mode(mode) == ColorMode.INDEXED:
             raise ValueError("An indexed document stores palette indices, not colors")
+        header = cls._make_header(mode, (width, height), depth)
         if channels != header.channels:
             raise ValueError(
                 f"Expected {header.channels} channels for mode {mode}, got {channels}"
@@ -1047,6 +1068,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             depth = 1
         elif depth is None:
             depth = 8
+        elif color_mode == ColorMode.INDEXED and depth != 8:
+            raise ValueError(f"Invalid depth: {depth}. Must be 8")
         elif depth not in (8, 16, 32):
             raise ValueError(f"Invalid depth: {depth}. Must be 8, 16, or 32")
         if size[0] > 300000:
@@ -1058,6 +1081,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             logger.debug("Width or height larger than 30,000 pixels")
             version = 2
         alpha = mode.upper().endswith("A")
+        if alpha and color_mode == ColorMode.INDEXED:
+            raise ValueError("An indexed document has no transparency channel")
         channels = ColorMode.channels(color_mode, alpha)
         return FileHeader(
             version=version,
@@ -1251,6 +1276,17 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         # Flag as updated.
         self.mark_updated()
+
+
+def _palette_color(color: ColorInput, table: ColorModeData) -> ColorInput:
+    """Return the palette entry that an index names, or any other *color* as is."""
+    index = color
+    if isinstance(index, Sequence) and len(index) == 1:
+        index = index[0]
+    if not isinstance(index, (int, float)):
+        return color
+    start = 3 * cast(int, denormalize_color(index, 8))
+    return tuple(table.interleave()[start : start + 3])
 
 
 def _build_record_tree(

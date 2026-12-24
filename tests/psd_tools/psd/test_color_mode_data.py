@@ -106,3 +106,19 @@ def test_interleave_rejects_a_short_color_table(size: int) -> None:
 def test_interleave_reads_three_planes() -> None:
     table = bytes([1] * 256 + [2] * 256 + [3] * 256)
     assert ColorModeData(table).interleave() == b"\x01\x02\x03" * 256
+
+
+def test_from_palette_is_the_inverse_of_interleave() -> None:
+    data = ColorModeData(INDEX_COLOR_DATA)
+    assert ColorModeData.from_palette(data.interleave()) == data
+
+
+def test_from_palette_pads_a_short_palette_with_black() -> None:
+    table = ColorModeData.from_palette([1, 2, 3]).interleave()
+    assert table == b"\x01\x02\x03" + b"\x00" * 765
+
+
+@pytest.mark.parametrize("palette", [[1, 2], [0] * 771, [256, 0, 0]])
+def test_from_palette_rejects_an_invalid_palette(palette: list[int]) -> None:
+    with pytest.raises(ValueError):
+        ColorModeData.from_palette(palette)

@@ -1,6 +1,7 @@
 import io
 import logging
 import pprint
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import patch
@@ -1114,6 +1115,73 @@ def test_new_multichannel_accepts_a_sequence() -> None:
 
     # A scalar keeps working.
     assert PSDImage.new("MULTICHANNEL", (4, 4), color=0.5).background_color == 0.5
+
+
+@pytest.mark.parametrize("colors", [5, 256])
+def test_frompil_keeps_the_palette(colors: int) -> None:
+    """A mode "P" image keeps its indices and colors, also with a short palette."""
+    image = Image.radial_gradient("L").convert("RGB").quantize(colors)
+    buffer = io.BytesIO()
+    PSDImage.frompil(image).save(buffer)
+    buffer.seek(0)
+    result = PSDImage.open(buffer).topil()
+    assert result is not None
+    assert result.mode == "P"
+    assert result.tobytes() == image.tobytes()
+    assert result.convert("RGB").tobytes() == image.convert("RGB").tobytes()
+
+
+def test_frompil_round_trips_an_indexed_document() -> None:
+    psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
+    image = psd.topil()
+    assert image is not None
+    created = PSDImage.frompil(image)
+    assert created.low_level.color_mode_data == psd.low_level.color_mode_data
+    assert np.array_equal(created.numpy(), psd.numpy())
+
+
+@pytest.mark.parametrize("color", [1, (1,), [1]])
+def test_new_indexed_takes_an_index_as_color(color: int | Sequence[int]) -> None:
+    psd = PSDImage.new("P", (4, 4), color=color, palette=[255, 0, 0, 0, 51, 255])
+    assert psd.background_color == (0.0, 0.2, 1.0)
+
+    # save() then renders the image data again, from the background color.
+    psd.mark_updated()
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    buffer.seek(0)
+    image = PSDImage.open(buffer).topil()
+    assert image is not None
+    assert image.convert("RGB").getpixel((0, 0)) == (0, 51, 255)
+
+
+@pytest.mark.parametrize("color", [1, (1,)])
+def test_frompil_indexed_takes_an_index_as_color(color: int | Sequence[int]) -> None:
+    image = Image.new("P", (4, 4))
+    image.putpalette([255, 0, 0, 0, 51, 255])
+    assert PSDImage.frompil(image, color=color).background_color == (0.0, 0.2, 1.0)
+
+
+def test_new_indexed_defaults_to_a_gray_ramp() -> None:
+    image = PSDImage.new("INDEXED", (4, 4), color=128).topil()
+    assert image is not None
+    assert image.convert("RGB").getpixel((0, 0)) == (128, 128, 128)
+
+
+@pytest.mark.parametrize(
+    "mode, kwargs, match",
+    [
+        ("P", {"depth": 16}, "Must be 8"),
+        ("INDEXED", {"depth": 32}, "Must be 8"),
+        ("PA", {}, "no transparency channel"),
+        ("RGB", {"palette": [0, 0, 0]}, "no palette"),
+    ],
+)
+def test_new_rejects_invalid_indexed_options(
+    mode: str, kwargs: dict, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        PSDImage.new(mode, (4, 4), **kwargs)
 
 
 @pytest.mark.parametrize("depth, hdrt", [(8, False), (16, False), (32, True)])
