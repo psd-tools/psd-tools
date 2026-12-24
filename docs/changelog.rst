@@ -5,13 +5,22 @@ Changelog
 -------------------
 
 - [fix] Pixel layers imported from PIL images preserve keyed transparency and
-  palette alpha, including partial transparency in palette PNGs.
+  palette alpha, including partial transparency in palette PNGs. (#1371)
+- [fix] ``PSDImage.frompil()`` now stores ``RGBA`` and ``LA`` color composited over white, as
+  the file format expects. Partly transparent pixels read back with less precision as alpha
+  drops. (#1369, #1370)
+- [fix] ``ProtectedSetting.complete`` is now ``True`` when other lock flags are set along
+  with ``COMPLETE``, as Photoshop reads it. (#1373)
+- [fix] ``Layer.lock()`` now locks a layer that has no lock setting yet, such as one made with
+  ``create_pixel_layer()`` or ``create_group()``. The first call had no effect. (#1367)
 - [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
   as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
   closely; other angles remain approximate. (#1363)
 - [fix] Unrotated pattern fills, overlays and strokes scaled to 50% or less now average and
   interpolate as Photoshop does, so they render differently. They are no longer held at one
   pixel per tile. (#1362, #1364)
+- [fix] ``PSDImage.frompil()`` no longer inverts the colours of a ``CMYK`` image. Code that
+  inverts the image first to work around this must stop doing so. (#1368)
 - [fix] ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and ``create_group()``
   accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
   ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
@@ -22,6 +31,9 @@ Changelog
   conversions, instead of returning components outside that range. (#1358)
 - [fix] Adding a mask to a group made with ``create_group()`` or ``Group.new()`` no longer
   saves a corrupt file. (#1360)
+- [fix] ``create_mask()`` and ``create_mask_from_array()`` on a group, artboard or shape layer
+  now place the mask at the layer's top left by default, as documented, instead of at the
+  document origin. (#1366)
 - [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
   ``Smooth``), readable and settable.
   (#1345, #1351)
