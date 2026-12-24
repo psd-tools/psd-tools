@@ -628,6 +628,33 @@ def test_frompil_transparency_without_alpha_band(mode: str, tmp_path: Path) -> N
     assert pixels.tobytes() == expected
 
 
+def test_frompil_keyed_gray_keeps_cmyk_colors() -> None:
+    image = Image.new("L", (1, 1), 60)
+    image.info["transparency"] = 60
+    layer = PSDImage.new("CMYK", image.size).create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert pixels.getpixel((0, 0)) == image.convert("CMYK").getpixel((0, 0))
+
+
+def test_frompil_transparency_keeps_palette_indices(tmp_path: Path) -> None:
+    psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
+    image = Image.frombytes("P", (2, 1), bytes((0, 1)))
+    image.putpalette(bytes((200, 30, 30, 30, 200, 30)))
+    image.info["transparency"] = 0
+    psd.create_pixel_layer(image)
+    path = tmp_path / "indexed-layer.psd"
+    psd.save(path)
+    layer = PSDImage.open(path)[-1]
+    indices = layer.numpy("color")
+    assert indices is not None
+    assert (indices * 255).round().tolist() == [[[0], [1]]]
+    assert layer.mask is not None
+    mask = layer.mask.topil()
+    assert mask is not None
+    assert mask.tobytes() == bytes((0, 255))
+
+
 def test_frompil_rgba_psd_no_mask() -> None:
     # Issue #607: RGBA-mode PSD should store alpha as transparency channel,
     # not as an extra USER_LAYER_MASK.
