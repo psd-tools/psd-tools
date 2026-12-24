@@ -170,6 +170,13 @@ def test_string(fixture: bytes) -> None:
     check_read_write(String, fixture)
 
 
+@pytest.mark.parametrize("value", ["abc\\", "\u015c", "\u4e5c", "\\)", "("])
+def test_string_escape_in_engine_data(value: str) -> None:
+    data = EngineData()
+    data["Text"] = String(value)
+    assert EngineData.frombytes(data.tobytes())["Text"] == String(value)
+
+
 def test_engine_data_property_without_a_value_raises_value_error() -> None:
     with pytest.raises(ValueError):
         EngineData2.frombytes(b"<< /A")
