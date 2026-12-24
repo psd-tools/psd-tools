@@ -260,32 +260,37 @@ def test_a_gradient_line_matches_photoshop(
     assert np.abs(drawn - reference).max() <= 1.1
 
 
-@pytest.mark.parametrize(
-    ("size", "angle", "scale", "offset", "middle", "half"),
-    [
-        ((31, 11), 123, 75, (0, 0), (15, 5), (-2, -4)),
-        ((19, 13), -27, 60, (0, 0), (9, 6), (5, 2)),
-        ((19, 13), -27, 60, (11, 13), (11, 8), (5, 2)),
-        ((27, 21), -71, 75, (11, 13), (16, 13), (2, 7)),
-        ((39, 27), -117, 60, (9, 9), (23, 15), (-4, 8)),
-    ],
+SCALED_LINES = (
+    "31x11-123-scale75",
+    "19x13--27-scale60",
+    "19x13--27-scale60-offset",
+    "27x21--71-scale75",
+    "27x21--71-scale75-offset",
+    "39x27--117-scale60",
+    "39x27--117-scale60-offset",
+    "31x11-123-scale100-offset",
+    "scale-radial",
+    "scale-angle",
+    "scale-reflected",
+    "scale-diamond",
+    "scale-offset-radial",
+    "scale-offset-reflected",
+    "scale-offset-angle",
+    "scale-offset-diamond",
+    "offset-radial",
+    "offset-angle",
+    "offset-reflected",
+    "offset-diamond",
 )
-def test_a_scaled_line_is_cut_to_whole_pixels_after_scaling(
-    size: tuple[int, int],
-    angle: int,
-    scale: int,
-    offset: tuple[int, int],
-    middle: tuple[int, int],
-    half: tuple[int, int],
-) -> None:
-    """Overlays that Photoshop draws along these lines."""
-    desc = Descriptor(classID=b"Grdn")
-    desc[b"Angl"], desc[b"Scl "] = Double(angle), Double(scale)
-    desc[b"Ofst"] = Descriptor(classID=b"Pnt ")
-    desc[b"Ofst"][b"Hrzn"], desc[b"Ofst"][b"Vrtc"] = map(Double, offset)
-    start, end = paint._gradient_line((0, 0, *size), desc, centered=False)
-    assert start == (middle[0] - half[0], middle[1] - half[1])
-    assert end == (middle[0] + half[0], middle[1] + half[1])
+
+
+@pytest.mark.parametrize("name", SCALED_LINES)
+def test_a_scaled_or_moved_line_matches_photoshop(name: str) -> None:
+    reference, drawn = _renders("effects/gradient-scaled-lines.psd")
+    doc = PSDImage.open(full_name("effects/gradient-scaled-lines.psd"))
+    layer = next(x for x in doc if x.name == name)
+    area = np.s_[layer.top : layer.bottom, layer.left : layer.right]
+    assert np.abs(drawn[area] - reference[area]).max() <= 1.1
 
 
 @pytest.mark.parametrize("toward", [-4, 4])
