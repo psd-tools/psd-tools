@@ -48,6 +48,9 @@ Changelog
 - [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
   instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
   saturated multi-colour corners are still approximate. (#1256, #1347)
+- [fix] RGB gradients in files older than the interpolation methods now ease between their
+  stops, as Photoshop's Classic does, instead of mixing linearly, so such files render
+  differently. (#1383)
 - [fix] ``TypeLayer.typesetting`` splits text containing emoji or other characters outside the
   Basic Multilingual Plane at the right places. Runs and paragraphs after such a character
   were shifted, so text was reported with a neighbouring run's style. (#1352)

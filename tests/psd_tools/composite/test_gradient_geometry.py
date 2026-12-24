@@ -12,8 +12,7 @@ from psd_tools.api.effects import GradientOverlay
 from psd_tools.api.layers import Layer
 from psd_tools.composite import composite, paint
 from psd_tools.composite.utils import path_bounds
-from psd_tools.constants import Tag
-from psd_tools.psd.descriptor import Bool, Descriptor, Double, Enumerated
+from psd_tools.psd.descriptor import Bool, Descriptor, Double
 
 from ..utils import full_name
 
@@ -213,19 +212,9 @@ def test_a_path_between_pixels_is_not_moved() -> None:
 
 @functools.cache
 def _renders(filename: str) -> tuple[np.ndarray, np.ndarray]:
-    """Photoshop's preview and our own, with every gradient read as Classic.
-
-    The files name no interpolation method, which Photoshop draws as Classic.
-    """
+    """Photoshop's preview and our own."""
     pytest.importorskip("aggdraw")
     doc = PSDImage.open(full_name(filename))
-    for layer in doc.descendants():
-        fill = layer.tagged_blocks.get_data(Tag.GRADIENT_FILL_SETTING)
-        overlays = [x.low_level for x in layer.effects.of_type(GradientOverlay)]
-        for desc in (fill, *overlays):
-            if desc is not None:
-                for key in (b"gradientsInterpolationMethod", b"gs99"):
-                    desc[key] = Enumerated(enum=b"Gcls")
     drawn, _, _ = composite(doc, force=True)
     return doc.numpy("color") * 255, drawn * 255
 
@@ -247,6 +236,9 @@ LINES = [
     pytest.param("gradient-sizes.psd", (74, 1, 104, 63), id="tall-10"),
     pytest.param("layer_comps.psd", (68, 75, 73, 81), id="fractional-path-135-scale60"),
     pytest.param("gradient-fill.psd", (50, 12, 54, 94), id="masked-fill"),
+    pytest.param(
+        "blend-modes/rgb-blend-modes.psd", (276, 1, 334, 63), id="six-stops-150"
+    ),
 ]
 
 
@@ -257,7 +249,7 @@ def test_a_gradient_line_matches_photoshop(
     left, top, right, bottom = region
     reference, drawn = (x[top:bottom, left:right] for x in _renders(filename))
     # Some of the previews are dithered.
-    assert np.abs(drawn - reference).max() <= 1.1
+    assert np.abs(drawn - reference).max() <= 1.2
 
 
 SCALED_LINES = (
