@@ -1,3 +1,4 @@
+import io
 import logging
 from pathlib import Path
 from typing import Any
@@ -639,6 +640,35 @@ def test_create_mask_round_trip(tmp_path: Any) -> None:
     mask_pil = layer2.mask.topil()
     assert mask_pil is not None
     assert mask_pil.tobytes() == mask_img.tobytes()
+
+
+def test_create_mask_on_group_defaults_to_group_position() -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(30, 30))
+    layer = psdimage.create_pixel_layer(Image.new("RGB", (6, 4)), top=10, left=5)
+    group = psdimage.create_group([layer], name="group")
+    mask = group.create_mask(Image.new("L", group.size, 255))
+    assert mask.bbox == group.bbox == (5, 10, 11, 14)
+
+
+def test_create_mask_on_artboard_defaults_to_artboard_position() -> None:
+    psdimage = PSDImage.open(full_name("artboard.psd"))
+    artboard = next(layer for layer in psdimage if isinstance(layer, Artboard))
+    mask = artboard.create_mask(Image.new("L", artboard.size, 255))
+    assert mask.bbox == artboard.bbox == (238, 77, 1154, 1061)
+
+
+def test_create_mask_on_shape_defaults_to_shape_position() -> None:
+    psdimage = PSDImage.open(full_name("vector-mask.psd"))
+    shape = next(
+        layer
+        for layer in psdimage.descendants()
+        if isinstance(layer, ShapeLayer)
+        and not layer.has_pixels()
+        and not layer.has_mask()
+        and layer.offset != (0, 0)
+    )
+    mask = shape.create_mask(Image.new("L", shape.size, 255))
+    assert mask.bbox == shape.bbox
 
 
 def test_create_mask_on_new_group_round_trip(tmp_path: Path) -> None:
@@ -1428,6 +1458,38 @@ def test_lock_layer(pixel_layer: PixelLayer) -> None:
     assert locks is not None
 
     assert locks.complete
+
+
+@pytest.mark.parametrize("flags", [ProtectedFlags.POSITION, ProtectedFlags.COMPLETE])
+@pytest.mark.parametrize("kind", ["pixel", "group"])
+def test_lock_layer_without_lock_block(kind: str, flags: ProtectedFlags) -> None:
+    psdimage = PSDImage.new(mode="RGB", size=(4, 4))
+    layer = (
+        psdimage.create_pixel_layer(Image.new("RGB", (4, 4)))
+        if kind == "pixel"
+        else psdimage.create_group()
+    )
+    assert layer.locks is None
+
+    layer.lock(flags)
+
+    assert layer.locks is not None
+    assert layer.locks.value == flags
+    buffer = io.BytesIO()
+    psdimage.save(buffer)
+    buffer.seek(0)
+    locks = PSDImage.open(buffer)[0].locks
+    assert locks is not None
+    assert locks.value == flags
+
+
+@pytest.mark.parametrize(
+    "extra", [ProtectedFlags.TRANSPARENCY, ProtectedFlags.POSITION, 0x0F]
+)
+def test_lock_complete_with_other_flags(pixel_layer: PixelLayer, extra: int) -> None:
+    pixel_layer.lock(ProtectedFlags.COMPLETE | extra)
+    assert pixel_layer.locks is not None
+    assert pixel_layer.locks.complete
 
 
 def test_group_copy_between_psdimages() -> None:

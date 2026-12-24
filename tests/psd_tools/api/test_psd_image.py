@@ -751,6 +751,22 @@ def test_save_with_float_color_grayscale(tmp_path: Path) -> None:
     assert channels[0][corner] == 255
 
 
+def test_frompil_cmyk(tmp_path: Path) -> None:
+    """The stored channels are the complement of PIL's ink values."""
+    image = Image.new("CMYK", (4, 2), (10, 20, 30, 40))
+    psdimage = PSDImage.frompil(image)
+    channels = psdimage.low_level.image_data.get_data(psdimage.low_level.header)
+    assert channels == [bytes([value]) * 8 for value in (245, 235, 225, 215)]
+
+    output = tmp_path / "frompil_cmyk.psd"
+    psdimage.save(output)
+    for document in (psdimage, PSDImage.open(output)):
+        result = document.topil()
+        assert result is not None
+        assert result.mode == "CMYK"
+        assert result.getpixel((0, 0)) == (10, 20, 30, 40)
+
+
 def test_save_with_float_color_cmyk(tmp_path: Path) -> None:
     """Save CMYK PSD with white background (no ink).
 
