@@ -20,10 +20,13 @@ class _RangeValidator:
             range_options = False
 
         if not range_options:
-            raise ValueError("'{name}' must be in range []")
+            raise ValueError(
+                f"'{attr.name}' must be in range "
+                f"[{self.minimum!r}, {self.maximum!r}], got {value!r}"
+            )
 
     def __repr__(self) -> str:
-        return f"<range_ validator with [{self.minimum!r}, {self.maximum!r}]"
+        return f"<range_ validator with [{self.minimum!r}, {self.maximum!r}]>"
 
 
 def range_(minimum: Any, maximum: Any) -> _RangeValidator:
