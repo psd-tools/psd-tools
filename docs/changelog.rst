@@ -51,9 +51,9 @@ Changelog
   (#1333, #1340, #1219)
 - [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
   blending into the second stop's colour or opacity before the edge. (#1337, #1338)
-- [fix] Gradient fills, overlays and stroke effects now span their whole box, as in Photoshop.
-  The ramp reached its last colour a pixel early, and a stroke's started a pixel outside the
-  stroke, so gradients render slightly differently. (#1254, #1375)
+- [fix] Gradient fills, overlays and stroke effects are now placed on their box as in
+  Photoshop, including odd-sized radial, angle, reflected and diamond gradients, so
+  gradients render slightly differently. (#1254, #1375)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
   Cython RLE extension cannot be built, installation warns and uses the pure-Python
   implementation; ``cibuildwheel`` release builds remain strict. (#1202)

@@ -181,6 +181,72 @@ def test_a_ramp_goes_around_a_stroke_as_in_photoshop(name: str) -> None:
         assert np.abs(drawn[side] - reference[side]).max() <= MAX_ERROR
 
 
+# Each cell of the box fixture and the levels it may be off by. The diamond fits
+# an odd-sized box only approximately.
+BOX_CASES = {
+    "odd-linear": 1,
+    "odd-angle": 1,
+    "odd-radial": 1,
+    "odd-reflected": 1,
+    "odd-diamond": 8,
+    "inside-linear": 1,
+    "inside-linear-180": 1,
+    "center-linear": 1,
+    "inside-angle": 1,
+    "outside-angle": 1,
+    "inside-linear-90": 1,
+    "inside-radial": 1,
+}
+
+
+@pytest.mark.parametrize("name", BOX_CASES)
+def test_a_ramp_is_placed_on_its_box_as_in_photoshop(name: str) -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/gradient-ramp-box.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    layer = next(x for x in psd if x.name == name)
+    left, top, right, bottom = layer.bbox
+    # The straight sides of a stroke, short of its corners; an overlay whole.
+    areas = [(slice(top, bottom), slice(left, right))]
+    if name.startswith(("inside", "center", "outside")):
+        desc = next(iter(layer.effects)).low_level
+        size = int(desc[b"Sz  "].value)
+        style = name.split("-")[0]
+        outer = {"inside": 0, "center": size // 2, "outside": size}[style]
+        inner = size - outer
+        across = slice(left + inner, right - inner)
+        down = slice(top + inner, bottom - inner)
+        areas = [
+            (slice(top - outer, top + inner), across),
+            (slice(bottom - inner, bottom + outer), across),
+            (down, slice(left - outer, left + inner)),
+            (down, slice(right - inner, right + outer)),
+        ]
+    for area in areas:
+        assert np.abs(drawn[area] - reference[area]).max() <= BOX_CASES[name]
+
+
+@pytest.mark.parametrize("style", [b"Rdl ", b"Rflc"])
+def test_a_ramp_on_a_one_pixel_high_box_matches_photoshop(style: bytes) -> None:
+    pytest.importorskip("scipy")
+    colors = [_color_stop(0, (0, 0, 0)), _color_stop(4096, (255, 255, 255))]
+    desc = Descriptor(classID=b"null")
+    desc[Key.Gradient] = Descriptor(classID=b"Grdn")
+    desc[Key.Gradient][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
+    desc[Key.Gradient][Key.Colors] = colors
+    desc[Key.Gradient][Key.Transparency] = [_opacity_stop(0, 100)]
+    desc[Key.Type] = Enumerated(typeID=b"GrdT", enum=style)
+    color, _ = paint.draw_gradient_fill((0, 0, 9, 1), ColorMode.RGB, desc)
+    assert color is not None
+    # Black at the centre and white half a box, rounded up, away from it.
+    expected = np.abs(np.arange(9) - 4) / 5
+    np.testing.assert_allclose(color[0, :, 0], expected, atol=1 / 255)
+
+
 @pytest.mark.parametrize("method", [b"Gcls", b"Perc", b"Lnr ", b"Smoo"])
 def test_every_ramp_is_budgeted_for_its_peak(method: bytes) -> None:
     pytest.importorskip("scipy")
