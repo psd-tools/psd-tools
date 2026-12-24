@@ -21,3 +21,18 @@ def test_header_from_to(fixture: bytes) -> None:
 def test_header_exception(fixture: bytes) -> None:
     with pytest.raises(ValueError):
         FileHeader.frombytes(b" " + fixture)
+
+
+def test_header_channels_limit() -> None:
+    FileHeader(channels=56)
+    with pytest.raises(ValueError, match="'channels'"):
+        FileHeader(channels=57)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_header_size_limit(version: int) -> None:
+    FileHeader(version=version, width=300000, height=300000)
+    with pytest.raises(ValueError, match="'width'"):
+        FileHeader(version=version, width=300001)
+    with pytest.raises(ValueError, match="'height'"):
+        FileHeader(version=version, height=300001)

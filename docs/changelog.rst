@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
+  raises ``ValueError``. **Backward incompatible:** these are one past the specification's
+  limits and used to be accepted. (#1386, #1389)
 - [fix] Out-of-range header, layer opacity and linked-layer version values now raise a
   ``ValueError`` naming the field, range and value. (#1382)
 - [fix] Creating a pixel layer or group in a Bitmap, Indexed or Multichannel document now
