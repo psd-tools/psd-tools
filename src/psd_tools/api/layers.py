@@ -3166,6 +3166,8 @@ class PixelLayer(Layer):
             modes that do not carry a transparency band (e.g. RGB, CMYK), the
             alpha channel is instead stored as a pixel mask
             (``USER_LAYER_MASK``).
+            The transparent color or palette alpha of an ``RGB``, ``L`` or
+            ``P`` image counts as an alpha channel.
 
         .. note::
             On a 16- or 32-bit document the layer is stored at the document's
@@ -3183,8 +3185,14 @@ class PixelLayer(Layer):
         if parent is None:
             raise ValueError("Parent cannot be None")
 
-        # Preserve original image to extract alpha for mask creation later.
+        # Materialize keyed or palette transparency for the mask. Only a mode
+        # with alpha takes its colors from the RGBA image: converting L to CMYK
+        # through RGBA moves black ink into C, M and Y.
         original_image = image
+        if image.mode in ("RGB", "L", "P") and image.has_transparency_data:
+            original_image = image.convert("RGBA")
+            if parent._psd.pil_mode.endswith("A"):
+                image = original_image
 
         # Convert 1-bit images to 8-bit grayscale
         if image.mode == "1":

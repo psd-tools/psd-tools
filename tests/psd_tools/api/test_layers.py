@@ -597,6 +597,64 @@ def test_frompil_auto_mask_from_rgba() -> None:
     assert mask_pil.getpixel((0, 0)) == 200
 
 
+@pytest.mark.parametrize("mode", ["RGB", "L", "P", "RGBA-palette"])
+def test_frompil_transparency_without_alpha_band(mode: str, tmp_path: Path) -> None:
+    if mode == "RGB":
+        image = Image.new("RGB", (3, 1), (5, 6, 7))
+        image.putpixel((1, 0), (8, 9, 10))
+        image.info["transparency"] = (5, 6, 7)
+        expected = bytes((0, 255, 0))
+    elif mode == "L":
+        image = Image.frombytes("L", (3, 1), bytes((4, 5, 6)))
+        image.info["transparency"] = 5
+        expected = bytes((255, 0, 255))
+    else:
+        image = Image.frombytes("P", (3, 1), bytes((0, 1, 2)))
+        expected = bytes((0, 128, 255))
+        if mode == "P":
+            image.putpalette(bytes(range(9)))
+            image.info["transparency"] = expected
+        else:
+            image.putpalette(bytes((1, 2, 3, 0, 4, 5, 6, 128, 7, 8, 9, 255)), "RGBA")
+
+    document = PSDImage.new("RGB", image.size)
+    document.create_pixel_layer(image)
+    path = tmp_path / "transparent-layer.psd"
+    document.save(path)
+    mask = PSDImage.open(path)[0].mask
+    assert mask is not None
+    pixels = mask.topil()
+    assert pixels is not None
+    assert pixels.tobytes() == expected
+
+
+def test_frompil_keyed_gray_keeps_cmyk_colors() -> None:
+    image = Image.new("L", (1, 1), 60)
+    image.info["transparency"] = 60
+    layer = PSDImage.new("CMYK", image.size).create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert pixels.getpixel((0, 0)) == image.convert("CMYK").getpixel((0, 0))
+
+
+def test_frompil_transparency_keeps_palette_indices(tmp_path: Path) -> None:
+    psd = PSDImage.open(full_name("colormodes/4x4_8bit_index_color.psd"))
+    image = Image.frombytes("P", (2, 1), bytes((0, 1)))
+    image.putpalette(bytes((200, 30, 30, 30, 200, 30)))
+    image.info["transparency"] = 0
+    psd.create_pixel_layer(image)
+    path = tmp_path / "indexed-layer.psd"
+    psd.save(path)
+    layer = PSDImage.open(path)[-1]
+    indices = layer.numpy("color")
+    assert indices is not None
+    assert (indices * 255).round().tolist() == [[[0], [1]]]
+    assert layer.mask is not None
+    mask = layer.mask.topil()
+    assert mask is not None
+    assert mask.tobytes() == bytes((0, 255))
+
+
 def test_frompil_rgba_psd_no_mask() -> None:
     # Issue #607: RGBA-mode PSD should store alpha as transparency channel,
     # not as an extra USER_LAYER_MASK.
