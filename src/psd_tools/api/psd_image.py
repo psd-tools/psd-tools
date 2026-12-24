@@ -234,14 +234,6 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
-        # The merged preview stores color matted over white: use that encoder.
-        if image.mode in ("RGBA", "LA"):
-            return cls.fromarray(
-                np.asarray(image),
-                mode=image.mode,
-                compression=compression,
-                color=color,
-            )
         header = cls._make_header(image.mode, image.size)
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
@@ -252,6 +244,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         # is the depth-1 writer the other paths use.
         if header.depth == 1:
             planes = [pil_io.encode_channel(channel, 1) for channel in image.split()]
+        elif image.mode in ("RGBA", "LA"):
+            planes = pil_io.encode_matted_channels(image)
         else:
             planes = [channel.tobytes() for channel in image.split()]
         image_data.set_data(planes, header)
