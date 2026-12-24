@@ -1640,10 +1640,7 @@ class Layer(LayerProtocol):
             raise TypeError("Destination must be a group or PSDImage")
         if group._psd is self._psd:
             return self.duplicate(group, index=len(group) if index is None else index)
-        if group._psd.color_mode in _LAYERLESS_MODES:
-            raise ValueError(
-                f"A {group._psd.color_mode.name} document cannot hold layers"
-            )
+        _check_holds_layers(group._psd)
         if group is not group._psd and not cast(Layer, group)._is_attached():
             raise ValueError("Cannot copy a layer into a removed group")
         self._check_parent(group)
@@ -1904,6 +1901,12 @@ ADJUSTMENT_COLOR_MODES = (ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB)
 _LAYERLESS_MODES = (ColorMode.BITMAP, ColorMode.INDEXED, ColorMode.MULTICHANNEL)
 
 
+def _check_holds_layers(psd: PSDProtocol) -> None:
+    """Raise if *psd* is in a colour mode that takes no new layers."""
+    if psd.color_mode in _LAYERLESS_MODES:
+        raise ValueError(f"A {psd.color_mode.name} document cannot hold layers")
+
+
 def _insertion_index(parent: "GroupMixin", index: Any) -> int:
     """Return the final position of a layer added to *parent*, counting from the bottom."""
     index = operator.index(index)
@@ -2109,7 +2112,9 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
-        :raises ValueError: If the name is longer than 255 characters.
+        :raises ValueError: If the document is in Bitmap, Indexed or
+            Multichannel mode, which cannot hold layers, or the name is longer
+            than 255 characters.
         """
         layer = PixelLayer.frompil(
             image, parent=self, name=name, top=top, left=left, compression=compression
@@ -2150,7 +2155,9 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param opacity: Opacity of the new layer (0-255).
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
-        :raises ValueError: If the name is longer than 255 characters.
+        :raises ValueError: If the document is in Bitmap, Indexed or
+            Multichannel mode, which cannot hold layers, or the name is longer
+            than 255 characters.
         """
         layer = PixelLayer.fromarray(
             array, parent=self, name=name, top=top, left=left, compression=compression
@@ -2182,7 +2189,9 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.PASS_THROUGH``.
         :param open_folder: Whether the group is an open folder in the Photoshop UI.
         :return: The created :py:class:`~psd_tools.api.layers.Group` object.
-        :raises ValueError: If the name is longer than 255 characters.
+        :raises ValueError: If the document is in Bitmap, Indexed or
+            Multichannel mode, which cannot hold layers, or the name is longer
+            than 255 characters.
         """
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
@@ -2746,11 +2755,13 @@ class Group(GroupMixin, Layer):
         :param parent: Optional parent folder to move the newly created group into.
 
         :return: A :py:class:`~psd_tools.api.layers.Group` object
-        :raises ValueError: If parent is None, or the name is longer than 255
-            characters
+        :raises ValueError: If parent is None or in a Bitmap, Indexed or
+            Multichannel document, which cannot hold layers, or the name is
+            longer than 255 characters
         """
         if parent is None:
             raise ValueError("Parent cannot be None")
+        _check_holds_layers(parent._psd)
 
         # Create the layer record for the group.
         record = LayerRecord(top=0, left=0, bottom=0, right=0)
@@ -3156,8 +3167,9 @@ class PixelLayer(Layer):
 
         :return: A :py:class:`~psd_tools.api.layers.PixelLayer` object
         :raises TypeError: If image is not a PIL Image
-        :raises ValueError: If parent is None, or the name is longer than 255
-            characters
+        :raises ValueError: If parent is None or in a Bitmap, Indexed or
+            Multichannel document, which cannot hold layers, or the name is
+            longer than 255 characters
 
         .. note::
             If the image has an alpha channel and the parent PSD mode supports
@@ -3184,6 +3196,7 @@ class PixelLayer(Layer):
             raise TypeError(f"Expected PIL Image, got {type(image).__name__}")
         if parent is None:
             raise ValueError("Parent cannot be None")
+        _check_holds_layers(parent._psd)
 
         # Materialize keyed or palette transparency for the mask. Only a mode
         # with alpha takes its colors from the RGBA image: converting L to CMYK
@@ -3351,21 +3364,17 @@ class PixelLayer(Layer):
 
         :return: A :py:class:`~psd_tools.api.layers.PixelLayer` object
         :raises TypeError: If the array is not a float, ``uint8`` or ``uint16`` ``numpy.ndarray``
-        :raises ValueError: If parent is None, or the array is empty,
+        :raises ValueError: If parent is None or in a Bitmap, Indexed or
+            Multichannel document, which cannot hold layers, the array is empty,
             non-finite, or of the wrong shape for the document's colour mode,
-            or the document is indexed, or the name is longer than 255
-            characters
+            or the name is longer than 255 characters
         """
         if parent is None:
             raise ValueError("Parent cannot be None")
+        psd = parent._psd
+        _check_holds_layers(psd)
         values = numpy_io._unit_values(array)
 
-        psd = parent._psd
-        if psd.color_mode == ColorMode.INDEXED:
-            raise ValueError(
-                "An indexed document stores palette indices, not colors; "
-                "use create_pixel_layer() with a PIL image"
-            )
         planes = get_color_channels(psd)
         height, width, channels = values.shape
         if channels not in (planes, planes + 1):
