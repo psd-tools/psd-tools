@@ -341,6 +341,9 @@ def _gradient_overlay(where: str, effect: Any, overlay: dict[str, Any]) -> list[
     _expect(problems, prefix, "opacity", _float(effect, b"Opct"), overlay["opacity"])
     _expect(problems, prefix, "scale", _float(effect, b"Scl "), overlay["scale"])
     _expect(problems, prefix, "align", _bool(effect, b"Algn"), overlay["align"])
+    offset = effect.get(b"Ofst")
+    got = None if offset is None else [_float(offset, b"Hrzn"), _float(offset, b"Vrtc")]
+    _expect(problems, prefix, "offset", got, [float(v) for v in overlay["offset"]])
     _gradient(problems, prefix, effect, overlay, b"gs99")
     return problems
 

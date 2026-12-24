@@ -858,7 +858,14 @@ def _gradient_anchor(layer: "Layer") -> tuple[float, float, float, float]:
     if layer.kind == "shape":
         path = layer.vector_mask
         if path is not None and not path.disabled:
-            return path_bounds(layer)
+            left, top, right, bottom = path_bounds(layer)
+            width, height = layer._psd.width, layer._psd.height
+            return (
+                _snap_to_pixel(left, width),
+                _snap_to_pixel(top, height),
+                _snap_to_pixel(right, width),
+                _snap_to_pixel(bottom, height),
+            )
     elif layer.kind == "gradientfill":
         mask = layer.mask
         if mask is not None and not mask.disabled and mask.background_color == 0:
@@ -916,8 +923,10 @@ def draw_gradient_fill(
     elif gradient_kind == Enum.Radial:
         Z = np.hypot(along, beside)
     elif gradient_kind == Enum.Angle:
-        # Taken from the axis, so that the center has the angle of the line too.
-        Z = (np.arctan2(Y, X) - math.atan2(dy, dx)) / (2 * np.pi) % 1.0
+        # Turned onto the line before taking the angle, which is then exactly 0 where the
+        # ramp wraps. The center has the angle of the line, measured from the axis.
+        Z = np.arctan2(Y * dx - X * dy, X * dx + Y * dy) / (2 * np.pi) % 1.0
+        Z[(X == 0) & (Y == 0)] = -math.atan2(dy, dx) / (2 * np.pi) % 1.0
     elif gradient_kind == Enum.Reflected:
         Z = np.abs(along)
     elif gradient_kind == Enum.Diamond:
@@ -946,7 +955,8 @@ def _gradient_line(
 
     The line crosses the middle of ``box``, moved by the gradient's offset, at its
     angle, and ends where the box does. Photoshop rounds the middle and both ends down
-    to whole pixels, then scales the line about the middle by whole pixels.
+    to whole pixels. A scaled line instead reaches as many whole pixels to either side
+    of the middle as fit into the scaled half of the line.
     """
     angle = float(desc.get(Key.Angle, 0))
     scale = float(desc.get(Key.Scale, 100.0)) / 100.0
@@ -965,8 +975,8 @@ def _gradient_line(
     middle = _whole_pixel(x, y)
     start, end = _whole_pixel(x - dx, y - dy), _whole_pixel(x + dx, y + dy)
     if scale != 1.0:
-        across = math.trunc((end[0] - start[0]) * scale / 2.0)
-        along = math.trunc((end[1] - start[1]) * scale / 2.0)
+        across = math.trunc(dx * scale + math.copysign(1e-3, dx))
+        along = math.trunc(dy * scale + math.copysign(1e-3, dy))
         start = middle[0] - across, middle[1] - along
         end = middle[0] + across, middle[1] + along
     origin = middle if centered else start
@@ -995,11 +1005,17 @@ def _make_diamond_gradient(
 
 
 def _whole_pixel(x: float, y: float) -> tuple[int, int]:
-    """A point rounded down, but not off a pixel that it misses by a rounding error.
-
-    A path is stored in steps of 2**-24 of the document.
-    """
+    """A point rounded down, but not off a pixel that it misses by a rounding error."""
     return math.floor(x + 1e-3), math.floor(y + 1e-3)
+
+
+def _snap_to_pixel(value: float, size: int) -> float:
+    """A coordinate of a path, on the pixel that it only misses by its precision.
+
+    A path is stored in steps of 2**-24 of the document's ``size``.
+    """
+    pixel = round(value) if math.isfinite(value) else value
+    return pixel if abs(value - pixel) <= size / 2**24 else value
 
 
 def _enum_of(desc: Descriptor, key: bytes) -> bytes:

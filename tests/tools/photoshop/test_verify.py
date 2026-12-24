@@ -405,6 +405,7 @@ OVERLAY_FIXTURE = ROOT / "tests/psd_files/effects/gradient-overlay-methods.psd"
         ("perceptual-smoothness-50", "gradient_smoothness", 100, "gradient smoothness"),
         ("classic", "angle", 45, "angle"),
         ("classic", "opacity", 50, "opacity"),
+        ("classic", "offset", [11, 13], "offset"),
     ],
 )
 def test_a_departure_in_a_gradient_overlay_is_reported(

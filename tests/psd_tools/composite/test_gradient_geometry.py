@@ -11,6 +11,7 @@ from psd_tools import PSDImage
 from psd_tools.api.effects import GradientOverlay
 from psd_tools.api.layers import Layer
 from psd_tools.composite import composite, paint
+from psd_tools.composite.utils import path_bounds
 from psd_tools.constants import Tag
 from psd_tools.psd.descriptor import Bool, Descriptor, Double, Enumerated
 
@@ -191,14 +192,23 @@ def test_a_mask_that_reveals_by_default_does_not_confine_a_gradient_fill() -> No
     assert paint._gradient_anchor(layer) == layer.bbox
 
 
-def test_path_precision_does_not_move_a_gradient() -> None:
+@pytest.mark.parametrize("height", [10000, 30000, 300000])
+def test_path_precision_does_not_move_a_gradient(height: int) -> None:
     doc, layer, desc = _shape_overlay()
-    doc.low_level.header.height = 10000
-    _set_path_rows(layer, (49, 80), 10000)
+    doc.low_level.header.height = height
+    _set_path_rows(layer, (49, 80), height)
+    assert path_bounds(layer)[1] < 49
     anchor = paint._gradient_anchor(layer)
-    assert anchor[1] < 49
+    assert (anchor[1], anchor[3]) == (49, 80)
     start, end = paint._gradient_line(anchor, desc, centered=False)
     assert (start[1], end[1]) == (49, 80)
+
+
+def test_a_path_between_pixels_is_not_moved() -> None:
+    doc, layer, _ = _shape_overlay()
+    doc.low_level.header.height = 10000
+    _set_path_rows(layer, (49.25, 79.5), 10000)
+    assert paint._gradient_anchor(layer)[1::2] == pytest.approx((49.25, 79.5), abs=1e-3)
 
 
 @functools.cache
@@ -248,6 +258,50 @@ def test_a_gradient_line_matches_photoshop(
     reference, drawn = (x[top:bottom, left:right] for x in _renders(filename))
     # Some of the previews are dithered.
     assert np.abs(drawn - reference).max() <= 1.1
+
+
+@pytest.mark.parametrize(
+    ("size", "angle", "scale", "offset", "middle", "half"),
+    [
+        ((31, 11), 123, 75, (0, 0), (15, 5), (-2, -4)),
+        ((19, 13), -27, 60, (0, 0), (9, 6), (5, 2)),
+        ((19, 13), -27, 60, (11, 13), (11, 8), (5, 2)),
+        ((27, 21), -71, 75, (11, 13), (16, 13), (2, 7)),
+        ((39, 27), -117, 60, (9, 9), (23, 15), (-4, 8)),
+    ],
+)
+def test_a_scaled_line_is_cut_to_whole_pixels_after_scaling(
+    size: tuple[int, int],
+    angle: int,
+    scale: int,
+    offset: tuple[int, int],
+    middle: tuple[int, int],
+    half: tuple[int, int],
+) -> None:
+    """Overlays that Photoshop draws along these lines."""
+    desc = Descriptor(classID=b"Grdn")
+    desc[b"Angl"], desc[b"Scl "] = Double(angle), Double(scale)
+    desc[b"Ofst"] = Descriptor(classID=b"Pnt ")
+    desc[b"Ofst"][b"Hrzn"], desc[b"Ofst"][b"Vrtc"] = map(Double, offset)
+    start, end = paint._gradient_line((0, 0, *size), desc, centered=False)
+    assert start == (middle[0] - half[0], middle[1] - half[1])
+    assert end == (middle[0] + half[0], middle[1] + half[1])
+
+
+@pytest.mark.parametrize("toward", [-4, 4])
+def test_the_last_bit_of_arctan2_does_not_move_the_wrap_of_an_angle_gradient(
+    toward: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bit depends on the CPU, and some pixels lie exactly where the ramp wraps."""
+    arctan2 = np.arctan2
+    monkeypatch.setattr(
+        np, "arctan2", lambda y, x: np.nextafter(arctan2(y, x), np.float32(toward))
+    )
+    reference, drawn = _renders.__wrapped__("gradient-styles.psd")
+    left = 32 * STYLES.index("angle")
+    for top in STYLE_ROWS.values():
+        cell = np.s_[top + 1 : top + 31, left + 1 : left + 31]
+        assert np.abs(drawn[cell] - reference[cell]).max() <= 1.1
 
 
 @pytest.mark.parametrize("centered", [False, True])
