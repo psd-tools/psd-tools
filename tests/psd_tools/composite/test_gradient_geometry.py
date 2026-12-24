@@ -236,20 +236,26 @@ LINES = [
     pytest.param("gradient-sizes.psd", (74, 1, 104, 63), id="tall-10"),
     pytest.param("layer_comps.psd", (68, 75, 73, 81), id="fractional-path-135-scale60"),
     pytest.param("gradient-fill.psd", (50, 12, 54, 94), id="masked-fill"),
-    pytest.param(
-        "blend-modes/rgb-blend-modes.psd", (276, 1, 334, 63), id="six-stops-150"
-    ),
 ]
+
+
+def _largest_error(filename: str, region: tuple[int, int, int, int]) -> float:
+    left, top, right, bottom = region
+    reference, drawn = (x[top:bottom, left:right] for x in _renders(filename))
+    return np.abs(drawn - reference).max()
 
 
 @pytest.mark.parametrize(("filename", "region"), LINES)
 def test_a_gradient_line_matches_photoshop(
     filename: str, region: tuple[int, int, int, int]
 ) -> None:
-    left, top, right, bottom = region
-    reference, drawn = (x[top:bottom, left:right] for x in _renders(filename))
     # Some of the previews are dithered.
-    assert np.abs(drawn - reference).max() <= 1.2
+    assert _largest_error(filename, region) <= 1.1
+
+
+def test_a_line_with_six_stops_matches_photoshop() -> None:
+    filename = "blend-modes/rgb-blend-modes.psd"
+    assert _largest_error(filename, (276, 1, 334, 63)) <= 1.2
 
 
 SCALED_LINES = (

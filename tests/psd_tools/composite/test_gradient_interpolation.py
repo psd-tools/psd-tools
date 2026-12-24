@@ -79,7 +79,7 @@ def _desc(
         # No method is a file older than the key.
         (None, 4096, ("srgb", 0.5)),
         (None, 0, ("srgb", 0.0)),
-        (b"Shpe", 4096, paint._LEGACY_RAMP),
+        (b"Shpe", 4096, paint._LINEAR_SRGB_RAMP),
     ],
 )
 def test_a_ramp_follows_the_method_and_smoothness(
@@ -90,13 +90,13 @@ def test_a_ramp_follows_the_method_and_smoothness(
 
 def test_a_ramp_outside_rgb_is_left_alone() -> None:
     ramp = paint._gradient_ramp(ColorMode.CMYK, _desc(b"Perc"))
-    assert ramp == paint._LEGACY_RAMP
+    assert ramp == paint._LINEAR_SRGB_RAMP
 
 
 @pytest.mark.parametrize("smoothness", [float("nan"), float("inf")])
 def test_a_smoothness_that_is_not_finite_is_left_linear(smoothness: float) -> None:
     ramp = paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", smoothness))
-    assert ramp == paint._LEGACY_RAMP
+    assert ramp == paint._LINEAR_SRGB_RAMP
 
 
 def test_a_stroke_names_its_method_under_the_long_key() -> None:
@@ -318,7 +318,7 @@ RED_DRAWN = [1.0, 0.0, 0.0]
 BLUE_DRAWN = [0.0, 0.0, 1.0]
 
 
-@pytest.mark.parametrize("ramp", [paint._LEGACY_RAMP, ("oklab", 0.5)])
+@pytest.mark.parametrize("ramp", [paint._LINEAR_SRGB_RAMP, ("oklab", 0.5)])
 def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
     grad = Descriptor(classID=b"Grdn")
     grad[Key.Colors] = [
@@ -338,6 +338,38 @@ def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
     z = np.array([0.0, 0.25, 0.49, 0.5, 0.75, 1.0])
     np.testing.assert_allclose(color(z), [RED_DRAWN] * 3 + [BLUE_DRAWN] * 3, atol=1e-6)
     np.testing.assert_allclose(alpha(z), [1, 1, 1, 0, 0, 0], atol=1e-6)
+
+
+@pytest.mark.parametrize("bend", [0.0, 0.25, 0.5])
+def test_classic_opacity_bends_like_the_color(bend: float) -> None:
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [_color_stop(0, RED), _color_stop(4096, RED)]
+    grad[Key.Transparency] = [_opacity_stop(0, 100.0), _opacity_stop(4096, 20.0)]
+    _, alpha = paint._make_linear_gradient_color(ColorMode.RGB, grad, ("srgb", bend))
+    assert alpha is not None
+    z = np.linspace(0.0, 1.0, 9)
+    along = (1 - bend) * z + bend * z * z * (3 - 2 * z)
+    np.testing.assert_allclose(alpha(z), 1.0 - 0.8 * along, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("filename", "region"),
+    [
+        ("effects/inner-stroke-transparent-gradient.psd", np.s_[:, :]),
+        ("effects/shape-stroke-raster-mask.psd", np.s_[4:24, 12:26]),
+    ],
+)
+def test_an_opacity_ramp_matches_photoshop(
+    filename: str, region: tuple[slice, slice]
+) -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name(filename))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    assert np.abs(drawn[region] - reference[region]).max() <= MAX_ERROR
 
 
 def test_a_hard_edge_at_the_end_holds_the_last_stop_past_it() -> None:
