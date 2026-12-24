@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import re
 
 from psd_tools import PSDImage
 from psd_tools.api.layers import Layer
@@ -13,6 +14,10 @@ except ImportError:
     from pprint import pprint
 
 logger = logging.getLogger(__name__)
+
+# The layer indices at the end of e.g. "file.psd[0][1]". Other brackets belong
+# to the path.
+_LAYER_INDICES = re.compile(r"(?:\[\s*[-+]?\d+\s*\]*)+\Z")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -50,12 +55,9 @@ def main(argv: list[str] | None = None) -> int | None:
         logger.setLevel(logging.INFO)
 
     if args.command == "export":
-        input_parts = args.input_file.split("[")
-        input_file = input_parts[0]
-        if len(input_parts) > 1:
-            indices = [int(x.rstrip("]")) for x in input_parts[1:]]
-        else:
-            indices = []
+        input_file = _LAYER_INDICES.sub("", args.input_file)
+        suffix = args.input_file[len(input_file) :]
+        indices = [int(x) for x in re.findall(r"[-+]?\d+", suffix)]
         layer: PSDImage | Layer = PSDImage.open(input_file)
         for index in indices:
             # PSDImage and Group both support indexing
