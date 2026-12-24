@@ -1045,7 +1045,7 @@ _RAMP_SPACES = {_CLASSIC_METHOD: "srgb", b"Perc": "oklab", b"Lnr ": "linear"}
 _Ramp = tuple[str, float]
 # Descriptor classes of a fill layer (or shape fill) and of a vector stroke's content.
 _FILL_CLASSES = (b"null", b"gradientLayer")
-_LEGACY_RAMP: _Ramp = ("srgb", 0.0)
+_LINEAR_SRGB_RAMP: _Ramp = ("srgb", 0.0)
 _SMOOTH_RAMP: _Ramp = ("smooth", 0.0)
 
 
@@ -1065,17 +1065,17 @@ def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     space = _RAMP_SPACES.get(enum) if enum is not None else None
     gradient = desc.get(Key.Gradient)
     if color_mode != ColorMode.RGB or gradient is None:
-        return _LEGACY_RAMP
+        return _LINEAR_SRGB_RAMP
     if enum == _SMOOTH_METHOD:
         return _SMOOTH_RAMP
     if space is None:
-        return _LEGACY_RAMP
+        return _LINEAR_SRGB_RAMP
     try:
         smoothness = float(gradient.get(b"Intr", 4096)) / 4096.0
     except (TypeError, ValueError):
-        return _LEGACY_RAMP
+        return _LINEAR_SRGB_RAMP
     if not math.isfinite(smoothness):
-        return _LEGACY_RAMP
+        return _LINEAR_SRGB_RAMP
     return space, min(max(smoothness, 0.0), 1.0) / 2.0
 
 
@@ -1190,7 +1190,7 @@ def _smooth_interpolation(
 
 
 def _make_gradient_color(
-    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LEGACY_RAMP
+    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LINEAR_SRGB_RAMP
 ) -> tuple[Any | None, Any | None]:
     gradient_form = _enum_of(grad, Type.GradientForm)
     if gradient_form == Enum.ColorNoise:
@@ -1253,7 +1253,7 @@ def _bent_interpolation(
 
 
 def _make_linear_gradient_color(
-    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LEGACY_RAMP
+    color_mode: ColorMode, grad: Descriptor, ramp: _Ramp = _LINEAR_SRGB_RAMP
 ) -> tuple[Any | None, Any | None]:
     Xc, Yc = _collect_stops(
         grad.get(Key.Colors, []),
@@ -1262,7 +1262,7 @@ def _make_linear_gradient_color(
     if ramp == _SMOOTH_RAMP and _splines(Xc):
         G = _smooth_interpolation(Xc, Yc)
     else:
-        linear = _LEGACY_RAMP if ramp == _SMOOTH_RAMP else ramp
+        linear = _LINEAR_SRGB_RAMP if ramp == _SMOOTH_RAMP else ramp
         G = _bent_interpolation(Xc, Yc, linear)
     if Key.Transparency not in grad:
         return G, None
@@ -1274,7 +1274,7 @@ def _make_linear_gradient_color(
     # Classic eases opacity like the color. The curves of the other methods are not
     # modelled, so their opacity mixes linearly.
     space, _ = ramp
-    Ga = _bent_interpolation(Xt, Yt, ramp if space == "srgb" else _LEGACY_RAMP)
+    Ga = _bent_interpolation(Xt, Yt, ramp if space == "srgb" else _LINEAR_SRGB_RAMP)
     return G, Ga
 
 

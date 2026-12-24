@@ -79,7 +79,7 @@ def _desc(
         # No method is a file older than the key.
         (None, 4096, ("srgb", 0.5)),
         (None, 0, ("srgb", 0.0)),
-        (b"Shpe", 4096, paint._LEGACY_RAMP),
+        (b"Shpe", 4096, paint._LINEAR_SRGB_RAMP),
     ],
 )
 def test_a_ramp_follows_the_method_and_smoothness(
@@ -90,13 +90,13 @@ def test_a_ramp_follows_the_method_and_smoothness(
 
 def test_a_ramp_outside_rgb_is_left_alone() -> None:
     ramp = paint._gradient_ramp(ColorMode.CMYK, _desc(b"Perc"))
-    assert ramp == paint._LEGACY_RAMP
+    assert ramp == paint._LINEAR_SRGB_RAMP
 
 
 @pytest.mark.parametrize("smoothness", [float("nan"), float("inf")])
 def test_a_smoothness_that_is_not_finite_is_left_linear(smoothness: float) -> None:
     ramp = paint._gradient_ramp(ColorMode.RGB, _desc(b"Perc", smoothness))
-    assert ramp == paint._LEGACY_RAMP
+    assert ramp == paint._LINEAR_SRGB_RAMP
 
 
 def test_a_stroke_names_its_method_under_the_long_key() -> None:
@@ -318,7 +318,7 @@ RED_DRAWN = [1.0, 0.0, 0.0]
 BLUE_DRAWN = [0.0, 0.0, 1.0]
 
 
-@pytest.mark.parametrize("ramp", [paint._LEGACY_RAMP, ("oklab", 0.5)])
+@pytest.mark.parametrize("ramp", [paint._LINEAR_SRGB_RAMP, ("oklab", 0.5)])
 def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
     grad = Descriptor(classID=b"Grdn")
     grad[Key.Colors] = [
