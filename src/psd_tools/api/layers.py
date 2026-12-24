@@ -1866,9 +1866,11 @@ class Layer(LayerProtocol):
 
         :param offset: The number of positions to move the layer up (can be negative).
         :raises ValueError: If the layer is not attached to a document
+        :raises TypeError: If ``offset`` is not an integer.
         :raises IndexError: If the new index is out of bounds
         :return: self
         """
+        offset = operator.index(offset)
         self._require_attached()
         if not isinstance(self.parent, GroupMixin):
             raise TypeError(
@@ -2291,13 +2293,15 @@ class GroupMixin(GroupMixinProtocol, Protocol):
 
         :param index: The index to insert the layer at.
         :param layer: The layer to insert.
-        :raises TypeError: If the provided object is not a Layer instance.
+        :raises TypeError: If ``index`` is not an integer, or the provided
+            object is not a Layer instance.
         :raises ValueError: If attempting to add a group to itself, or a layer
             of another document; use :py:meth:`~psd_tools.api.layers.Layer.copy_to`.
         """
         self._insert(index, layer)
 
     def _insert(self, index: int, layer: Layer) -> None:
+        index = operator.index(index)
         self._check_insertion([layer])
         self._reject_cross_document([layer])
         # Remove parent's reference to the layer.
