@@ -164,7 +164,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :param mode: The color mode to use for the new image.
         :param size: A tuple containing (width, height) in pixels.
-        :param color: What color to use for the image. Default is black.
+        :param color: What color to use for the image. Default is 0, which is
+            black except in an indexed document, where it is the first palette
+            entry.
             Accepts a single integer (0-255 for 8-bit, 0 or 1 at depth 1)
             or float in the [0.0, 1.0] range, or a sequence of per-channel
             values using the same ranges (e.g., 3 values for ``"RGB"``, 4 for
@@ -202,10 +204,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             if palette is None:
                 palette = [level for level in range(256) for _ in range(3)]
             color_mode_data = ColorModeData.from_palette(palette)
-            if isinstance(color, (int, float)):
-                # The backdrop is a color, a pixel the index of one.
-                index = cast(int, denormalize_color(color, header.depth))
-                bg_input = tuple(color_mode_data.interleave()[3 * index :][:3])
+            bg_input = _palette_color(color, color_mode_data)
         elif palette is not None:
             raise ValueError(f"Mode {mode} has no palette")
         bg_color = normalize_color(
@@ -244,7 +243,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:class:`~psd_tools.constants.Compression`.
         :param color: Background color for the compositing backdrop when
             saving. Accepts the same types as
-            :py:meth:`~PSDImage.new` ``color``. When set,
+            :py:meth:`~PSDImage.new` ``color``, a palette index for mode ``"P"``
+            included. When set,
             :py:meth:`~PSDImage.save` will composite layers against an
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
@@ -282,6 +282,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             )
         )
         if color is not None:
+            if header.color_mode == ColorMode.INDEXED:
+                color = _palette_color(color, color_mode_data)
             psdimage.background_color = color
         return psdimage
 
@@ -1279,6 +1281,17 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         # Flag as updated.
         self.mark_updated()
+
+
+def _palette_color(color: ColorInput, table: ColorModeData) -> ColorInput:
+    """Return the palette entry that an index names, or any other *color* as is."""
+    index = color
+    if isinstance(index, Sequence) and len(index) == 1:
+        index = index[0]
+    if not isinstance(index, (int, float)):
+        return color
+    start = 3 * cast(int, denormalize_color(index, 8))
+    return tuple(table.interleave()[start : start + 3])
 
 
 def _build_record_tree(

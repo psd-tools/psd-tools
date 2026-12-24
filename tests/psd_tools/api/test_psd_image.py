@@ -1,6 +1,7 @@
 import io
 import logging
 import pprint
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import patch
@@ -1126,8 +1127,9 @@ def test_frompil_round_trips_an_indexed_document() -> None:
     assert np.array_equal(created.numpy(), psd.numpy())
 
 
-def test_new_indexed_takes_an_index_as_color() -> None:
-    psd = PSDImage.new("P", (4, 4), color=1, palette=[255, 0, 0, 0, 51, 255])
+@pytest.mark.parametrize("color", [1, (1,), [1]])
+def test_new_indexed_takes_an_index_as_color(color: int | Sequence[int]) -> None:
+    psd = PSDImage.new("P", (4, 4), color=color, palette=[255, 0, 0, 0, 51, 255])
     assert psd.background_color == (0.0, 0.2, 1.0)
 
     # save() then renders the image data again, from the background color.
@@ -1138,6 +1140,13 @@ def test_new_indexed_takes_an_index_as_color() -> None:
     image = PSDImage.open(buffer).topil()
     assert image is not None
     assert image.convert("RGB").getpixel((0, 0)) == (0, 51, 255)
+
+
+@pytest.mark.parametrize("color", [1, (1,)])
+def test_frompil_indexed_takes_an_index_as_color(color: int | Sequence[int]) -> None:
+    image = Image.new("P", (4, 4))
+    image.putpalette([255, 0, 0, 0, 51, 255])
+    assert PSDImage.frompil(image, color=color).background_color == (0.0, 0.2, 1.0)
 
 
 def test_new_indexed_defaults_to_a_gray_ramp() -> None:
