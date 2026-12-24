@@ -82,6 +82,23 @@ def get_pil_depth(pil_mode: str) -> int:
     }.get(pil_mode, 8)
 
 
+def encode_matted_channels(image: Image.Image) -> list[bytes]:
+    """Pack an 8-bit ``RGBA`` or ``LA`` image as merged preview planes.
+
+    Color is composited over white, except where alpha is zero. Blending in PIL
+    avoids the float copies of
+    :func:`~psd_tools.api.numpy_io.encode_image_data`.
+    """
+    *bands, alpha = image.split()
+    clear = alpha.point([255] + [0] * 255)
+    white = Image.new("L", image.size, 255)
+    planes = [
+        Image.composite(band, Image.composite(band, white, alpha), clear).tobytes()
+        for band in bands
+    ]
+    return [*planes, alpha.tobytes()]
+
+
 def encode_channel(band: Image.Image, depth: Literal[1, 8, 16, 32]) -> bytes:
     """Pack one PIL band into the bytes a channel stores at *depth*.
 

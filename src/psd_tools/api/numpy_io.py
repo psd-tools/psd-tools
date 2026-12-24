@@ -734,7 +734,8 @@ def _unit_values(array: np.ndarray) -> np.ndarray:
         if not np.isfinite(values).all():
             raise ValueError("Array contains NaN or infinity")
     elif array.dtype in (np.uint8, np.uint16):
-        values = array.astype(np.float32) / float(np.iinfo(array.dtype).max)
+        values = array.astype(np.float32)
+        values /= float(np.iinfo(array.dtype).max)  # in place: no second copy
     else:
         raise TypeError(f"Unsupported dtype {array.dtype}; use float or uint8/16")
     if values.ndim == 2:
