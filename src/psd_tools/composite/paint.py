@@ -26,7 +26,7 @@ from psd_tools.color_convert import (
     rgb_to_lab,
 )
 from psd_tools.composite._compat import require_scipy
-from psd_tools.composite.utils import is_fill_disabled
+from psd_tools.composite.utils import is_fill_disabled, path_bounds
 from psd_tools.constants import ColorMode, Tag
 from psd_tools.psd.descriptor import Descriptor
 from psd_tools.terminology import Enum, Key, Klass, Type
@@ -342,7 +342,9 @@ def create_fill(
         )
     if (desc := blocks.get_data(Tag.GRADIENT_FILL_SETTING)) is not None:
         _check_gradient_size(layer, viewport, desc)
-        return draw_gradient_fill(viewport, layer._psd.color_mode, desc)
+        return draw_gradient_fill(
+            viewport, layer._psd.color_mode, desc, _gradient_anchor(layer)
+        )
     if (desc := blocks.get_data(Tag.VECTOR_STROKE_CONTENT_DATA)) is not None:
         if Key.Color in desc:
             check_fill_box(layer._psd, viewport)
@@ -353,7 +355,9 @@ def create_fill(
             )
         elif Key.Gradient in desc:
             _check_gradient_size(layer, viewport, desc)
-            return draw_gradient_fill(viewport, layer._psd.color_mode, desc)
+            return draw_gradient_fill(
+                viewport, layer._psd.color_mode, desc, _gradient_anchor(layer)
+            )
     return None, None
 
 
@@ -845,109 +849,40 @@ def draw_pattern_fill(
     return color, shape
 
 
-def _vertical_overlay_geometry(
-    layer: "Layer", desc: Descriptor
-) -> tuple[float, float, bool] | None:
-    """Integer endpoints for aligned RGB8 Classic or Smooth vertical overlays."""
-    if (
-        layer._psd.color_mode != ColorMode.RGB
-        or layer._psd.depth != 8
-        or layer.kind not in ("pixel", "shape")
-        or desc.get(Key.Type).enum != Enum.Linear
-        or desc.get(b"gs99") is None
-        or desc[b"gs99"].enum not in (b"Gcls", b"Smoo")
-        or not bool(desc.get(b"Algn", True))
-        or bool(desc.get(b"Dthr", False))
-    ):
-        return None
-    gradient = desc[Key.Gradient]
-    smoothness = float(gradient.get(b"Intr", 4096))
-    if (
-        gradient[Type.GradientForm].enum != Enum.CustomStops
-        or (desc[b"gs99"].enum == b"Gcls" and smoothness not in (0, 4096))
-        or any(
-            float(stop.get(Key.Midpoint, 50)) != 50
-            for key in (Key.Colors, Key.Transparency)
-            for stop in gradient.get(key, [])
-        )
-    ):
-        return None
-    angle = float(desc.get(Key.Angle, 0))
-    if angle % 180 != 90:
-        return None
-    box = layer.bbox
-    mask = layer.vector_mask
-    if (
-        layer.kind == "shape"
-        and mask is not None
-        and not mask.disabled
-        and any(len(path) for path in mask.paths)
-    ):
-        sizes = (layer._psd.width, layer._psd.height) * 2
-        bounds = tuple(
-            value * size for value, size in zip(mask.bbox, sizes, strict=True)
-        )
-        # Vector coordinates are 8.24 fixed-point document fractions, so one
-        # unit of error scales with the document dimension.
-        if any(
-            not math.isfinite(v) or abs(v - round(v)) > size / 2**24
-            for v, size in zip(bounds, sizes, strict=True)
-        ):
-            return None
-        left, top, right, bottom = (round(v) for v in bounds)
-        box = left, top, right, bottom
-    height = box[3] - box[1]
-    scale = float(desc.get(Key.Scale, 100)) / 100
-    offset = desc.get(b"Ofst", {})  # always a percentage of the box
-    horizontal = float(offset.get(b"Hrzn", 0))
-    vertical = float(offset.get(b"Vrtc", 0))
-    # Smooth interpolation remains approximate; its geometry is verified only
-    # without offsets. Keep Classic zero-smoothness offset support unchanged.
-    if (desc[b"gs99"].enum != b"Gcls" or smoothness != 0) and (
-        horizontal != 0 or vertical != 0
-    ):
-        return None
-    length = height * scale
-    start = height * (1 - scale) / 2 + height * vertical / 100
-    # Fractional endpoints require Photoshop's separate quantization rules.
-    if (
-        box[2] <= box[0]
-        or height <= 0
-        or length <= 0
-        or not math.isfinite(horizontal)
-        or not start.is_integer()
-        or not (start + length).is_integer()
-    ):
-        return None
-    return box[1] + start, length, angle % 360 == 90
+def _gradient_anchor(layer: "Layer") -> tuple[float, float, float, float]:
+    """The box a layer's gradient fill or overlay is laid out on.
+
+    That is a shape's path, and the mask that confines a gradient fill layer:
+    ``layer.bbox`` can be larger than either.
+    """
+    if layer.kind == "shape":
+        path = layer.vector_mask
+        if path is not None and not path.disabled:
+            left, top, right, bottom = path_bounds(layer)
+            width, height = layer._psd.width, layer._psd.height
+            return (
+                _snap_to_pixel(left, width),
+                _snap_to_pixel(top, height),
+                _snap_to_pixel(right, width),
+                _snap_to_pixel(bottom, height),
+            )
+    elif layer.kind == "gradientfill":
+        mask = layer.mask
+        if mask is not None and not mask.disabled and mask.background_color == 0:
+            left, top, right, bottom = mask.bbox
+            if left < right and top < bottom:
+                return left, top, right, bottom
+    return layer.bbox
 
 
 @require_scipy
 def draw_gradient_overlay(
     layer: "Layer", desc: Descriptor
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
-    """Draw a gradient overlay without changing fill or stroke geometry."""
+    """Draw a gradient overlay on ``layer.bbox``."""
     _check_gradient_size(layer, layer.bbox, desc)
-    try:
-        geometry = _vertical_overlay_geometry(layer, desc)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        geometry = None
-    if geometry is None:
-        return draw_gradient_fill(layer.bbox, layer._psd.color_mode, desc)
-    start, length, descending = geometry
-    coordinates = np.arange(layer.top, layer.bottom, dtype=np.float64)
-    ramp = np.clip((coordinates - start) / length, 0, 1)
-    if descending != bool(desc.get(Key.Reverse, False)):
-        ramp = 1 - ramp
-    ramp = np.broadcast_to(ramp[:, None], (layer.height, layer.width))
-    color, alpha = _make_gradient_color(
-        layer._psd.color_mode,
-        desc[Key.Gradient],
-        _gradient_ramp(layer._psd.color_mode, desc),
-    )
-    return (
-        color(ramp) if color is not None else None,
-        alpha(ramp)[..., None] if alpha is not None else None,
+    return draw_gradient_fill(
+        layer.bbox, layer._psd.color_mode, desc, _gradient_anchor(layer)
     )
 
 
@@ -956,7 +891,7 @@ def draw_gradient_fill(
     viewport: tuple[int, int, int, int],
     color_mode: ColorMode,
     desc: Descriptor,
-    anchor: tuple[int, int, int, int] | None = None,
+    anchor: tuple[float, float, float, float] | None = None,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """
     Create a gradient fill image.
@@ -966,42 +901,40 @@ def draw_gradient_fill(
 
     Requires scipy for gradient color interpolation.
     """
-    height, width = viewport[3] - viewport[1], viewport[2] - viewport[0]
-    box = viewport if anchor is None else anchor
-    # A path with no extent along an axis ramps as a single pixel there.
-    box_height, box_width = max(box[3] - box[1], 1), max(box[2] - box[0], 1)
-
-    angle = float(desc.get(Key.Angle, 0))
-    scale = float(desc.get(Key.Scale, 100.0)) / 100.0
     gradient_kind = _enum_of(desc, Key.Type)
-    # The linear ramp is centred on the box's middle. The other styles are centred
-    # on a whole pixel, and size their ramp on the box rounded up to even.
-    if gradient_kind == Enum.Linear:
-        center_x, center_y = box_width / 2, box_height / 2
-    else:
-        center_x, center_y = box_width // 2, box_height // 2
-        box_width, box_height = box_width + box_width % 2, box_height + box_height % 2
-    ratio = angle % 90
-    scale *= (90.0 - ratio) / 90.0 * box_width + (ratio / 90.0) * box_height
-    X, Y = np.meshgrid(
-        _ramp_axis(viewport[0] - box[0], width, center_x, scale),
-        _ramp_axis(viewport[1] - box[1], height, center_y, scale),
+    origin, end = _gradient_line(
+        viewport if anchor is None else anchor,
+        desc,
+        centered=gradient_kind != Enum.Linear,
     )
-
+    dx, dy = end[0] - origin[0], end[1] - origin[1]
+    # A pixel takes the ramp's value at its top left corner.
+    X, Y = np.meshgrid(
+        np.arange(viewport[0], viewport[2], dtype=np.float32) - origin[0],
+        np.arange(viewport[1], viewport[3], dtype=np.float32) - origin[1],
+        sparse=True,
+    )
+    # How far a pixel is along the line and beside it, in lengths of the line.
+    unit = 1.0 / (dx * dx + dy * dy)
+    along = X * (dx * unit) + Y * (dy * unit)
+    beside = Y * (dx * unit) - X * (dy * unit)
     if gradient_kind == Enum.Linear:
-        Z = _make_linear_gradient(X, Y, angle)
+        Z = along
     elif gradient_kind == Enum.Radial:
-        Z = _make_radial_gradient(X, Y)
+        Z = np.hypot(along, beside)
     elif gradient_kind == Enum.Angle:
-        Z = _make_angle_gradient(X, Y, angle)
+        # Turned onto the line before taking the angle, which is then exactly 0 where the
+        # ramp wraps. The center has the angle of the line, measured from the axis.
+        Z = np.arctan2(Y * dx - X * dy, X * dx + Y * dy) / (2 * np.pi) % 1.0
+        Z[(X == 0) & (Y == 0)] = -math.atan2(dy, dx) / (2 * np.pi) % 1.0
     elif gradient_kind == Enum.Reflected:
-        Z = _make_reflected_gradient(X, Y, angle)
+        Z = np.abs(along)
     elif gradient_kind == Enum.Diamond:
-        Z = _make_diamond_gradient(X, Y, angle)
+        Z = _make_diamond_gradient(X, Y, dx, dy)
     else:
         # Unsupported: b'shapeburst', only avail in stroke effect
         logger.warning("Unknown gradient style: %s.", gradient_kind)
-        Z = np.full((height, width), 0.5, dtype=np.float32)
+        Z = np.full(along.shape, 0.5, dtype=np.float32)
 
     Z = np.maximum(0.0, np.minimum(1.0, Z))
     if bool(desc.get(Key.Reverse, False)):
@@ -1015,48 +948,74 @@ def draw_gradient_fill(
     return color, shape
 
 
-def _ramp_axis(start: int, count: int, center: float, scale: float) -> np.ndarray:
-    """``count`` ramp coordinates from pixel ``start``, ``scale`` pixels spanning -1 to 1.
+def _gradient_line(
+    box: tuple[float, float, float, float], desc: Descriptor, centered: bool
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The pixels a gradient's ramp starts and ends at, half its line if ``centered``.
 
-    A pixel takes the ramp's value at its left or top edge, as in Photoshop.
+    The line crosses the middle of ``box``, moved by the gradient's offset, at its
+    angle, and ends where the box does. Photoshop rounds the middle and both ends down
+    to whole pixels. A scaled line instead reaches as many whole pixels to either side
+    of the middle as fit into the scaled half of the line.
     """
-    step = 2.0 / scale
-    return ((start - center + np.arange(count)) * step).astype(np.float32)
+    angle = float(desc.get(Key.Angle, 0))
+    scale = float(desc.get(Key.Scale, 100.0)) / 100.0
+    offset = desc.get(Key.Offset, {})
+    right = float(offset.get(Key.Horizontal, 0)) / 100.0
+    down = float(offset.get(Key.Vertical, 0)) / 100.0
+    if not all(map(math.isfinite, (*box, angle, scale, right, down))):
+        raise _UnreadableDescriptor("A gradient line is not finite")
+    # A box with no extent along an axis ramps as a single pixel there.
+    width, height = max(box[2] - box[0], 1.0), max(box[3] - box[1], 1.0)
+    x, y = box[0] + width * (0.5 + right), box[1] + height * (0.5 + down)
+    dx, dy = math.cos(math.radians(angle)), -math.sin(math.radians(angle))
+    half = 0.5 / max(abs(dx) / width, abs(dy) / height)
+    dx, dy = dx * half, dy * half
+
+    middle = _whole_pixel(x, y)
+    start, end = _whole_pixel(x - dx, y - dy), _whole_pixel(x + dx, y + dy)
+    if scale != 1.0:
+        across = math.trunc(dx * scale + math.copysign(1e-3, dx))
+        along = math.trunc(dy * scale + math.copysign(1e-3, dy))
+        start = middle[0] - across, middle[1] - along
+        end = middle[0] + across, middle[1] + along
+    origin = middle if centered else start
+    if origin != end:
+        return origin, end
+    # Rounding leaves no line.
+    dx, dy = dx * scale, dy * scale
+    return (x, y) if centered else (x - dx, y - dy), (x + dx, y + dy)
 
 
-def _make_linear_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
-    """Generate index map for linear gradients."""
-    theta = np.radians(angle % 360)
-    Z = 0.5 * (np.cos(theta) * X - np.sin(theta) * Y + 1)
-    return Z
+def _make_diamond_gradient(
+    X: np.ndarray, Y: np.ndarray, dx: float, dy: float
+) -> np.ndarray:
+    """Generate index map for diamond gradients, with a corner at ``dx``, ``dy``.
+
+    The sides are nearest to the middle at 45 degrees to the gradient's line, at
+    points that Photoshop rounds up to whole pixels.
+    """
+    side_x, side_y = (dx + dy) / 2.0, (dy - dx) / 2.0
+    whole_x, whole_y = math.ceil(side_x), math.ceil(side_y)
+    if whole_x or whole_y:
+        side_x, side_y = whole_x, whole_y
+    unit = 1.0 / (side_x * side_x + side_y * side_y)
+    side_x, side_y = side_x * unit, side_y * unit
+    return np.maximum(np.abs(X * side_x + Y * side_y), np.abs(Y * side_x - X * side_y))
 
 
-def _make_radial_gradient(X: np.ndarray, Y: np.ndarray) -> np.ndarray:
-    """Generate index map for radial gradients."""
-    Z = np.sqrt(np.power(X, 2) + np.power(Y, 2))
-    return Z
+def _whole_pixel(x: float, y: float) -> tuple[int, int]:
+    """A point rounded down, but not off a pixel that it misses by a rounding error."""
+    return math.floor(x + 1e-3), math.floor(y + 1e-3)
 
 
-def _make_angle_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
-    """Generate index map for angle gradients."""
-    Z = (((180 * np.arctan2(Y, X) / np.pi) + angle) % 360) / 360
-    return Z
+def _snap_to_pixel(value: float, size: int) -> float:
+    """A coordinate of a path, on the pixel that it only misses by its precision.
 
-
-def _make_reflected_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
-    """Generate index map for reflected gradients."""
-    theta = np.radians(angle % 360)
-    Z = np.abs(np.cos(theta) * X - np.sin(theta) * Y)
-    return Z
-
-
-def _make_diamond_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
-    """Generate index map for diamond gradients."""
-    theta = np.radians(angle % 360)
-    Z = np.abs(np.cos(theta) * X - np.sin(theta) * Y) + np.abs(
-        np.sin(theta) * X + np.cos(theta) * Y
-    )
-    return Z
+    A path is stored in steps of 2**-24 of the document's ``size``.
+    """
+    pixel = round(value) if math.isfinite(value) else value
+    return pixel if abs(value - pixel) <= size / 2**24 else value
 
 
 def _enum_of(desc: Descriptor, key: bytes) -> bytes:

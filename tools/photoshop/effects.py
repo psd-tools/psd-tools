@@ -73,6 +73,7 @@ GRADIENT_OVERLAY_DEFAULTS: dict[str, Any] = {
     "gradient_smoothness": 100,
     "angle": 90,
     "scale": 100,
+    "offset": [0, 0],
     "reverse": False,
     "align": True,
 }
@@ -247,6 +248,12 @@ def _gradient_overlay(raw: Any, where: str, layer_size: list[int]) -> dict[str, 
     for key in ("reverse", "align"):
         if not isinstance(overlay[key], bool):
             raise SpecError(f"{where}: gradient_overlay {key} must be true or false")
+    offset = overlay["offset"]
+    if not isinstance(offset, list) or len(offset) != 2:
+        raise SpecError(f"{where}: gradient_overlay offset must be [x, y]")
+    for value in offset:
+        number(value, f"{where} gradient_overlay offset")
+    overlay["offset"] = list(offset)  # not the shared default's list
     return overlay
 
 

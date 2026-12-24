@@ -684,6 +684,8 @@ def test_gradient_overlay_defaults_merge_with_overrides() -> None:
         ({"scale": 9}, "scale"),
         ({"reverse": 1}, "reverse"),
         ({"align": "yes"}, "align"),
+        ({"offset": [1]}, "offset"),
+        ({"offset": ["1", 2]}, "offset"),
     ],
 )
 def test_a_bad_gradient_overlay_is_rejected(overlay: dict, reason: str) -> None:

@@ -45,7 +45,7 @@ One JSON file per fixture: a grid of `cases`, one layer each. See
 - A case is a hard-edged `rect` by default. `shape: "ellipse"` inscribes a polygon
   in `size`, `feather` softens the edge (radius in px) and `alpha` lays paint
   down at that percent. `fill` and `opacity` are the layer's own.
-- A layer case takes any of the effects, set in one pass: `drop_shadow`, `gradient_overlay` (the gradient keys of a stroke, plus `mode` and `opacity`), `outer_glow` (`technique` `softer` or
+- A layer case takes any of the effects, set in one pass: `drop_shadow`, `gradient_overlay` (the gradient keys of a stroke, plus `mode`, `opacity` and `offset`, `[x, y]` in percent of the box), `outer_glow` (`technique` `softer` or
   `precise`, `spread`, `size`, `range`; jitter 0 and no anti-aliasing are fixed) or
   `stroke` (`position` `outside`, `inside` or `center`, `size`, `mode`, `opacity`;
   `fill` `color`, `gradient` or `pattern`). A gradient stroke takes two or more `gradient_colors`, `gradient_locations` (0-100, evenly spaced if left out),

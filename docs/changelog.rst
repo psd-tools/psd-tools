@@ -68,6 +68,10 @@ Changelog
 - [fix] Gradient fills, overlays and stroke effects are now placed on their box as in
   Photoshop, including odd-sized radial, angle, reflected and diamond gradients, so
   gradients render slightly differently. (#1254, #1375)
+- [fix] Gradient fills and overlays that are at an angle, scaled, moved or in a box that is not
+  square now run along the same line as in Photoshop, to the pixel. A shape's gradient is laid
+  over its path and a gradient fill layer's over the mask that confines it, so these render
+  differently. (#1219, #1376)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
   Cython RLE extension cannot be built, installation warns and uses the pure-Python
   implementation; ``cibuildwheel`` release builds remain strict. (#1202)
