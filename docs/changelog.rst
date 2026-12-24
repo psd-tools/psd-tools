@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``PSDImage.frompil()`` now stores ``RGBA`` and ``LA`` color composited over white, as
+  the file format expects. Partly transparent pixels read back with less precision as alpha
+  drops. (#1369, #1370)
 - [fix] ``ProtectedSetting.complete`` is now ``True`` when other lock flags are set along
   with ``COMPLETE``, as Photoshop reads it. (#1373)
 - [fix] ``Layer.lock()`` now locks a layer that has no lock setting yet, such as one made with
