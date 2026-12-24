@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Out-of-range header, layer opacity and linked-layer version values now raise a
+  ``ValueError`` naming the field, range and value. (#1382)
 - [fix] Creating a pixel layer or group in a Bitmap, Indexed or Multichannel document now
   raises ``ValueError``. **Backward incompatible:** these calls used to succeed, and
   ``save()`` then wrote a wrong merged image. (#1378, #1380)
