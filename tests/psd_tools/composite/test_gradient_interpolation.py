@@ -340,21 +340,12 @@ def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
     np.testing.assert_allclose(alpha(z), [1, 1, 1, 0, 0, 0], atol=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("ramp", "bend"),
-    [
-        (("srgb", 0.5), 0.5),
-        (("oklab", 0.5), 0.5),
-        (("linear", 0.25), 0.25),
-        (paint._LEGACY_RAMP, 0.0),
-        (paint._SMOOTH_RAMP, 0.0),
-    ],
-)
-def test_opacity_bends_like_the_color(ramp: tuple[str, float], bend: float) -> None:
+@pytest.mark.parametrize("bend", [0.0, 0.25, 0.5])
+def test_classic_opacity_bends_like_the_color(bend: float) -> None:
     grad = Descriptor(classID=b"Grdn")
     grad[Key.Colors] = [_color_stop(0, RED), _color_stop(4096, RED)]
     grad[Key.Transparency] = [_opacity_stop(0, 100.0), _opacity_stop(4096, 20.0)]
-    _, alpha = paint._make_linear_gradient_color(ColorMode.RGB, grad, ramp)
+    _, alpha = paint._make_linear_gradient_color(ColorMode.RGB, grad, ("srgb", bend))
     assert alpha is not None
     z = np.linspace(0.0, 1.0, 9)
     along = (1 - bend) * z + bend * z * z * (3 - 2 * z)
