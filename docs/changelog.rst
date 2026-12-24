@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``Layer.move_up()``, ``move_down()`` and ``Group.insert()`` with a
+  non-integer offset or index now raise ``TypeError`` and keep the layer,
+  instead of dropping it from the document. (#1392)
 - [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
   raises ``ValueError``. **Backward incompatible:** these are one past the specification's
   limits and used to be accepted. (#1386, #1389)
