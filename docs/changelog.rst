@@ -68,6 +68,8 @@ Changelog
   (#1333, #1340, #1219)
 - [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
   blending into the second stop's colour or opacity before the edge. (#1337, #1338)
+- [fix] The opacity of a gradient now eases between its stops with the gradient's smoothness, as
+  its colours do. It was always mixed linearly. (#1384)
 - [fix] Gradient fills, overlays and stroke effects are now placed on their box as in
   Photoshop, including odd-sized radial, angle, reflected and diamond gradients, so
   gradients render slightly differently. (#1254, #1375)

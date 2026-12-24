@@ -1271,7 +1271,9 @@ def _make_linear_gradient_color(
         grad.get(Key.Transparency),
         lambda stop: float(stop.get(Key.Opacity)) / 100.0,
     )
-    Ga = _bent_interpolation(Xt, Yt, _LEGACY_RAMP)
+    # Opacity bends like the color, and has no color space to mix in.
+    _, bend = ramp
+    Ga = _bent_interpolation(Xt, Yt, ("srgb", bend))
     return G, Ga
 
 
