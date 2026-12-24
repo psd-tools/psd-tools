@@ -234,6 +234,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
+        image.load()  # loading can change the size, e.g. a rotated TIFF
         header = cls._make_header(image.mode, image.size)
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
