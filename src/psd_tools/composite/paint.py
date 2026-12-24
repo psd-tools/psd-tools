@@ -973,14 +973,21 @@ def draw_gradient_fill(
 
     angle = float(desc.get(Key.Angle, 0))
     scale = float(desc.get(Key.Scale, 100.0)) / 100.0
+    gradient_kind = _enum_of(desc, Key.Type)
+    # The linear ramp is centred on the box's middle. The other styles are centred
+    # on a whole pixel, and size their ramp on the box rounded up to even.
+    if gradient_kind == Enum.Linear:
+        center_x, center_y = box_width / 2, box_height / 2
+    else:
+        center_x, center_y = box_width // 2, box_height // 2
+        box_width, box_height = box_width + box_width % 2, box_height + box_height % 2
     ratio = angle % 90
     scale *= (90.0 - ratio) / 90.0 * box_width + (ratio / 90.0) * box_height
     X, Y = np.meshgrid(
-        _ramp_axis(viewport[0] - box[0], width, box_width, scale),
-        _ramp_axis(viewport[1] - box[1], height, box_height, scale),
+        _ramp_axis(viewport[0] - box[0], width, center_x, scale),
+        _ramp_axis(viewport[1] - box[1], height, center_y, scale),
     )
 
-    gradient_kind = _enum_of(desc, Key.Type)
     if gradient_kind == Enum.Linear:
         Z = _make_linear_gradient(X, Y, angle)
     elif gradient_kind == Enum.Radial:
@@ -1008,10 +1015,13 @@ def draw_gradient_fill(
     return color, shape
 
 
-def _ramp_axis(start: int, count: int, extent: int, scale: float) -> np.ndarray:
-    """``count`` ramp coordinates from pixel ``start``, ``extent`` pixels spanning -1 to 1."""
-    step = 2.0 * extent / scale / (extent - 1) if extent > 1 else 0.0
-    return (-extent / scale + (start + np.arange(count)) * step).astype(np.float32)
+def _ramp_axis(start: int, count: int, center: float, scale: float) -> np.ndarray:
+    """``count`` ramp coordinates from pixel ``start``, ``scale`` pixels spanning -1 to 1.
+
+    A pixel takes the ramp's value at its left or top edge, as in Photoshop.
+    """
+    step = 2.0 / scale
+    return ((start - center + np.arange(count)) * step).astype(np.float32)
 
 
 def _make_linear_gradient(X: np.ndarray, Y: np.ndarray, angle: float) -> np.ndarray:
