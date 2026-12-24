@@ -26,7 +26,7 @@ Apply the project's rule, which is not plain semver:
 - **Minor bump** (`X.Y+1.0`) — any new public feature or API addition, **or** any change
   that breaks a public API or documented behaviour. Pre-2.0 a minor bump may break; what
   the project asks of such a change is not a major bump but that the entry says so
-  explicitly, which the **Changelog** section of `CLAUDE.md` already requires.
+  explicitly, which the **Changelog** section of `AGENTS.md` already requires.
 - **Patch bump** (`X.Y.Z+1`) — bug fixes, security patches, chores, docs or refactoring
   only, with nothing backwards-incompatible.
 
@@ -120,7 +120,7 @@ VERSION (YYYY-MM-DD)
 Count the exact characters in `VERSION (YYYY-MM-DD)` and use that many dashes.
 
 The categories, and the rule for picking between them, are documented in the
-**Changelog** section of the repo-root `CLAUDE.md`, which loads as project
+**Changelog** section of the repo-root `AGENTS.md`, which loads as project
 instructions — use that list. It is deliberately not restated here: the second copy
 is what drifted (#791).
 
