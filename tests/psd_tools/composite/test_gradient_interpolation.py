@@ -181,22 +181,20 @@ def test_a_ramp_goes_around_a_stroke_as_in_photoshop(name: str) -> None:
         assert np.abs(drawn[side] - reference[side]).max() <= MAX_ERROR
 
 
-# Each cell of the box fixture and the levels it may be off by. The diamond fits
-# an odd-sized box only approximately.
-BOX_CASES = {
-    "odd-linear": 1,
-    "odd-angle": 1,
-    "odd-radial": 1,
-    "odd-reflected": 1,
-    "odd-diamond": 8,
-    "inside-linear": 1,
-    "inside-linear-180": 1,
-    "center-linear": 1,
-    "inside-angle": 1,
-    "outside-angle": 1,
-    "inside-linear-90": 1,
-    "inside-radial": 1,
-}
+BOX_CASES = (
+    "odd-linear",
+    "odd-angle",
+    "odd-radial",
+    "odd-reflected",
+    "odd-diamond",
+    "inside-linear",
+    "inside-linear-180",
+    "center-linear",
+    "inside-angle",
+    "outside-angle",
+    "inside-linear-90",
+    "inside-radial",
+)
 
 
 @pytest.mark.parametrize("name", BOX_CASES)
@@ -227,7 +225,7 @@ def test_a_ramp_is_placed_on_its_box_as_in_photoshop(name: str) -> None:
             (down, slice(right - inner, right + outer)),
         ]
     for area in areas:
-        assert np.abs(drawn[area] - reference[area]).max() <= BOX_CASES[name]
+        assert np.abs(drawn[area] - reference[area]).max() <= 1
 
 
 @pytest.mark.parametrize("style", [b"Rdl ", b"Rflc"])

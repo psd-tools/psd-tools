@@ -228,9 +228,6 @@ LINES = [
         "gradient-styles.psd",
         (32 * column + 1, top + 1, 32 * column + 31, top + 31),
         id=f"{style}-{row}",
-        marks=[pytest.mark.xfail(reason="a line one pixel shorter", strict=True)]
-        if (style, row) == ("diamond", "60-reversed")
-        else [],
     )
     for row, top in STYLE_ROWS.items()
     for column, style in enumerate(STYLES)
@@ -260,3 +257,9 @@ def test_a_line_shorter_than_a_pixel_is_not_rounded_away(centered: bool) -> None
     start, end = paint._gradient_line((0, 0, 9, 9), desc, centered)
     assert start == pytest.approx((4.5 if centered else 4.455, 4.5))
     assert end == pytest.approx((4.545, 4.5))
+
+
+def test_a_diamond_smaller_than_a_pixel_is_not_rounded_away() -> None:
+    offsets = np.array([[-1.0, 0.0, 1.0]])
+    ramp = paint._make_diamond_gradient(offsets, np.zeros((1, 1)), 0, -1)
+    np.testing.assert_allclose(ramp, [[1.0, 0.0, 1.0]])

@@ -921,7 +921,7 @@ def draw_gradient_fill(
     elif gradient_kind == Enum.Reflected:
         Z = np.abs(along)
     elif gradient_kind == Enum.Diamond:
-        Z = np.abs(along) + np.abs(beside)
+        Z = _make_diamond_gradient(X, Y, dx, dy)
     else:
         # Unsupported: b'shapeburst', only avail in stroke effect
         logger.warning("Unknown gradient style: %s.", gradient_kind)
@@ -975,6 +975,23 @@ def _gradient_line(
     # Rounding leaves no line.
     dx, dy = dx * scale, dy * scale
     return (x, y) if centered else (x - dx, y - dy), (x + dx, y + dy)
+
+
+def _make_diamond_gradient(
+    X: np.ndarray, Y: np.ndarray, dx: float, dy: float
+) -> np.ndarray:
+    """Generate index map for diamond gradients, with a corner at ``dx``, ``dy``.
+
+    The sides are nearest to the middle at 45 degrees to the gradient's line, at
+    points that Photoshop rounds up to whole pixels.
+    """
+    side_x, side_y = (dx + dy) / 2.0, (dy - dx) / 2.0
+    whole_x, whole_y = math.ceil(side_x), math.ceil(side_y)
+    if whole_x or whole_y:
+        side_x, side_y = whole_x, whole_y
+    unit = 1.0 / (side_x * side_x + side_y * side_y)
+    side_x, side_y = side_x * unit, side_y * unit
+    return np.maximum(np.abs(X * side_x + Y * side_y), np.abs(Y * side_x - X * side_y))
 
 
 def _whole_pixel(x: float, y: float) -> tuple[int, int]:
