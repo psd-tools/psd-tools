@@ -1,0 +1,164 @@
+{
+  "name": "gradient-angle-box",
+  "photoshop_version": "28.0.1",
+  "backdrop": [
+    0,
+    0,
+    255
+  ],
+  "cell": [
+    176,
+    176
+  ],
+  "columns": 4,
+  "cases": [
+    {
+      "name": "overlay-30",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 30
+      }
+    },
+    {
+      "name": "overlay-45",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 45
+      }
+    },
+    {
+      "name": "overlay-135",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 135
+      }
+    },
+    {
+      "name": "overlay-m135",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -135
+      }
+    },
+    {
+      "name": "stroke-out-90",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "stroke": {
+        "position": "outside",
+        "size": 8,
+        "fill": "gradient",
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 90
+      }
+    },
+    {
+      "name": "stroke-in-90",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "stroke": {
+        "position": "inside",
+        "size": 8,
+        "fill": "gradient",
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 90
+      }
+    },
+    {
+      "name": "stroke-center-90",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "stroke": {
+        "position": "center",
+        "size": 8,
+        "fill": "gradient",
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 90
+      }
+    },
+    {
+      "name": "stroke-out-30",
+      "size": [
+        128,
+        64
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "stroke": {
+        "position": "outside",
+        "size": 8,
+        "fill": "gradient",
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 30
+      }
+    }
+  ]
+}

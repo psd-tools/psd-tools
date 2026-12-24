@@ -62,6 +62,7 @@ def test_committed_fixture_matches_its_spec(resolved: dict[str, Any]) -> None:
         "gradient-overlay-smooth",
         "gradient-ramp-box",
         "gradient-scaled-lines",
+        "gradient-angle-box",
         "effects-combined",
         "layout-escape-hatches",
     ],
