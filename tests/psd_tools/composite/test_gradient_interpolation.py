@@ -77,7 +77,9 @@ def _desc(
         (b"Smoo", 4096, paint._SMOOTH_RAMP),
         (b"Smoo", 0, paint._SMOOTH_RAMP),
         # No method is a file older than the key.
-        (None, 4096, paint._LEGACY_RAMP),
+        (None, 4096, ("srgb", 0.5)),
+        (None, 0, ("srgb", 0.0)),
+        (b"Shpe", 4096, paint._LEGACY_RAMP),
     ],
 )
 def test_a_ramp_follows_the_method_and_smoothness(
@@ -105,11 +107,11 @@ def test_a_stroke_names_its_method_under_the_long_key() -> None:
 
     ignored = _desc(b"Perc")
     ignored[Key.PaintType] = Enumerated(enum=b"GrFl")
-    assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
+    assert paint._gradient_ramp(ColorMode.RGB, ignored) == ("srgb", 0.5)
     # An overlay has no paint type, and its method is under `gs99`.
     overlay = _desc(b"Perc", key=long_key)
     overlay.classID = b"GrFl"
-    assert paint._gradient_ramp(ColorMode.RGB, overlay) == paint._LEGACY_RAMP
+    assert paint._gradient_ramp(ColorMode.RGB, overlay) == ("srgb", 0.5)
 
 
 @pytest.mark.parametrize("class_id", [b"null", b"gradientLayer"])
@@ -120,7 +122,7 @@ def test_a_fill_names_its_method_under_the_long_key(class_id: bytes) -> None:
 
     ignored = _desc(b"Perc")
     ignored.classID = class_id
-    assert paint._gradient_ramp(ColorMode.RGB, ignored) == paint._LEGACY_RAMP
+    assert paint._gradient_ramp(ColorMode.RGB, ignored) == ("srgb", 0.5)
 
 
 # Bands top to bottom: four fill layers by method, Classic without smoothness, and
@@ -237,6 +239,8 @@ def test_a_ramp_on_a_one_pixel_high_box_matches_photoshop(style: bytes) -> None:
     desc[Key.Gradient][Type.GradientForm] = Enumerated(enum=Enum.CustomStops)
     desc[Key.Gradient][Key.Colors] = colors
     desc[Key.Gradient][Key.Transparency] = [_opacity_stop(0, 100)]
+    # Without smoothness, so that the ramp is linear.
+    desc[Key.Gradient][b"Intr"] = Double(0)
     desc[Key.Type] = Enumerated(typeID=b"GrdT", enum=style)
     color, _ = paint.draw_gradient_fill((0, 0, 9, 1), ColorMode.RGB, desc)
     assert color is not None

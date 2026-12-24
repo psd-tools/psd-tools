@@ -1040,7 +1040,8 @@ _SMOOTH_SAMPLE_BYTES = 256
 _SMOOTH_MAX_STOPS = 1024
 
 # How each interpolation method mixes the stops: the color space it works in.
-_RAMP_SPACES = {b"Gcls": "srgb", b"Perc": "oklab", b"Lnr ": "linear"}
+_CLASSIC_METHOD = b"Gcls"
+_RAMP_SPACES = {_CLASSIC_METHOD: "srgb", b"Perc": "oklab", b"Lnr ": "linear"}
 _Ramp = tuple[str, float]
 # Descriptor classes of a fill layer (or shape fill) and of a vector stroke's content.
 _FILL_CLASSES = (b"null", b"gradientLayer")
@@ -1053,14 +1054,14 @@ def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
 
     The bend leans each segment's position from linear toward smoothstep by
     half the smoothness; Smooth ignores the smoothness. A descriptor that names no
-    method was written before Photoshop did, and mixes sRGB values linearly, as
-    does a method that is not modelled. Only RGB is modelled.
+    method was written before Photoshop did, when every gradient was Classic. A
+    method that is not modelled mixes sRGB values linearly. Only RGB is modelled.
     """
     # A fill and a stroke name the method under the long key and an effect overlay
     # under `gs99`; Photoshop ignores `gs99` on a fill or stroke.
     long_key = Key.PaintType in desc or desc.classID in _FILL_CLASSES
     method = desc.get(b"gradientsInterpolationMethod" if long_key else b"gs99")
-    enum = getattr(method, "enum", None)
+    enum = _CLASSIC_METHOD if method is None else getattr(method, "enum", None)
     space = _RAMP_SPACES.get(enum) if enum is not None else None
     gradient = desc.get(Key.Gradient)
     if color_mode != ColorMode.RGB or gradient is None:
