@@ -7,14 +7,14 @@ from psd_tools.validators import range_
 
 def test_range_validator_message_names_field_bounds_and_value() -> None:
     with pytest.raises(
-        ValueError, match=r"'channels' must be in range \[1, 57\], got 99"
+        ValueError, match=r"'channels' must be in range \[1, 56\], got 99"
     ):
         FileHeader(channels=99)
 
 
 def test_range_validator_message_for_other_fields() -> None:
     with pytest.raises(
-        ValueError, match=r"'width' must be in range \[1, 300001\], got 0"
+        ValueError, match=r"'width' must be in range \[1, 300000\], got 0"
     ):
         FileHeader(width=0)
 

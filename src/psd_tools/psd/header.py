@@ -61,9 +61,9 @@ class FileHeader(BaseElement):
 
     signature: bytes = field(default=b"8BPS", repr=False)
     version: int = field(default=1, validator=in_((1, 2)))
-    channels: int = field(default=4, validator=range_(1, 57))
-    height: int = field(default=64, validator=range_(1, 300001))
-    width: int = field(default=64, validator=range_(1, 300001))
+    channels: int = field(default=4, validator=range_(1, 56))
+    height: int = field(default=64, validator=range_(1, 300000))
+    width: int = field(default=64, validator=range_(1, 300000))
     depth: int = field(default=8, validator=in_((1, 8, 16, 32)))
     color_mode: ColorMode = field(
         default=ColorMode.RGB, converter=ColorMode, validator=in_(tuple(ColorMode))
