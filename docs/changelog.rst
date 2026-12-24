@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Creating a pixel layer or group in a Bitmap, Indexed or Multichannel document now
+  raises ``ValueError``. **Backward incompatible:** these calls used to succeed, and
+  ``save()`` then wrote a wrong merged image. (#1378, #1380)
 - [fix] Pixel layers imported from PIL images preserve keyed transparency and
   palette alpha, including partial transparency in palette PNGs. (#1371)
 - [fix] ``PSDImage.frompil()`` no longer scrambles a TIFF with a 90-degree orientation tag

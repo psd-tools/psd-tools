@@ -52,9 +52,10 @@ default is the top. The copy:
   keep their own colour mode.
 - does not bring the layers clipped to it, because clipping depends on position.
 
-A Bitmap, Indexed or Multichannel destination cannot hold layers and raises
-``ValueError``. An :py:class:`~psd_tools.api.layers.Artboard` can only be copied
-to the document root. Within one document, ``copy_to()`` delegates to
+A Bitmap, Indexed or Multichannel document cannot hold layers: copying into
+one, or creating a layer or group in one, raises ``ValueError``. An
+:py:class:`~psd_tools.api.layers.Artboard` can only be copied to the document
+root. Within one document, ``copy_to()`` delegates to
 :py:meth:`~psd_tools.api.layers.Layer.duplicate`, but defaults to the top of the
 destination rather than directly above the source.
 

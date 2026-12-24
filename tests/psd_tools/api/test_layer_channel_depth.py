@@ -35,7 +35,7 @@ from psd_tools.api.layers import _reencoded
 from psd_tools.api.pil_io import encode_channel, encode_opaque_channel
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.compression import _row_size
-from psd_tools.constants import BlendMode, ChannelID, ColorMode, Compression
+from psd_tools.constants import BlendMode, ChannelID, Compression
 
 from ..utils import full_name
 
@@ -399,59 +399,6 @@ def test_a_cross_mode_move_into_a_deep_document_uses_that_depth() -> None:
     assert ink is not None
     np.testing.assert_allclose(array[:, :, :4], ink[:, :, :4], atol=1e-4)
     np.testing.assert_allclose(array[:, :, 4], 1.0)
-
-
-class TestBitmapDocuments:
-    r"""Depth 1, where the encoding's *sense* is under test, not just its length.
-
-    A set bit is black, so a fully opaque transparency channel is a run of
-    zeros. No fixture has a depth-1 layer or mask channel and Photoshop does
-    not author layers in bitmap mode, so there is no ground truth here. What
-    these assert is that the write is the reader's own inverse. A 16-byte
-    ``b"\xff"`` transparency for a 4x4 layer is four times too long and, read
-    as bits, fully *transparent*.
-    """
-
-    def test_a_1bit_layer_is_one_bit_per_pixel_and_opaque(self) -> None:
-        psd = PSDImage.open(full_name("colormodes/4x4_1bit_bitmap.psd"))
-        assert psd.depth == 1
-        layer = psd.create_pixel_layer(
-            Image.new("1", (4, 4), 1), name="L", compression=Compression.RAW
-        )
-
-        assert _channel_lengths(layer) == [_row_size(4, 1) * 4] * 2
-        array = layer.numpy()
-        assert array is not None
-        np.testing.assert_allclose(array, 1.0)
-
-    def test_zip_with_prediction_is_downgraded_at_depth_1(self) -> None:
-        """``encode_prediction`` has no depth-1 branch; plain ZIP is stored."""
-        psd = PSDImage.open(full_name("colormodes/4x4_1bit_bitmap.psd"))
-        layer = psd.create_pixel_layer(
-            Image.new("1", (4, 4), 1),
-            name="L",
-            compression=Compression.ZIP_WITH_PREDICTION,
-        )
-
-        assert all(c.compression == Compression.ZIP for c in layer._channels)
-        array = layer.numpy()
-        assert array is not None
-        np.testing.assert_allclose(array, 1.0)
-
-    def test_a_bitmap_band_is_stored_as_packed_bits_at_depth_1(self) -> None:
-        """``PSDImage.new("1", ...)`` builds a BITMAP header at depth *1*.
-
-        What this pins is that the channel matches the depth the header
-        declares: a "1" band's ``tobytes()`` is bit-packed, which is a byte per
-        pixel only by accident and never for a row of more than eight.
-        """
-        psd = PSDImage.new("1", (20, 3))
-        assert psd.color_mode == ColorMode.BITMAP and psd.depth == 1
-        layer = psd.create_pixel_layer(
-            Image.new("1", (20, 3), 1), name="L", compression=Compression.RAW
-        )
-
-        assert _channel_lengths(layer) == [_row_size(20, 1) * 3] * 2
 
 
 class TestEncoders:
