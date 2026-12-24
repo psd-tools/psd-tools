@@ -6,6 +6,8 @@ Changelog
 
 - [fix] Pixel layers imported from PIL images preserve keyed transparency and
   palette alpha, including partial transparency in palette PNGs. (#1371)
+- [fix] ``PSDImage.frompil()`` no longer scrambles a TIFF with a 90-degree orientation tag
+  that was not loaded yet, seen with Pillow 10.3. (#1377)
 - [fix] ``PSDImage.frompil()`` now stores ``RGBA`` and ``LA`` color composited over white, as
   the file format expects. Partly transparent pixels read back with less precision as alpha
   drops. (#1369, #1370)

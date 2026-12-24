@@ -245,6 +245,19 @@ def test_frompil_round_trip(
     np.testing.assert_allclose(np.asarray(image)[0, 0], pixel, rtol=0, atol=tolerance)
 
 
+@pytest.mark.parametrize("mode", ["RGBA", "LA"])
+def test_frompil_matte_matches_fromarray(mode: str) -> None:
+    """Every color and alpha pair is stored as fromarray() stores it."""
+    color, alpha = np.meshgrid(*[np.arange(256, dtype=np.uint8)] * 2)
+    bands = [color, 255 - color, color][: len(mode) - 1]
+    array = np.dstack([*bands, alpha])
+    actual = PSDImage.frompil(Image.fromarray(array, mode)).low_level
+    expected = PSDImage.fromarray(array, mode).low_level
+    assert actual.image_data.get_data(actual.header) == expected.image_data.get_data(
+        expected.header
+    )
+
+
 def test_properties(fixture: PSDImage) -> None:
     assert fixture.name == "Root"
     assert fixture.kind == "psdimage"
