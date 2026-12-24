@@ -1,0 +1,452 @@
+{
+  "name": "gradient-scaled-lines",
+  "photoshop_version": "28.0.1",
+  "backdrop": [
+    0,
+    0,
+    255
+  ],
+  "cell": [
+    64,
+    48
+  ],
+  "columns": 4,
+  "cases": [
+    {
+      "name": "31x11-123-scale75",
+      "size": [
+        31,
+        11
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 123,
+        "scale": 75
+      }
+    },
+    {
+      "name": "19x13--27-scale60",
+      "size": [
+        19,
+        13
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -27,
+        "scale": 60
+      }
+    },
+    {
+      "name": "19x13--27-scale60-offset",
+      "size": [
+        19,
+        13
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -27,
+        "scale": 60,
+        "offset": [
+          11,
+          13
+        ]
+      }
+    },
+    {
+      "name": "27x21--71-scale75",
+      "size": [
+        27,
+        21
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -71,
+        "scale": 75
+      }
+    },
+    {
+      "name": "27x21--71-scale75-offset",
+      "size": [
+        27,
+        21
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -71,
+        "scale": 75,
+        "offset": [
+          11,
+          13
+        ]
+      }
+    },
+    {
+      "name": "39x27--117-scale60",
+      "size": [
+        39,
+        27
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -117,
+        "scale": 60
+      }
+    },
+    {
+      "name": "39x27--117-scale60-offset",
+      "size": [
+        39,
+        27
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": -117,
+        "scale": 60,
+        "offset": [
+          9,
+          9
+        ]
+      }
+    },
+    {
+      "name": "31x11-123-scale100-offset",
+      "size": [
+        31,
+        11
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "angle": 123,
+        "scale": 100,
+        "offset": [
+          11,
+          13
+        ]
+      }
+    },
+    {
+      "name": "scale-radial",
+      "size": [
+        19,
+        13
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "radial",
+        "angle": -27,
+        "scale": 60,
+        "offset": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "scale-angle",
+      "size": [
+        17,
+        17
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "angle",
+        "angle": 17,
+        "scale": 75,
+        "offset": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "scale-reflected",
+      "size": [
+        23,
+        17
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "reflected",
+        "angle": 17,
+        "scale": 75,
+        "offset": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "scale-diamond",
+      "size": [
+        13,
+        29
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "diamond",
+        "angle": -27,
+        "scale": 130,
+        "offset": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "scale-offset-radial",
+      "size": [
+        19,
+        13
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "radial",
+        "angle": -27,
+        "scale": 60,
+        "offset": [
+          11,
+          13
+        ]
+      }
+    },
+    {
+      "name": "scale-offset-reflected",
+      "size": [
+        27,
+        21
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "reflected",
+        "angle": -71,
+        "scale": 75,
+        "offset": [
+          11,
+          13
+        ]
+      }
+    },
+    {
+      "name": "scale-offset-angle",
+      "size": [
+        39,
+        27
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "angle",
+        "angle": -117,
+        "scale": 60,
+        "offset": [
+          9,
+          9
+        ]
+      }
+    },
+    {
+      "name": "scale-offset-diamond",
+      "size": [
+        39,
+        27
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "diamond",
+        "angle": -117,
+        "scale": 60,
+        "offset": [
+          9,
+          9
+        ]
+      }
+    },
+    {
+      "name": "offset-radial",
+      "size": [
+        47,
+        31
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "radial",
+        "angle": 33,
+        "scale": 100,
+        "offset": [
+          -11,
+          19
+        ]
+      }
+    },
+    {
+      "name": "offset-angle",
+      "size": [
+        40,
+        24
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "angle",
+        "angle": 0,
+        "scale": 100,
+        "offset": [
+          13,
+          -7
+        ]
+      }
+    },
+    {
+      "name": "offset-reflected",
+      "size": [
+        47,
+        31
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "reflected",
+        "angle": 33,
+        "scale": 100,
+        "offset": [
+          -11,
+          19
+        ]
+      }
+    },
+    {
+      "name": "offset-diamond",
+      "size": [
+        47,
+        31
+      ],
+      "color": [
+        255,
+        255,
+        0
+      ],
+      "gradient_overlay": {
+        "gradient_method": "classic",
+        "gradient_smoothness": 0,
+        "gradient_style": "diamond",
+        "angle": 33,
+        "scale": 100,
+        "offset": [
+          -11,
+          19
+        ]
+      }
+    }
+  ]
+}
