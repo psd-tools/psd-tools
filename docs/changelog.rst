@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``BevelEmboss.altitude`` now returns the document's global altitude when the
+  effect uses global light. It used to return the unused local value. (#1393)
 - [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
   raises ``ValueError``. **Backward incompatible:** these are one past the specification's
   limits and used to be accepted. (#1386, #1389)
