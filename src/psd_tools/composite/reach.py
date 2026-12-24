@@ -19,23 +19,10 @@ logger = logging.getLogger(__name__)
 
 
 def path_bbox(layer: Layer) -> tuple[int, int, int, int]:
-    """The box of the layer's vector mask in document pixels.
-
-    ``layer.bbox`` follows the layer record, which can be wider than the path.
-    A layer without a path to measure keeps ``layer.bbox``.
-    """
-    mask = layer.vector_mask if layer.has_vector_mask() else None
-    if mask is None or not any(len(path) for path in mask.paths):
-        return layer.bbox
-    left, top, right, bottom = mask.bbox
-    width, height = layer._psd.width, layer._psd.height
+    """:py:func:`utils.path_bounds` in whole pixels."""
+    left, top, right, bottom = utils.path_bounds(layer)
     try:
-        return (
-            round(left * width),
-            round(top * height),
-            round(right * width),
-            round(bottom * height),
-        )
+        return round(left), round(top), round(right), round(bottom)
     except (OverflowError, ValueError):
         return layer.bbox
 

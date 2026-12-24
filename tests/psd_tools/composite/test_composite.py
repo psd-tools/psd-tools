@@ -197,35 +197,22 @@ def test_composite_minimal(filename: str, threshold: float) -> None:
     [
         ("bitmap", 1),
         ("cmyk", 8),
+        ("cmyk", 16),
         ("duotone", 8),
         ("grayscale", 8),
+        ("grayscale", 16),
+        ("grayscale", 32),
         ("index_color", 8),
         ("rgb", 8),
+        ("rgb", 16),
+        ("rgb", 32),
         ("rgba", 8),
         ("lab", 8),
+        ("lab", 16),
         ("multichannel", 16),
     ],
 )
 def test_composite_colormodes(colormode: str, depth: int) -> None:
-    filename = f"colormodes/4x4_{depth:g}bit_{colormode}.psd"
-    psd = PSDImage.open(full_name(filename))
-    composite_error(psd, 0.01, False, "color")
-
-
-# These failures are due to inaccurate gradient fill synthesis.
-@pytest.mark.parametrize(
-    "colormode, depth",
-    [
-        ("cmyk", 16),
-        ("grayscale", 16),
-        ("lab", 16),
-        ("rgb", 16),
-        ("grayscale", 32),
-        ("rgb", 32),
-    ],
-)
-@pytest.mark.xfail
-def test_composite_colormodes_xfail(colormode: str, depth: int) -> None:
     filename = f"colormodes/4x4_{depth:g}bit_{colormode}.psd"
     psd = PSDImage.open(full_name(filename))
     composite_error(psd, 0.01, False, "color")

@@ -54,6 +54,10 @@ Changelog
 - [fix] Gradient fills, overlays and stroke effects now span their whole box, as in Photoshop.
   The ramp reached its last colour a pixel early, and a stroke's started a pixel outside the
   stroke, so gradients render slightly differently. (#1254, #1375)
+- [fix] Gradient fills and overlays that are at an angle, scaled, moved or in a box that is not
+  square now run along the same line as in Photoshop, to the pixel. A shape's gradient is laid
+  over its path and a gradient fill layer's over the mask that confines it, so these render
+  differently. (#1219, #1376)
 - [fix] Editable and source installs no longer require a C compiler. If the optional
   Cython RLE extension cannot be built, installation warns and uses the pure-Python
   implementation; ``cibuildwheel`` release builds remain strict. (#1202)

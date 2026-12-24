@@ -10,7 +10,7 @@ from psd_tools import PSDImage
 from psd_tools.api.layers import Layer
 from psd_tools.composite import paint
 from psd_tools.constants import Tag
-from psd_tools.psd.descriptor import Descriptor
+from psd_tools.psd.descriptor import Descriptor, Double
 from psd_tools.terminology import Enum, Key
 
 from ..utils import full_name
@@ -45,6 +45,15 @@ def _missing_gradient_form(desc: Descriptor) -> None:
     del desc[Key.Gradient][b"GrdF"]
 
 
+def _gradient_at_no_angle(desc: Descriptor) -> None:
+    desc[Key.Angle] = Double(float("nan"))
+
+
+def _gradient_offset_to_infinity(desc: Descriptor) -> None:
+    desc[Key.Offset] = Descriptor(classID=b"Pnt ")
+    desc[Key.Offset][Key.Horizontal] = Double(float("inf"))
+
+
 def _reopened(psd: PSDImage) -> PSDImage:
     buf = io.BytesIO()
     psd.save(buf)
@@ -67,6 +76,8 @@ FORGED = [
     ("Polygon 2", Tag.GRADIENT_FILL_SETTING, _missing_gradient_type),
     ("Polygon 2", Tag.GRADIENT_FILL_SETTING, _missing_gradient_form),
     ("Polygon 2", Tag.GRADIENT_FILL_SETTING, _no_gradient_stops),
+    ("Polygon 2", Tag.GRADIENT_FILL_SETTING, _gradient_at_no_angle),
+    ("Polygon 2", Tag.GRADIENT_FILL_SETTING, _gradient_offset_to_infinity),
 ]
 
 
@@ -114,6 +125,7 @@ def _gradient_scaled_to_zero(desc: Descriptor) -> None:
 STROKED = [
     ("Shape 1", _missing_gradient_type),
     ("Shape 1", _gradient_scaled_to_zero),
+    ("Shape 1", _gradient_at_no_angle),
     ("Rectangle 1", _missing_color_component_in_stroke),
     ("Rectangle 1", _missing_color),
 ]
