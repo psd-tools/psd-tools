@@ -293,6 +293,32 @@ def test_a_scaled_or_moved_line_matches_photoshop(name: str) -> None:
     assert np.abs(drawn[area] - reference[area]).max() <= 1.1
 
 
+@pytest.mark.parametrize(
+    "name", ["overlay-30", "overlay-45", "overlay-135", "overlay-m135"]
+)
+def test_a_gradient_overlay_on_a_wide_box_matches_photoshop(name: str) -> None:
+    reference, drawn = _renders("effects/gradient-angle-box.psd")
+    doc = PSDImage.open(full_name("effects/gradient-angle-box.psd"))
+    layer = next(x for x in doc if x.name == name)
+    area = np.s_[layer.top : layer.bottom, layer.left : layer.right]
+    assert np.abs(drawn[area] - reference[area]).max() <= 1.1
+
+
+@pytest.mark.parametrize(
+    "name", ["stroke-out-90", "stroke-in-90", "stroke-center-90", "stroke-out-30"]
+)
+def test_a_gradient_stroke_at_an_angle_matches_photoshop(name: str) -> None:
+    reference, drawn = _renders("effects/gradient-angle-box.psd")
+    doc = PSDImage.open(full_name("effects/gradient-angle-box.psd"))
+    layer = next(x for x in doc if x.name == name)
+    error = np.abs(drawn - reference)
+    # The corners are left out: a stroke covers them differently with any paint.
+    reach = 9
+    across = np.s_[layer.top - reach : layer.bottom + reach, layer.left : layer.right]
+    down = np.s_[layer.top : layer.bottom, layer.left - reach : layer.right + reach]
+    assert max(error[across].max(), error[down].max()) <= 1.1
+
+
 @pytest.mark.parametrize("toward", [-4, 4])
 def test_the_last_bit_of_arctan2_does_not_move_the_wrap_of_an_angle_gradient(
     toward: int, monkeypatch: pytest.MonkeyPatch
