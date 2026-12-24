@@ -56,7 +56,7 @@ from collections.abc import Callable, Sequence
 from typing import IO, Any, Literal, Self, cast
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageChops
 
 from psd_tools.api import adjustments, layers, numpy_io, pil_io
 from psd_tools.api._deprecation import deprecated_alias
@@ -235,6 +235,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         """
         Create a new layer-less PSD document from PIL Image.
 
+        The color of an ``RGBA`` or ``LA`` image is stored composited over
+        white, as :py:meth:`fromarray` stores it.
+
         :param image: PIL Image object. The palette of a mode ``"P"`` image is
             kept, but not its transparent color.
         :param compression: ImageData compression option. See
@@ -246,10 +249,20 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
+        # The merged preview stores color matted over white: use that encoder.
+        if image.mode in ("RGBA", "LA"):
+            return cls.fromarray(
+                np.asarray(image),
+                mode=image.mode,
+                compression=compression,
+                color=color,
+            )
         header = cls._make_header(image.mode, image.size)
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
         image_data = ImageData(compression=compression)
+        if image.mode == "CMYK":
+            image = ImageChops.invert(image)
         # A bitmap channel is the complement of PIL mode "1". ``encode_channel``
         # is the depth-1 writer the other paths use.
         if header.depth == 1:

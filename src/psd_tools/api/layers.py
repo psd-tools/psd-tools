@@ -1106,9 +1106,9 @@ class Layer(LayerProtocol):
     @_mutates(visual=False, on_change=False)
     def lock(self, lock_flags: int = ProtectedFlags.COMPLETE) -> None:
         """
-        Locks a layer accordind to the combination of flags.
+        Locks a layer according to the combination of flags.
 
-        :param lockflags: An integer representing the locking state
+        :param lock_flags: An integer representing the locking state
 
         Example using the constants of ProtectedFlags and bitwise or operation
         to lock both pixels and positions::
@@ -1118,10 +1118,9 @@ class Layer(LayerProtocol):
         locks = self.locks
 
         if locks is None:
-            locks = ProtectedSetting(0)
-            self.tagged_blocks.set_data(Tag.PROTECTED_SETTING, locks)
-
-        locks.lock(lock_flags)
+            self.tagged_blocks.set_data(Tag.PROTECTED_SETTING, int(lock_flags))
+        else:
+            locks.lock(lock_flags)
 
     def unlock(self) -> None:
         """Clear every lock of the layer."""

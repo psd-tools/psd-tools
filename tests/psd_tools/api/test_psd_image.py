@@ -225,6 +225,26 @@ def test_pilio(fixture: PSDImage) -> None:
     assert psd.low_level.image_data == fixture.low_level.image_data
 
 
+@pytest.mark.parametrize(
+    "mode, pixel, tolerance",
+    [
+        ("RGBA", (200, 100, 50, 128), 1),
+        ("LA", (100, 128), 1),
+        ("RGBA", (200, 100, 50, 255), 0),
+        ("LA", (100, 255), 0),
+    ],
+)
+def test_frompil_round_trip(
+    mode: str, pixel: tuple[int, ...], tolerance: int, tmp_path: Path
+) -> None:
+    path = tmp_path / "frompil.psd"
+    PSDImage.frompil(Image.new(mode, (4, 4), pixel)).save(path)
+    image = PSDImage.open(path).topil(apply_icc=False)
+    assert image is not None
+    assert image.mode == mode
+    np.testing.assert_allclose(np.asarray(image)[0, 0], pixel, rtol=0, atol=tolerance)
+
+
 def test_properties(fixture: PSDImage) -> None:
     assert fixture.name == "Root"
     assert fixture.kind == "psdimage"
@@ -729,6 +749,22 @@ def test_save_with_float_color_grayscale(tmp_path: Path) -> None:
     corner = 31 * 32 + 31
     assert isinstance(channels[0], bytes)
     assert channels[0][corner] == 255
+
+
+def test_frompil_cmyk(tmp_path: Path) -> None:
+    """The stored channels are the complement of PIL's ink values."""
+    image = Image.new("CMYK", (4, 2), (10, 20, 30, 40))
+    psdimage = PSDImage.frompil(image)
+    channels = psdimage.low_level.image_data.get_data(psdimage.low_level.header)
+    assert channels == [bytes([value]) * 8 for value in (245, 235, 225, 215)]
+
+    output = tmp_path / "frompil_cmyk.psd"
+    psdimage.save(output)
+    for document in (psdimage, PSDImage.open(output)):
+        result = document.topil()
+        assert result is not None
+        assert result.mode == "CMYK"
+        assert result.getpixel((0, 0)) == (10, 20, 30, 40)
 
 
 def test_save_with_float_color_cmyk(tmp_path: Path) -> None:

@@ -775,7 +775,7 @@ class ProtectedSetting(IntegerElement):
     @property
     def complete(self) -> bool:
         """Whether everything is protected."""
-        return self.value == 2147483648
+        return bool(self.value & 0x80000000)
 
     def lock(self, lock_flags: Any) -> None:
         """Set the protection flags."""

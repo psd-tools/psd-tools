@@ -4,12 +4,21 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``PSDImage.frompil()`` now stores ``RGBA`` and ``LA`` color composited over white, as
+  the file format expects. Partly transparent pixels read back with less precision as alpha
+  drops. (#1369, #1370)
+- [fix] ``ProtectedSetting.complete`` is now ``True`` when other lock flags are set along
+  with ``COMPLETE``, as Photoshop reads it. (#1373)
+- [fix] ``Layer.lock()`` now locks a layer that has no lock setting yet, such as one made with
+  ``create_pixel_layer()`` or ``create_group()``. The first call had no effect. (#1367)
 - [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
   as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
   closely; other angles remain approximate. (#1363)
 - [fix] Unrotated pattern fills, overlays and strokes scaled to 50% or less now average and
   interpolate as Photoshop does, so they render differently. They are no longer held at one
   pixel per tile. (#1362, #1364)
+- [fix] ``PSDImage.frompil()`` no longer inverts the colours of a ``CMYK`` image. Code that
+  inverts the image first to work around this must stop doing so. (#1368)
 - [fix] ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and ``create_group()``
   accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
   ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
