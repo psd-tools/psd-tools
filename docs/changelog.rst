@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Engine data with a string that ends in the byte ``0x5C``, such as a trailing
+  backslash or U+4E5C, is now parsed. It used to fail with ``Invalid token``. (#1394)
 - [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
   raises ``ValueError``. **Backward incompatible:** these are one past the specification's
   limits and used to be accepted. (#1386, #1389)
