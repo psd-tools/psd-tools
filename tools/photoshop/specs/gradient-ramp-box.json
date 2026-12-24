@@ -1,0 +1,249 @@
+{
+ "name": "gradient-ramp-box",
+ "photoshop_version": "28.0.1",
+ "backdrop": [
+  0,
+  0,
+  255
+ ],
+ "cell": [
+  96,
+  64
+ ],
+ "columns": 5,
+ "cases": [
+  {
+   "name": "odd-linear",
+   "size": [
+    65,
+    33
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "gradient_overlay": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "gradient_style": "linear"
+   }
+  },
+  {
+   "name": "odd-angle",
+   "size": [
+    65,
+    33
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "gradient_overlay": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "gradient_style": "angle"
+   }
+  },
+  {
+   "name": "odd-radial",
+   "size": [
+    65,
+    33
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "gradient_overlay": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "gradient_style": "radial"
+   }
+  },
+  {
+   "name": "odd-reflected",
+   "size": [
+    65,
+    33
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "gradient_overlay": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "gradient_style": "reflected"
+   }
+  },
+  {
+   "name": "odd-diamond",
+   "size": [
+    65,
+    33
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "gradient_overlay": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "gradient_style": "diamond"
+   }
+  },
+  {
+   "name": "inside-linear",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "position": "inside",
+    "size": 8,
+    "fill": "gradient"
+   }
+  },
+  {
+   "name": "inside-linear-180",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 180,
+    "position": "inside",
+    "size": 7,
+    "fill": "gradient"
+   }
+  },
+  {
+   "name": "center-linear",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "position": "center",
+    "size": 7,
+    "fill": "gradient"
+   }
+  },
+  {
+   "name": "inside-angle",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "position": "inside",
+    "size": 8,
+    "fill": "gradient",
+    "gradient_style": "angle"
+   }
+  },
+  {
+   "name": "outside-angle",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "position": "outside",
+    "size": 7,
+    "fill": "gradient",
+    "gradient_style": "angle"
+   }
+  },
+  {
+   "name": "inside-linear-90",
+   "size": [
+    32,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 90,
+    "position": "inside",
+    "size": 8,
+    "fill": "gradient"
+   }
+  },
+  {
+   "name": "inside-radial",
+   "size": [
+    64,
+    32
+   ],
+   "color": [
+    255,
+    255,
+    0
+   ],
+   "stroke": {
+    "gradient_method": "classic",
+    "gradient_smoothness": 0,
+    "angle": 0,
+    "position": "inside",
+    "size": 8,
+    "fill": "gradient",
+    "gradient_style": "radial"
+   }
+  }
+ ]
+}
