@@ -13,100 +13,103 @@ knockouts also render differently from 1.28.0.
 Added
 ~~~~~
 
-- Typed, settable settings on adjustment and fill layers, with ``Color``,
+- Rendering: ``composite()`` draws ``ColorLookup`` and ``BlackAndWhite``
+  adjustments in RGB. The ``BlackAndWhite`` tint is approximate. (#1289)
+- API: Typed, settable settings on adjustment and fill layers, with ``Color``,
   ``Gradient``, ``ColorStop``, ``OpacityStop``, ``PatternRef`` and
   ``PSDImage.patterns``. A value outside Photoshop's range is clamped with a
   ``UserWarning``. Some colors, the ``GradientMap`` stops and the
   ``ColorLookup`` table are read-only. (#1270, #1316, #1345)
-- ``low_level`` on documents, layers and other wrappers, to reach the
+- API: ``low_level`` on documents, layers and other wrappers, to reach the
   underlying ``psd_tools.psd`` structures. (#1226)
-- ``PSDImage.revision``, a count of edits for "save only if changed" and cache
-  invalidation. (#1231)
-- Typed per-kind accessors on ``Effects``, such as ``strokes``, plus
+- API: ``PSDImage.revision``, a count of edits for "save only if changed" and
+  cache invalidation. (#1231)
+- API: Typed per-kind accessors on ``Effects``, such as ``strokes``, plus
   ``of_type()`` and ``active``. (#1193)
-- ``PSDImage.new()`` and ``frompil()`` accept mode ``"P"``. (#1354)
-- ``composite()`` draws ``ColorLookup`` and ``BlackAndWhite`` adjustments in
-  RGB. The ``BlackAndWhite`` tint is approximate. (#1289)
+- API: ``PSDImage.new()`` and ``frompil()`` accept mode ``"P"``. (#1354)
 
 Changed
 ~~~~~~~
 
-- **Breaking:** code that catches only ``ValueError`` and ``OSError`` may see
-  other exceptions from malformed data. Also catch ``Exception`` for untrusted
-  files. Such a stray type is a normal bug, not a security issue. (#1401)
-- **Breaking:** layer groups nested more than 64 deep raise ``ParseLimitError``
-  on open. Pass ``parse_limits`` with a higher ``max_nesting_depth`` to open
-  such a file. (#1398)
-- **Breaking:** 57 channels, or a width or height of 300,001, now raise
-  ``ValueError`` on open. (#1386)
-- **Breaking:** creating a pixel layer or group in a Bitmap, Indexed or
+- Rendering: ``composite()`` renders the layers, not the stored preview, when
+  given ``viewport`` or a non-default ``color`` or ``alpha``. (#1221)
+- **Breaking:** API: Creating a pixel layer or group in a Bitmap, Indexed or
   Multichannel document raises ``ValueError``. It used to save a wrong merged
   image. (#1378)
-- **Breaking:** ``frompil()`` no longer inverts ``CMYK`` colors. Remove any
-  workaround that inverts the image first. (#1368)
-- ``PSDImage.new()`` and ``frompil()`` raise ``ValueError`` for an indexed
+- **Breaking:** API: ``frompil()`` no longer inverts ``CMYK`` colors. Remove
+  any workaround that inverts the image first. (#1368)
+- API: ``PSDImage.new()`` and ``frompil()`` raise ``ValueError`` for an indexed
   document with a transparency channel or a depth other than 8. (#1354)
-- ``is_updated()`` clears after ``save()`` regenerates the preview, and
+- API: ``is_updated()`` clears after ``save()`` regenerates the preview, and
   renaming, locking or opening a group count as edits. (#1231)
-- ``composite()`` renders the layers, not the stored preview, when given
-  ``viewport`` or a non-default ``color`` or ``alpha``. (#1221)
+- **Breaking:** Parsing: Code that catches only ``ValueError`` and ``OSError``
+  may see other exceptions from malformed data. Also catch ``Exception`` for
+  untrusted files. Such a stray type is a normal bug, not a security issue.
+  (#1401)
+- **Breaking:** Parsing: Layer groups nested more than 64 deep raise
+  ``ParseLimitError`` on open. Pass ``parse_limits`` with a higher
+  ``max_nesting_depth`` to open such a file. (#1398)
+- **Breaking:** Parsing: 57 channels, or a width or height of 300,001, now
+  raise ``ValueError`` on open. (#1386)
+- Install: Editable and source installs no longer require a C compiler. (#1202)
 - The documentation is restructured, and links to sections of the old usage
   page, such as ``usage.html#command-line``, no longer resolve. (#1221)
-- Editable and source installs no longer require a C compiler. (#1202)
 
 Deprecated
 ~~~~~~~~~~
 
 These still work but warn.
 
-- ``data`` on adjustment and fill layers: use the typed properties. (#1270)
-- ``_record``, ``_data``, ``_config``, ``Mask.data`` and ``Effect.descriptor``:
-  use ``low_level``. (#1226)
-- ``Effects.find()``: use the typed accessors. (#1193)
+- API: ``data`` on adjustment and fill layers: use the typed properties.
+  (#1270)
+- API: ``_record``, ``_data``, ``_config``, ``Mask.data`` and
+  ``Effect.descriptor``: use ``low_level``. (#1226)
+- API: ``Effects.find()``: use the typed accessors. (#1193)
 
 Fixed
 ~~~~~
 
-- Gradients render much closer to Photoshop: interpolation methods, smoothness,
-  hard edges and placement. Some cases remain approximate. (#1219, #1241,
-  #1254, #1256, #1337, #1356, #1383, #1384)
-- Pattern fills, overlays and strokes follow Photoshop's rotation, scaling,
-  origin and indexed colors. Some rotated cases remain approximate. (#1241,
-  #1333, #1362, #1363)
-- ``composite()`` matches Photoshop better for root knockouts and some clipping
-  groups, and skips adjustments that the color mode does not offer. (#1215,
-  #1217, #1302)
-- Moving a layer also moves its masks and smart-object and type transforms. A
-  move that a vector path cannot store raises ``ValueError``. (#1322, #1327,
-  #1361)
-- Creating and editing layers: group masks, mask placement, non-Mac Roman
-  names, locking, mask removal, vector fill rules, and non-integer move offsets,
-  which now raise ``TypeError``. (#1265, #1319, #1359, #1360, #1366, #1367,
-  #1392)
-- ``frompil()`` keeps palette and keyed transparency, stores color composited
-  over white, and reads rotated TIFFs correctly. (#1369, #1371, #1377)
-- Text runs after emoji and other non-BMP characters get the right style.
+- Rendering: Gradients render much closer to Photoshop: interpolation methods,
+  smoothness, hard edges and placement. Some cases remain approximate. (#1219,
+  #1241, #1254, #1256, #1337, #1356, #1383, #1384)
+- Rendering: Pattern fills, overlays and strokes follow Photoshop's rotation,
+  scaling, origin and indexed colors. Some rotated cases remain approximate.
+  (#1241, #1333, #1362, #1363)
+- Rendering: ``composite()`` matches Photoshop better for root knockouts and
+  some clipping groups, and skips adjustments that the color mode does not
+  offer. (#1215, #1217, #1302)
+- API: Moving a layer also moves its masks and smart-object and type
+  transforms. A move that a vector path cannot store raises ``ValueError``.
+  (#1322, #1327, #1361)
+- API: Creating and editing layers: group masks, mask placement, non-Mac Roman
+  names, locking, mask removal, vector fill rules, and non-integer move
+  offsets, which now raise ``TypeError``. (#1265, #1319, #1359, #1360, #1366,
+  #1367, #1392)
+- API: ``frompil()`` keeps palette and keyed transparency, stores color
+  composited over white, and reads rotated TIFFs correctly. (#1369, #1371,
+  #1377)
+- API: Text runs after emoji and other non-BMP characters get the right style.
   (#1352)
-- Engine data parsing handles strings ending in byte ``0x5C``, and no longer
-  takes excessive memory. (#1394, #1396)
-- Invalid header, opacity and linked-layer version values raise a descriptive
-  ``ValueError``. (#1382)
-- Indexed patterns round-trip byte for byte. (#1241)
-- ``psd_tools.color_convert`` functions clamp out-of-range and non-finite
+- API: ``psd_tools.color_convert`` functions clamp out-of-range and non-finite
   inputs to ``[0, 1]``. (#1358)
-- ``PSDImage.bbox`` with artboards on Python 3.10 and 3.11, and stale-preview
-  tracking of ``reference_point``. (#1230)
-- ``BevelEmboss.altitude``, ``PatternOverlay.linked``, ``aligned`` and
+- API: ``PSDImage.bbox`` with artboards on Python 3.10 and 3.11, and
+  stale-preview tracking of ``reference_point``. (#1230)
+- API: ``BevelEmboss.altitude``, ``PatternOverlay.linked``, ``aligned`` and
   ``Stroke.linked``, ``ProtectedSetting.complete``, ``repr()`` of ``PSDImage``
   and ``SmartObject``, and ``psd-tools export`` with brackets in a path.
   (#1310, #1344, #1348, #1373, #1391, #1393, #1403)
+- Parsing: Engine data parsing handles strings ending in byte ``0x5C``, and no
+  longer takes excessive memory. (#1394, #1396)
+- Parsing: Invalid header, opacity and linked-layer version values raise a
+  descriptive ``ValueError``. (#1382)
+- Parsing: Indexed patterns round-trip byte for byte. (#1241)
 
 Security
 ~~~~~~~~
 
 - On Windows, a UNC or device path in an external smart object is no longer
-  looked up, which could contact a server named by the file. Not affected if you
-  pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
+  looked up, which could contact a server named by the file. Not affected if
+  you pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
 - **Breaking:** ``PSDImage.thumbnail()`` raises ``ValueError`` for a crafted
   thumbnail that gave ``OverflowError`` or ``DecompressionBombError``. Reported
   by Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q)

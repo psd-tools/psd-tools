@@ -147,6 +147,11 @@ Fixed
 - Sections, in this order, only those needed: `Added`, `Changed`, `Deprecated`,
   `Removed`, `Fixed`, `Security`.
 - End each entry with its issue or PR numbers, or its GHSA id for an advisory.
+- Start each entry with its area, and keep entries of one area together, in this order:
+  `Rendering:` (composite output and previews), `API:` (`PSDImage` and layers),
+  `Parsing:` (reading and writing files), `Install:` (wheels, dependencies, builds).
+  `Security` and documentation entries need one only where the area is not obvious.
+  `**Breaking:**` goes before the area.
 - Start a backward-incompatible entry with `**Breaking:**` and say what to do.
 - One or two lines per entry, four for a breaking or security one. Mechanism, measurements
   and history belong in the PR.
