@@ -454,6 +454,37 @@ class TestExternalReadConfinement:
         with so.open(external_dir=external_dir) as f:
             assert f.read().decode() == target
 
+    @windows_only
+    @pytest.mark.parametrize("field", ["full_path", "rel_path"])
+    @pytest.mark.parametrize(
+        "path",
+        [
+            r"..\secret.txt",
+            r"sub\..\..\secret.txt",
+            r"\\server\share\dir\..\secret.txt",
+        ],
+    )
+    def test_path_leaving_unc_external_dir_is_not_read(
+        self, monkeypatch: pytest.MonkeyPatch, path: str, field: str
+    ) -> None:
+        opened: list[str] = []
+        # No server exists, so stand in for every filesystem call. Leaving the
+        # path unnormalised in realpath() is the harder case for the check.
+        monkeypatch.setattr(os.path, "realpath", lambda p, **kwargs: str(p))
+        monkeypatch.setattr(os.path, "exists", lambda p: True)
+        monkeypatch.setattr(
+            smart_object,
+            "open",
+            lambda p, mode: io.BytesIO(str(opened.append(p)).encode()),
+            raising=False,
+        )
+        paths = {"full_path": "", "rel_path": "", field: path}
+        so = _make_external_smart_object(paths["full_path"], paths["rel_path"])
+        with pytest.raises(ValueError):
+            with so.open(external_dir=r"\\server\share\dir"):
+                pass
+        assert not opened
+
     def test_sibling_with_common_prefix_is_outside(self, tmp_path: Path) -> None:
         (tmp_path / "ab").mkdir()
         (tmp_path / "ab" / "x.png").write_bytes(b"sibling")

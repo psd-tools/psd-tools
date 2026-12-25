@@ -204,16 +204,18 @@ class SmartObject:
                     raise ValueError("External smart object has no readable path")
                 if safe_dir is not None:
                     filepath = os.path.join(safe_dir, relpath)
-                    # A UNC or device path outside safe_dir is left unresolved,
-                    # as realpath() would already contact the server.
-                    if not _is_unc_or_device(filepath) or _is_inside(
-                        safe_dir, os.path.normpath(filepath)
-                    ):
-                        filepath = os.path.realpath(filepath)
+                    escapes = (
+                        f"External smart object path escapes external_dir: {relpath!r}"
+                    )
+                    # A UNC or device path is judged as a string first, as
+                    # realpath() would already contact the server.
+                    if _is_unc_or_device(filepath):
+                        filepath = os.path.normpath(filepath)
+                        if not _is_inside(safe_dir, filepath):
+                            raise ValueError(escapes)
+                    filepath = os.path.realpath(filepath)
                     if not _is_inside(safe_dir, filepath):
-                        raise ValueError(
-                            f"External smart object path escapes external_dir: {relpath!r}"
-                        )
+                        raise ValueError(escapes)
                 else:
                     filepath = relpath
                 if not os.path.exists(filepath):
