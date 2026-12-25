@@ -565,6 +565,25 @@ def test_create_mask() -> None:
     assert mask_pil.tobytes() == mask_img.tobytes()
 
 
+@pytest.mark.parametrize("depth", [8, 16])
+def test_pil_16bit_grayscale_is_scaled(depth: int) -> None:
+    values = np.array([[0, 300, 20000, 65535]], dtype=np.uint16)
+    image = Image.fromarray(values)
+    assert image.mode == "I;16"
+    expected = (values >> 8).tolist()
+
+    psd = PSDImage.new("L", (4, 1), depth=depth)
+    layer = psd.create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == expected
+
+    mask = layer.create_mask(image)
+    stored = mask.topil()
+    assert stored is not None
+    assert np.array(stored).tolist() == expected
+
+
 def test_create_mask_raises_if_already_has_mask() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(30, 30))
     layer = psdimage.create_pixel_layer(Image.new("RGB", (30, 30)))

@@ -4,6 +4,15 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
+1.29.1 (unreleased)
+-------------------
+
+Fixed
+~~~~~
+
+- API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
+  16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255 white.
+
 1.29.0 (2026-12-25)
 -------------------
 

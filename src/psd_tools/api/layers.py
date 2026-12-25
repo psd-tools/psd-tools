@@ -751,7 +751,7 @@ class Layer(LayerProtocol):
         if "A" in image.getbands():
             mask_pixels = image.getchannel("A")
         else:
-            mask_pixels = image.convert("L")
+            mask_pixels = pil_io.narrow_16bit(image).convert("L")
 
         width, height = mask_pixels.size
         depth = cast(Literal[1, 8, 16, 32], self._psd.low_level.header.depth)
@@ -3204,6 +3204,8 @@ class PixelLayer(Layer):
         if parent is None:
             raise ValueError("Parent cannot be None")
         _check_holds_layers(parent._psd)
+
+        image = pil_io.narrow_16bit(image)
 
         # Materialize keyed or palette transparency for the mask. Only a mode
         # with alpha takes its colors from the RGBA image: converting L to CMYK
