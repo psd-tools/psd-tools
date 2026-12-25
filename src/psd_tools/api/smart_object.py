@@ -5,6 +5,8 @@ import io
 import logging
 import ntpath
 import os
+import re
+import sys
 from collections.abc import Iterator
 from typing import IO
 
@@ -61,6 +63,20 @@ def _is_unc_or_device(path: str) -> bool:
     if os.name != "nt":
         return False
     return ntpath.normpath(path).startswith(("\\\\", "\\??\\"))
+
+
+def _local_path(url: str) -> str:
+    """Return the path on this machine that a stored ``fullPath`` names.
+
+    Photoshop writes a ``file:///`` URL that starts with the drive on Windows
+    and with the volume name on macOS, and percent-encodes nothing.
+    """
+    path = url.replace("\x00", "").replace("file://", "")
+    if os.name == "nt" and re.match(r"/[A-Za-z]:", path):
+        return path[1:]
+    if sys.platform == "darwin" and path.startswith("/") and not os.path.exists(path):
+        return "/Volumes" + path
+    return path
 
 
 class SmartObject:
@@ -180,8 +196,7 @@ class SmartObject:
                 )
             )
             linked_file = self._data.linked_file
-            filepath = get_scalar(linked_file, b"fullPath", str, "")
-            filepath = filepath.replace("\x00", "").replace("file://", "")
+            filepath = _local_path(get_scalar(linked_file, b"fullPath", str, ""))
             # A UNC or device path is looked up only if it is spelled inside
             # safe_dir, which keeps the server one the caller chose.
             if safe_dir is not None and _is_unc_or_device(filepath):
