@@ -132,22 +132,26 @@ These apply whatever the budget:
 Error handling
 --------------
 
-Malformed data in a file raises only :py:class:`ValueError`, including
+Malformed data in a file is meant to raise only :py:class:`ValueError`, including
 :py:class:`~psd_tools.ParseLimitError` and
 :py:class:`~psd_tools.compression.DecompressionLimitError`, or
-:py:class:`OSError`. This holds for every call that reads a document, such as
+:py:class:`OSError`, from any call that reads a document, such as
 :py:meth:`~psd_tools.PSDImage.open`, ``numpy()``, ``topil()``,
 ``composite()`` and ``thumbnail()``. Any other exception type from these calls
-is a bug, so this is enough to guard them::
+is a bug; please report it. It is not guaranteed, because the format is large
+and the libraries underneath raise their own types, so also catch
+:py:class:`Exception` when a file is untrusted::
 
     try:
         psd = PSDImage.open(path, parse_limits=limits)
         image = psd.composite()
     except (ValueError, OSError):
         ...  # reject the file
+    except Exception:
+        logger.exception('psd-tools bug')  # reject the file and report this
 
-``TypeError``, ``IndexError`` and ``KeyError`` are for wrong arguments from the
-caller, never for file data.
+``TypeError``, ``IndexError`` and ``KeyError`` are meant for wrong arguments
+from the caller, not for file data.
 
 A damaged part is handled by what depends on it:
 

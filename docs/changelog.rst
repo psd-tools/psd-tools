@@ -4,6 +4,9 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [docs] ``ValueError`` and ``OSError`` are no longer guaranteed to be the only
+  exceptions from malformed data: also catch ``Exception`` for untrusted files.
+  A stray type is now a normal bug, not a security report.
 - [api] Opening a document with layer groups nested more than 64 deep now raises
   ``ParseLimitError``, instead of a ``RecursionError`` from later calls.
   **Backward incompatible:** to open one, pass ``parse_limits`` with a higher
