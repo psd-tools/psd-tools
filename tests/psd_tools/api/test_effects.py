@@ -85,6 +85,19 @@ def test_bevel_global_light() -> None:
     assert (effect.angle, effect.altitude) == (-170, 40.0)
 
 
+def test_bevel_local_light() -> None:
+    psd = PSDImage.open(full_name("layer_params.psd"))
+    effect = next(
+        e
+        for layer in psd.descendants()
+        for e in layer.effects
+        if isinstance(e, effects.BevelEmboss)
+    )
+    effect.low_level[Key.UseGlobalAngle] = Bool(False)
+    effect.low_level[Key.LocalLightingAltitude] = UnitFloat(70.0, Unit.Angle)
+    assert (effect.angle, effect.altitude) == (120, 70.0)
+
+
 def test_emboss(fixture: PSDImage) -> None:
     effect = fixture[2].effects[0]
     assert isinstance(effect, effects.BevelEmboss)
