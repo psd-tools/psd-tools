@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``psd-tools export`` now accepts a path with square brackets, such as
+  ``design[1].psd``. It raised ``ValueError`` or opened another file. (#1391)
 - [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
   raises ``ValueError``. **Backward incompatible:** these are one past the specification's
   limits and used to be accepted. (#1386, #1389)

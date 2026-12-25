@@ -2,6 +2,8 @@
 
 import argparse
 import logging
+import os
+import re
 
 from psd_tools import PSDImage
 from psd_tools.api.layers import Layer
@@ -13,6 +15,21 @@ except ImportError:
     from pprint import pprint
 
 logger = logging.getLogger(__name__)
+
+# A trailing layer index, as in "file.psd[0]". A missing or repeated "]" is
+# accepted.
+_LAYER_INDEX = re.compile(r"\[\s*([-+]?\d+)\s*\]*\Z")
+
+
+def _split_layer_indices(argument: str) -> tuple[str, list[int]]:
+    """Split an export argument into the file path and the layer indices."""
+    path = argument
+    indices: list[int] = []
+    # An existing file is never split, so its name may end like an index.
+    while not os.path.isfile(path) and (match := _LAYER_INDEX.search(path)):
+        indices.insert(0, int(match[1]))
+        path = path[: match.start()]
+    return path, indices
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -50,12 +67,7 @@ def main(argv: list[str] | None = None) -> int | None:
         logger.setLevel(logging.INFO)
 
     if args.command == "export":
-        input_parts = args.input_file.split("[")
-        input_file = input_parts[0]
-        if len(input_parts) > 1:
-            indices = [int(x.rstrip("]")) for x in input_parts[1:]]
-        else:
-            indices = []
+        input_file, indices = _split_layer_indices(args.input_file)
         layer: PSDImage | Layer = PSDImage.open(input_file)
         for index in indices:
             # PSDImage and Group both support indexing
