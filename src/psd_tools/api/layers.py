@@ -86,6 +86,7 @@ import copy
 import functools
 import logging
 import operator
+import sys
 import uuid
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -1893,6 +1894,7 @@ class Layer(LayerProtocol):
 
         :param offset: The number of positions to move the layer down (can be negative).
         :raises ValueError: If the layer is not attached to a document
+        :raises TypeError: If ``offset`` is not an integer.
         :raises IndexError: If the new index is out of bounds
         :return: self
         """
@@ -2301,7 +2303,8 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         self._insert(index, layer)
 
     def _insert(self, index: int, layer: Layer) -> None:
-        index = operator.index(index)
+        # list.insert() overflows past sys.maxsize, after the donor gave the layer up.
+        index = max(-sys.maxsize, min(operator.index(index), sys.maxsize))
         self._check_insertion([layer])
         self._reject_cross_document([layer])
         # Remove parent's reference to the layer.

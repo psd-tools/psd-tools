@@ -1262,6 +1262,16 @@ def test_non_integer_index_keeps_the_layer() -> None:
     assert first.parent is psd
 
 
+@pytest.mark.parametrize("index, position", [(10**30, 1), (-(10**30), 0)])
+def test_insert_clamps_a_huge_index(index: int, position: int) -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+    psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="second")
+
+    psd.insert(index, first)
+    assert psd.index(first) == position
+
+
 def test_group_setitem(
     group: Group,
     pixel_layer: PixelLayer,
