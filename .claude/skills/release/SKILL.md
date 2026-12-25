@@ -106,32 +106,20 @@ Do not close the milestone here. `auto-tag.yml` closes it after the merge (see S
 
 ## Step 2 — Draft changelog entry
 
-Read `docs/changelog.rst` to understand the current format, then draft a new entry for **VERSION**
-using this RST format:
+Consolidate the `(unreleased)` section of `docs/changelog.rst`, adding anything
+user-visible from Step 1 that it lacks, by the rules in the **Changelog** section of the
+repo-root `AGENTS.md`:
 
-```
-VERSION (YYYY-MM-DD)
---------------------
-
-- [category] Description (#PR)
-```
-
-**Important**: The `-` underline must be at least as long as the title line (RST requirement).
-Count the exact characters in `VERSION (YYYY-MM-DD)` and use that many dashes.
-
-The categories, and the rule for picking between them, are documented in the
-**Changelog** section of the repo-root `AGENTS.md`, which loads as project
-instructions — use that list. It is deliberately not restated here: the second copy
-is what drifted (#791).
-
-Group related changes. Omit purely internal churn that users won't care about. Reference PR numbers where available.
+- Merge entries about the same topic into one.
+- Fold fixes to features that are new in this release into the feature's entry.
+- Keep every breaking change, deprecation and security advisory.
 
 Show the draft to the user and ask for approval or edits before continuing.
 
 ## Step 3 — Update docs/changelog.rst
 
-Prepend the approved changelog entry directly after the `Changelog` header block and the
-following blank line, leaving a blank line between the header and the new entry.
+Replace the `(unreleased)` section with the approved one, headed `VERSION (YYYY-MM-DD)`.
+The `-` underline must be at least as long as the title line.
 
 ## Step 4 — Create release branch and commit
 

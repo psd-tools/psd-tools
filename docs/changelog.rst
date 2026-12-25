@@ -1,212 +1,115 @@
 Changelog
 =========
 
+The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
+1.29.0 on. See the GitHub release notes for the full list of commits.
+
 1.29.0 (unreleased)
 -------------------
 
-- [fix] ``repr()`` of a ``SmartObject`` no longer raises when its linked data is
-  missing or its file type code is not ASCII. (#1403)
-- [security] ``PSDImage.thumbnail()`` now raises ``ValueError`` for a crafted
-  thumbnail that gave ``OverflowError`` or ``PIL.Image.DecompressionBombError``.
-  **Backward incompatible** for code that catches those two types. Reported by
-  Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q,
-  #1402)
-- [security] On Windows, a UNC or device path stored in an external smart object is
-  no longer looked up, which could contact a server named by the file. Not affected
-  if you pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
-- [docs] ``ValueError`` and ``OSError`` are no longer guaranteed to be the only
-  exceptions from malformed data. **Backward incompatible:** code catching only
-  those two may see others; also catch ``Exception`` for untrusted files. A stray
-  type is now a normal bug, not a security report. Published advisories are
-  unchanged. (#1401)
-- [api] Opening a document with layer groups nested more than 64 deep now raises
-  ``ParseLimitError``, instead of a ``RecursionError`` from later calls.
-  **Backward incompatible:** to open one, pass ``parse_limits`` with a higher
-  ``max_nesting_depth`` to ``PSDImage.open()`` or the new ``PSDImage(parse_limits=)``.
-  (#1398, #1400)
-- [fix] Parsing engine data with a long string, or with NUL bytes after a ``>>``, no
-  longer takes memory far out of proportion to its size. (#1396, #1397, #1399)
-- [fix] Engine data with a string that ends in the byte ``0x5C``, such as a trailing
-  backslash or U+4E5C, is now parsed correctly. It used to raise ``ValueError``, or
-  silently merge the string with the ones after it. (#1394)
-- [fix] ``BevelEmboss.altitude`` now returns the document's global altitude when the
-  effect uses global light. It used to return the unused local value. (#1393)
-- [fix] ``Layer.move_up()``, ``move_down()`` and ``Group.insert()`` with a
-  non-integer offset or index now raise ``TypeError`` and keep the layer,
-  instead of dropping it from the document. (#1392)
-- [fix] ``psd-tools export`` now accepts a path with square brackets, such as
-  ``design[1].psd``. It raised ``ValueError`` or opened another file. (#1391)
-- [fix] Opening a file that declares 57 channels, or a height or width of 300,001, now
-  raises ``ValueError``. **Backward incompatible:** these are one past the specification's
-  limits and used to be accepted. (#1386, #1389)
-- [fix] Out-of-range header, layer opacity and linked-layer version values now raise a
-  ``ValueError`` naming the field, range and value. (#1382)
-- [fix] Creating a pixel layer or group in a Bitmap, Indexed or Multichannel document now
-  raises ``ValueError``. **Backward incompatible:** these calls used to succeed, and
-  ``save()`` then wrote a wrong merged image. (#1378, #1380)
-- [fix] Pixel layers imported from PIL images preserve keyed transparency and
-  palette alpha, including partial transparency in palette PNGs. (#1371)
-- [fix] ``PSDImage.frompil()`` no longer scrambles a TIFF with a 90-degree orientation tag
-  that was not loaded yet, seen with Pillow 10.3. (#1377)
-- [fix] ``PSDImage.frompil()`` now stores ``RGBA`` and ``LA`` color composited over white, as
-  the file format expects. Partly transparent pixels read back with less precision as alpha
-  drops. (#1369, #1370)
-- [fix] ``ProtectedSetting.complete`` is now ``True`` when other lock flags are set along
-  with ``COMPLETE``, as Photoshop reads it. (#1373)
-- [fix] ``Layer.lock()`` now locks a layer that has no lock setting yet, such as one made with
-  ``create_pixel_layer()`` or ``create_group()``. The first call had no effect. (#1367)
-- [fix] Rotated pattern fills, overlays and strokes at a scale other than 100% now resample
-  as Photoshop's Bicubic Automatic does, so they render differently. Quarter turns match
-  closely; other angles remain approximate. (#1363)
-- [fix] Unrotated pattern fills, overlays and strokes scaled to 50% or less now average and
-  interpolate as Photoshop does, so they render differently. They are no longer held at one
-  pixel per tile. (#1362, #1364)
-- [fix] ``PSDImage.frompil()`` no longer inverts the colours of a ``CMYK`` image. Code that
-  inverts the image first to work around this must stop doing so. (#1368)
-- [fix] ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and ``create_group()``
-  accept names outside Mac Roman, such as Japanese or emoji. ``save()`` raised
-  ``UnicodeEncodeError`` for them. A name over 255 characters now raises ``ValueError``
-  on creation, as setting ``layer.name`` does. (#1359)
-- [fix] ``rgb_to_grayscale``, ``rgb_to_cmyk``, ``cmyk_to_rgb``, ``gray_to_rgb`` and
-  ``gray_to_cmyk`` in ``psd_tools.color_convert`` now clamp out-of-range and
-  non-finite inputs to ``[0, 1]`` (NaN maps to ``0.0``), matching the HSB/Lab
-  conversions, instead of returning components outside that range. (#1358)
-- [fix] Adding a mask to a group made with ``create_group()`` or ``Group.new()`` no longer
-  saves a corrupt file. (#1360)
-- [fix] ``create_mask()`` and ``create_mask_from_array()`` on a group, artboard or shape layer
-  now place the mask at the layer's top left by default, as documented, instead of at the
-  document origin. (#1366)
-- [api] Add ``GradientFill.interpolation_method`` (``Classic``, ``Perceptual``, ``Linear`` or
-  ``Smooth``), readable and settable.
-  (#1345, #1351)
-- [fix] ``composite()`` now follows the interpolation method of RGB gradient fill layers,
-  shape fills and vector strokes instead of mixing linearly, so files that set one render
-  differently. (#1356, #1357)
-- [fix] RGB gradients with the Smooth interpolation method now follow Photoshop's curve
-  instead of drawing as a linear ramp. Hard edges, moved midpoints, inset end stops and
-  saturated multi-colour corners are still approximate. (#1256, #1347)
-- [fix] RGB gradients in files older than the interpolation methods now ease between their
-  stops, as Photoshop's Classic does, instead of mixing linearly, so such files render
-  differently. (#1383)
-- [fix] ``TypeLayer.typesetting`` splits text containing emoji or other characters outside the
-  Basic Multilingual Plane at the right places. Runs and paragraphs after such a character
-  were shifted, so text was reported with a neighbouring run's style. (#1352)
-- [fix] A shallow knockout at the document root now stops at the Background layer instead of
-  punching through to transparency, as Photoshop does. A hidden Background, or one rejected by
-  ``layer_filter``, is no longer restored by either shallow or deep knockout. (#1215, #1353)
-- [fix] ``PatternOverlay.linked`` now reads Photoshop's ``Algn`` flag (defaulting to ``True``
-  when absent) instead of ``Lnkd``, while keeping ``Lnkd`` for ``Stroke``. (#1344, #1346)
-- [fix] The ``aligned`` property of gradient and pattern overlays and ``Stroke.linked`` now
-  report ``True`` rather than ``False`` when the key is absent. This includes solid and
-  gradient strokes, which do not store ``Lnkd``. (#1348)
-- [fix] The compositor now rotates pattern fills and pattern overlays by their stored angle, and a
-  pattern overlay starts tiling at its layer's reference point plus phase, as Photoshop does,
-  not at the layer's corner. Pattern strokes with an angle are not checked against Photoshop.
-  (#1333, #1340, #1219)
-- [fix] A gradient with two stops at one location, a hard edge, now draws as one instead of
-  blending into the second stop's colour or opacity before the edge. (#1337, #1338)
-- [fix] The opacity of RGB gradients with the Classic interpolation method now eases between its
-  stops with the gradient's smoothness, as the colours do. It was always mixed linearly. (#1384)
-- [fix] Gradient fills, overlays and stroke effects are now placed on their box as in
-  Photoshop, including odd-sized radial, angle, reflected and diamond gradients, so
-  gradients render slightly differently. (#1254, #1375)
-- [fix] Gradient fills and overlays that are at an angle, scaled, moved or in a box that is not
-  square now run along the same line as in Photoshop, to the pixel. A shape's gradient is laid
-  over its path and a gradient fill layer's over the mask that confines it, so these render
-  differently. (#1219, #1376)
-- [fix] Editable and source installs no longer require a C compiler. If the optional
-  Cython RLE extension cannot be built, installation warns and uses the pure-Python
-  implementation; ``cibuildwheel`` release builds remain strict. (#1202)
-- [api] Add ``Color``, an immutable tuple of channels tagged with its colour space (``rgb``,
-  ``cmyk``, ``gray``, ``lab``, ``hsb``) that converts with ``to()``. ``SolidColorFill.color``
-  returns one in the stored space and accepts one in any space; CMYK counts ink and Lab is in
-  native units. (#1316, #1320)
-- [api] Add ``PatternRef`` and ``PSDImage.patterns``. ``PatternFill`` gains ``pattern``,
-  ``scale`` (a fraction), ``angle``, ``linked`` and ``phase``, all settable; ``pattern`` raises
-  ``ValueError`` for an id the document lacks. ``PatternFill.data`` is deprecated. (#1283, #1316)
-- [api] Add ``Gradient``, ``ColorStop`` and ``OpacityStop``, with stop positions, midpoints,
-  opacity and smoothness as 0 to 1 fractions. ``GradientFill.gradient`` reads and sets one,
-  and is ``None`` for a noise gradient. ``GradientFill.angle`` and ``gradient_kind`` are
-  settable too, and ``GradientFill.data`` is deprecated. (#1284, #1316)
-- [fix] A fill layer whose right or bottom edge is moved to exactly 0, just off the canvas,
-  keeps its size. The edge was read as the document's width or height, so ``composite()``
-  and a regenerated preview painted the fill over the whole canvas. (#1361)
-- [fix] Setting ``left``, ``top`` or ``offset`` on a layer now also moves its vector mask,
-  smart-object and type transforms, as ``duplicate(offset=)`` does. A move a vector path
-  cannot store raises ``ValueError`` and leaves the layer unchanged; legacy type data and
-  clipboard path records stay put with a warning. (#1327)
-- [fix] Setting ``left``, ``top`` or ``offset`` on a layer now moves its pixel and real masks with it.
-  The masks stayed at the old position, so a moved layer was clipped or hidden. (#1322)
-- [fix] ``Vibrance.vibrance`` and ``Vibrance.saturation`` can be set on a layer whose block
-  leaves the setting out, as Photoshop does for a zero, instead of raising ``ValueError``. (#1326)
-- [fix] ``Layer.remove_mask()`` also removes a stored real mask channel, which was left
-  behind without the mask block that gives its bounds. The vector mask is kept. (#1319)
-- [fix] Adjustment layers in a colour mode Photoshop does not offer them in, such as
-  Exposure in CMYK or Hue/Saturation in Grayscale, are now skipped when compositing
-  instead of being applied. (#1302, #1309)
-- [fix] ``repr(PSDImage)`` names the colour mode, ``mode=RGB``, rather than printing its number. (#1310)
-- [fix] ``composite()`` and a regenerated preview now draw ``BlackAndWhite`` adjustment layers in RGB.
-  Tint is approximate; CMYK and grayscale are left as they are. (#1290)
-- [fix] ``composite()`` and a regenerated preview now draw ``ColorLookup`` adjustment layers
-  in RGB, from the profile Photoshop stores with the layer. (#1289, #1297)
-- [api] Add typed per-kind accessors on ``Effects`` (``strokes``, ``drop_shadows``,
-  ``bevel_emboss``, ...), ``Effects.of_type()`` and ``Effects.active``. ``Effects.find()``
-  is deprecated and warns; it returns the same effects as before. (#1193, #1257)
-- [api] Add ``PSDImage.low_level`` and ``Layer.low_level`` for the underlying
-  ``psd_tools.psd`` structures. ``PSDImage._record`` and ``Layer._record`` still work
-  but now warn; use ``low_level``. (#1226, #1271)
-- [api] Add ``low_level`` to ``Mask``, ``VectorMask``, ``Stroke``, ``Origination``,
-  ``SmartObject``, ``Effects``, each effect, ``FontInfo``, ``CharacterStyle`` and
-  ``ParagraphStyle``. ``Mask.data``, ``Effect.descriptor`` and the private ``_data`` and
-  ``_config`` holders still work but warn. (#1226)
+Read the entries marked **Breaking** before upgrading. Gradients, patterns and
+knockouts also render differently from 1.28.0.
 
-- [api] The settings of ``Vibrance``, ``Exposure``, ``BlackAndWhite``, ``BrightnessContrast``,
-  ``ColorBalance``, ``PhotoFilter``, ``GradientMap``, ``Posterize``, ``Threshold``, ``Curves``
-  (``points``), ``Levels`` (``levels``), ``HueSaturation`` (``ranges``), ``ChannelMixer``
-  (``coefficients``), ``SelectiveColor`` (``corrections``) and ``SolidColorFill`` (``color``) are
-  now settable, except other colors and gradient stops; a value outside Photoshop's range is
-  clamped with a ``UserWarning``. Flags such as ``monochrome`` read as ``bool``; old ``data``
-  getters warn. (#1270, #1273-#1282)
-- [api] ``ColorLookup`` reads its settings (``lookup_type``, ``lut_format``, ``lut_path``,
-  ``dither``); ``dither`` is settable, the lookup table is not. (#1270, #1285)
+Added
+~~~~~
 
-- [api] Add ``PSDImage.revision``, a count of edits made since the document was opened, for
-  "save only if changed" and cache invalidation. ``is_updated()`` now clears after ``save()``
-  regenerates the preview, and renaming, locking or opening a group count as edits. (#1231)
+- Typed, settable settings on adjustment and fill layers, with ``Color``,
+  ``Gradient``, ``ColorStop``, ``OpacityStop``, ``PatternRef`` and
+  ``PSDImage.patterns``. A value outside Photoshop's range is clamped with a
+  ``UserWarning``. Some colors, the ``GradientMap`` stops and the
+  ``ColorLookup`` table are read-only. (#1270, #1316, #1345)
+- ``low_level`` on documents, layers and other wrappers, to reach the
+  underlying ``psd_tools.psd`` structures. (#1226)
+- ``PSDImage.revision``, a count of edits for "save only if changed" and cache
+  invalidation. (#1231)
+- Typed per-kind accessors on ``Effects``, such as ``strokes``, plus
+  ``of_type()`` and ``active``. (#1193)
+- ``PSDImage.new()`` and ``frompil()`` accept mode ``"P"``. (#1354)
+- ``composite()`` draws ``ColorLookup`` and ``BlackAndWhite`` adjustments in
+  RGB. The ``BlackAndWhite`` tint is approximate. (#1289)
 
-- [fix] Assigning ``VectorMask.initial_fill_rule`` now marks the preview stale, and creates the
-  record when the path has none instead of silently ignoring the assignment. (#1265)
+Changed
+~~~~~~~
 
-- [fix] On Python 3.10 and 3.11, ``PSDImage.bbox`` of a document with artboards could be
-  cached from a half-built layer tree and stay wrong until the next edit. (#1230, #1259)
+- **Breaking:** code that catches only ``ValueError`` and ``OSError`` may see
+  other exceptions from malformed data. Also catch ``Exception`` for untrusted
+  files. Such a stray type is a normal bug, not a security issue. (#1401)
+- **Breaking:** layer groups nested more than 64 deep raise ``ParseLimitError``
+  on open. Pass ``parse_limits`` with a higher ``max_nesting_depth`` to open
+  such a file. (#1398)
+- **Breaking:** 57 channels, or a width or height of 300,001, now raise
+  ``ValueError`` on open. (#1386)
+- **Breaking:** creating a pixel layer or group in a Bitmap, Indexed or
+  Multichannel document raises ``ValueError``. It used to save a wrong merged
+  image. (#1378)
+- **Breaking:** ``frompil()`` no longer inverts ``CMYK`` colors. Remove any
+  workaround that inverts the image first. (#1368)
+- ``PSDImage.new()`` and ``frompil()`` raise ``ValueError`` for an indexed
+  document with a transparency channel or a depth other than 8. (#1354)
+- ``is_updated()`` clears after ``save()`` regenerates the preview, and
+  renaming, locking or opening a group count as edits. (#1231)
+- ``composite()`` renders the layers, not the stored preview, when given
+  ``viewport`` or a non-default ``color`` or ``alpha``. (#1221)
+- The documentation is restructured, and links to sections of the old usage
+  page, such as ``usage.html#command-line``, no longer resolve. (#1221)
+- Editable and source installs no longer require a C compiler. (#1202)
 
-- [fix] Assigning ``Layer.reference_point`` a list equal to its current value no longer marks
-  the stored preview stale. (#1230, #1264)
+Deprecated
+~~~~~~~~~~
 
-- [fix] A gradient saved by a recent Photoshop is drawn with the interpolation method it names:
-  Classic, Perceptual or Linear, each with its smoothness. A gradient without a method key
-  (older files), the Smooth method and non-RGB documents are unchanged. (#1241, #1253)
-- [fix] A pattern layer-effect stroke is drawn in the colours of an indexed-colour pattern
-  instead of grey, and its tiling starts at the document origin where Photoshop puts it
-  rather than at the stroke's corner. (#1241, #1252)
-- [fix] Writing an indexed-colour pattern keeps the 4 bytes after its color table instead of
-  zeroing them, so a Photoshop-written pattern round-trips byte for byte. (#1241, #1251)
-- [docs] Restructure the documentation: the index groups pages into User guide, High-level API,
-  Low-level PSD API, Utilities and Project, and the Migration Guide is now ``upgrading``
-  (the old ``migration`` URL still points to it). Usage is split into pages under ``usage/``,
-  with new Compositing, Type layers and smart objects, and Low-level structures pages, plus
-  Installation and Supported features pages, and the guide links to the Architecture
-  contracts. Links to a section of the old page, such as
-  ``usage.html#command-line``, no longer resolve. (#1221)
-- [fix] ``PSDImage.composite()`` renders the layers when given ``viewport``, or a ``color`` or
-  ``alpha`` other than the default. It used to ignore them and return the stored preview.
-  (#1221)
-- [fix] Clips outside a smaller pixel base are no longer dropped in an isolated group when
-  Transparency Shapes Layer is off. (#1217, #1233)
-- [api] ``PSDImage.frompil()`` and ``PSDImage.new()`` accept mode ``"P"``. ``new()`` takes the
-  colors as ``palette``, by default a gray ramp, and ``ColorModeData.from_palette()`` builds
-  the color table. An indexed document with a transparency channel or a depth other than 8 now
-  raises ``ValueError``. (#1354, #1372)
+These still work but warn.
+
+- ``data`` on adjustment and fill layers: use the typed properties. (#1270)
+- ``_record``, ``_data``, ``_config``, ``Mask.data`` and ``Effect.descriptor``:
+  use ``low_level``. (#1226)
+- ``Effects.find()``: use the typed accessors. (#1193)
+
+Fixed
+~~~~~
+
+- Gradients render much closer to Photoshop: interpolation methods, smoothness,
+  hard edges and placement. Some cases remain approximate. (#1219, #1241,
+  #1254, #1256, #1337, #1356, #1383, #1384)
+- Pattern fills, overlays and strokes follow Photoshop's rotation, scaling,
+  origin and indexed colors. Some rotated cases remain approximate. (#1241,
+  #1333, #1362, #1363)
+- ``composite()`` matches Photoshop better for root knockouts and some clipping
+  groups, and skips adjustments that the color mode does not offer. (#1215,
+  #1217, #1302)
+- Moving a layer also moves its masks and smart-object and type transforms. A
+  move that a vector path cannot store raises ``ValueError``. (#1322, #1327,
+  #1361)
+- Creating and editing layers: group masks, mask placement, non-Mac Roman
+  names, locking, mask removal, vector fill rules, and non-integer move offsets,
+  which now raise ``TypeError``. (#1265, #1319, #1359, #1360, #1366, #1367,
+  #1392)
+- ``frompil()`` keeps palette and keyed transparency, stores color composited
+  over white, and reads rotated TIFFs correctly. (#1369, #1371, #1377)
+- Text runs after emoji and other non-BMP characters get the right style.
+  (#1352)
+- Engine data parsing handles strings ending in byte ``0x5C``, and no longer
+  takes excessive memory. (#1394, #1396)
+- Invalid header, opacity and linked-layer version values raise a descriptive
+  ``ValueError``. (#1382)
+- Indexed patterns round-trip byte for byte. (#1241)
+- ``psd_tools.color_convert`` functions clamp out-of-range and non-finite
+  inputs to ``[0, 1]``. (#1358)
+- ``PSDImage.bbox`` with artboards on Python 3.10 and 3.11, and stale-preview
+  tracking of ``reference_point``. (#1230)
+- ``BevelEmboss.altitude``, ``PatternOverlay.linked``, ``aligned`` and
+  ``Stroke.linked``, ``ProtectedSetting.complete``, ``repr()`` of ``PSDImage``
+  and ``SmartObject``, and ``psd-tools export`` with brackets in a path.
+  (#1310, #1344, #1348, #1373, #1391, #1393, #1403)
+
+Security
+~~~~~~~~
+
+- On Windows, a UNC or device path in an external smart object is no longer
+  looked up, which could contact a server named by the file. Not affected if you
+  pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
+- **Breaking:** ``PSDImage.thumbnail()`` raises ``ValueError`` for a crafted
+  thumbnail that gave ``OverflowError`` or ``DecompressionBombError``. Reported
+  by Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q)
 
 1.28.0 (2026-12-11)
 -------------------
