@@ -404,4 +404,11 @@ class SmartObject:
             f.write(content)
 
     def __repr__(self) -> str:
-        return f"SmartObject({self.filename!r} kind={self.kind!r} type={self.filetype!r} detected={self.detected_filetype!r} size={self.filesize})"
+        if self._data is None:
+            return "SmartObject(data not found)"
+        try:
+            filetype, detected = self.filetype, self.detected_filetype
+        except UnicodeDecodeError:
+            # repr() must not raise: show the undecodable code as bytes.
+            filetype = detected = self._data.filetype
+        return f"SmartObject({self.filename!r} kind={self.kind!r} type={filetype!r} detected={detected!r} size={self.filesize})"
