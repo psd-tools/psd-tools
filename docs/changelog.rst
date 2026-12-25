@@ -4,6 +4,11 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [security] ``PSDImage.thumbnail()`` now raises ``ValueError`` for a crafted
+  thumbnail that gave ``OverflowError`` or ``PIL.Image.DecompressionBombError``.
+  **Backward incompatible** for code that catches those two types. Reported by
+  Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q,
+  #1402)
 - [docs] ``ValueError`` and ``OSError`` are no longer guaranteed to be the only
   exceptions from malformed data. **Backward incompatible:** code catching only
   those two may see others; also catch ``Exception`` for untrusted files. A stray

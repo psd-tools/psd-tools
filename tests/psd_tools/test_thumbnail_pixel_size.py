@@ -243,3 +243,35 @@ def test_convert_thumbnail_to_pil_jpeg_rejects_non_jpeg_payloads() -> None:
     )
     with pytest.raises(UnidentifiedImageError):
         convert_thumbnail_to_pil(thumb, max_alloc_bytes=1)
+
+
+def test_convert_thumbnail_to_pil_rejects_row_beyond_c_int() -> None:
+    thumb = ThumbnailResource(
+        fmt=0, width=1, height=1, row=2**31, total_size=4, bits=24, planes=1
+    )
+    with pytest.raises(ValueError, match="Invalid thumbnail row"):
+        convert_thumbnail_to_pil(thumb)
+
+
+def test_convert_thumbnail_to_pil_jpeg_over_pillow_limit_raises_value_error() -> None:
+    """A forged JPEG header above Pillow's decompression bomb limit."""
+    jpeg = (
+        b"\xff\xd8"
+        + b"\xff\xc0\x00\x11\x08"
+        + struct.pack(">HH", 20_000, 20_000)
+        + b"\x03\x01\x11\x00\x02\x11\x00\x03\x11\x00"
+        + b"\xff\xda\x00\x0c\x03\x01\x00\x02\x00\x03\x00\x00\x3f\x00"
+        + b"\xff\xd9"
+    )
+    thumb = ThumbnailResource(
+        fmt=1,
+        width=0,
+        height=0,
+        row=0,
+        total_size=len(jpeg),
+        bits=24,
+        planes=1,
+        data=jpeg,
+    )
+    with pytest.raises(ValueError, match="decompression bomb"):
+        convert_thumbnail_to_pil(thumb)
