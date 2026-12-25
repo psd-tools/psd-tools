@@ -2,7 +2,7 @@ import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -563,6 +563,25 @@ def test_create_mask() -> None:
     mask_pil = mask.topil()
     assert mask_pil is not None
     assert mask_pil.tobytes() == mask_img.tobytes()
+
+
+@pytest.mark.parametrize("depth", [8, 16])
+def test_pil_16bit_grayscale_is_scaled(depth: Literal[8, 16]) -> None:
+    values = np.array([[0, 300, 20000, 65535]], dtype=np.uint16)
+    image = Image.fromarray(values)
+    assert image.mode == "I;16"
+    expected = (values >> 8).tolist()
+
+    psd = PSDImage.new("L", (4, 1), depth=depth)
+    layer = psd.create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == expected
+
+    mask = layer.create_mask(image)
+    stored = mask.topil()
+    assert stored is not None
+    assert np.array(stored).tolist() == expected
 
 
 def test_create_mask_raises_if_already_has_mask() -> None:
