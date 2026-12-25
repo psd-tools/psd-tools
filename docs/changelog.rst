@@ -26,7 +26,8 @@ Added
   cache invalidation. (#1231)
 - API: Typed per-kind accessors on ``Effects``, such as ``strokes``, plus
   ``of_type()`` and ``active``. (#1193)
-- API: ``PSDImage.new()`` and ``frompil()`` accept mode ``"P"``. (#1354)
+- API: ``PSDImage.new()`` and ``frompil()`` accept mode ``"P"``, at depth 8 with
+  no transparency channel. (#1354)
 
 Changed
 ~~~~~~~
@@ -38,8 +39,6 @@ Changed
   image. (#1378)
 - **Breaking:** API: ``frompil()`` no longer inverts ``CMYK`` colors. Remove
   any workaround that inverts the image first. (#1368)
-- API: ``PSDImage.new()`` and ``frompil()`` raise ``ValueError`` for an indexed
-  document with a transparency channel or a depth other than 8. (#1354)
 - API: ``is_updated()`` clears after ``save()`` regenerates the preview, and
   renaming, locking or opening a group count as edits. (#1231)
 - **Breaking:** Parsing: Code that catches only ``ValueError`` and ``OSError``
@@ -80,11 +79,13 @@ Fixed
   offer. (#1215, #1217, #1302)
 - API: Moving a layer also moves its masks and smart-object and type
   transforms. A move that a vector path cannot store raises ``ValueError``.
-  (#1322, #1327, #1361)
-- API: Creating and editing layers: group masks, mask placement, non-Mac Roman
-  names, locking, mask removal, vector fill rules, and non-integer move
-  offsets, which now raise ``TypeError``. (#1265, #1319, #1359, #1360, #1366,
-  #1367, #1392)
+  (#1322, #1327)
+- API: A fill layer moved so that its right or bottom edge is at 0 keeps its
+  size instead of covering the canvas. (#1361)
+- API: Creating and editing layers: fixes for group masks, mask placement and
+  removal, non-Mac Roman names, locking and vector fill rules. A non-integer
+  move offset or index now raises ``TypeError``. (#1265, #1319, #1359, #1360,
+  #1366, #1367, #1392)
 - API: ``frompil()`` keeps palette and keyed transparency, stores color
   composited over white, and reads rotated TIFFs correctly. (#1369, #1371,
   #1377)
@@ -111,8 +112,8 @@ Security
   looked up, which could contact a server named by the file. Not affected if
   you pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
 - **Breaking:** ``PSDImage.thumbnail()`` raises ``ValueError`` for a crafted
-  thumbnail that gave ``OverflowError`` or ``DecompressionBombError``. Reported
-  by Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q)
+  thumbnail that gave ``OverflowError`` or ``DecompressionBombError``.
+  (GHSA-fmf8-9vhq-fq8q)
 
 1.28.0 (2026-12-11)
 -------------------
