@@ -1243,6 +1243,35 @@ def test_group_insert(
     )  # Negative index insert the item before the one currently at the given index.
 
 
+def test_non_integer_index_keeps_the_layer() -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+    second = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="second")
+
+    with pytest.raises(TypeError):
+        first.move_up(0.5)  # type: ignore[arg-type]
+    assert list(psd) == [first, second]
+
+    with pytest.raises(TypeError):
+        second.move_down(0.5)  # type: ignore[arg-type]
+    assert list(psd) == [first, second]
+
+    with pytest.raises(TypeError):
+        psd.insert(0.5, first)  # type: ignore[arg-type]
+    assert list(psd) == [first, second]
+    assert first.parent is psd
+
+
+@pytest.mark.parametrize("index, position", [(10**30, 1), (-(10**30), 0)])
+def test_insert_clamps_a_huge_index(index: int, position: int) -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+    psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="second")
+
+    psd.insert(index, first)
+    assert psd.index(first) == position
+
+
 def test_group_setitem(
     group: Group,
     pixel_layer: PixelLayer,
