@@ -138,8 +138,10 @@ Malformed data in a file is meant to raise only :py:class:`ValueError`, includin
 :py:class:`OSError`, from any call that reads a document, such as
 :py:meth:`~psd_tools.PSDImage.open`, ``numpy()``, ``topil()``,
 ``composite()`` and ``thumbnail()``. Any other exception type from these calls
-is a bug; please report it. It is not guaranteed, because the format is large
-and the libraries underneath raise their own types, so also catch
+on a malformed file is a bug; please report it, privately if the
+`security policy <https://github.com/psd-tools/psd-tools/blob/main/SECURITY.md>`_
+lists it. The two types are not guaranteed, because the format is large and the
+libraries underneath raise their own, so also catch
 :py:class:`Exception` when a file is untrusted::
 
     try:
@@ -147,8 +149,10 @@ and the libraries underneath raise their own types, so also catch
         image = psd.composite()
     except (ValueError, OSError):
         ...  # reject the file
+    except (MemoryError, ImportError):
+        raise  # not a verdict on the file
     except Exception:
-        logger.exception('psd-tools bug')  # reject the file and report this
+        logger.exception('unexpected error')  # reject the file
 
 ``TypeError``, ``IndexError`` and ``KeyError`` are meant for wrong arguments
 from the caller, not for file data.

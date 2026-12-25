@@ -24,7 +24,9 @@ Reportable:
 
 - Memory exhaustion from a crafted file that gets past the limits in
   [Handling untrusted files](docs/untrusted.rst).
-- CPU time far out of proportion to a crafted file's size and pixel dimensions.
+- CPU time that grows far faster than a crafted file's size, declared pixel dimensions and
+  layer count explain, although no limit caps CPU time.
+- A crash of the interpreter process.
 - Reading or writing files outside the intended directory, for example through smart objects.
 - Unintended code execution, filesystem access, or network access.
 
@@ -32,8 +34,10 @@ Not a vulnerability by itself:
 
 - A deliberate `ValueError` or `OSError` rejecting a malformed or over-limit file.
 - An exception other than `ValueError` or `OSError` on malformed input. It is an ordinary bug;
-  report it as a public issue. See [Error handling](docs/untrusted.rst).
-- Resource use that [Handling untrusted files](docs/untrusted.rst) says is not bounded.
+  report it as a public issue. See [Error handling](docs/untrusted.rst). This does not cover
+  anything listed under Reportable, such as a `MemoryError` from memory exhaustion.
+- Resource use that [Handling untrusted files](docs/untrusted.rst) says is not bounded, except
+  CPU time as described under Reportable.
 - Behavior that requires the caller to disable a limit or pass `trust_full_path=True`.
 - Mutating low-level structures under the high-level API, which is out of contract.
 - Vulnerabilities in dependencies such as Pillow or numpy; report those upstream.
