@@ -679,6 +679,8 @@ class BevelEmboss(_Effect, _AngleMixin):
     @property
     def altitude(self) -> float:
         """Altitude value in angle."""
+        if self.use_global_light:
+            return float(self._image_resources.get_data(Resource.GLOBAL_ALTITUDE, 30.0))
         return get_scalar(self.low_level, Key.LocalLightingAltitude, float, 30.0)
 
     @property
