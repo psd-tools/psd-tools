@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] Parsing engine data with a long string, or with NUL bytes after a ``>>``, no
+  longer takes about a hundred times its size in memory or more. (#1396, #1397)
 - [fix] Engine data with a string that ends in the byte ``0x5C``, such as a trailing
   backslash or U+4E5C, is now parsed correctly. It used to raise ``ValueError``, or
   silently merge the string with the ones after it. (#1394)
