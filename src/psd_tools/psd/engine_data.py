@@ -99,7 +99,7 @@ class Tokenizer:
     DIVIDER = compile_re(r"[ \n\t]+")
     UTF16_START = b"(\xfe\xff"
     # The closing parenthesis follows an even number of backslashes.
-    UTF16_END = compile_re(r"(?<!\\)(?:\\\\)*\)")
+    UTF16_END = compile_re(r"(?<!\\)(?:\\\\)*+\)")
 
     def __init__(self, data: bytes) -> None:
         self.data = data

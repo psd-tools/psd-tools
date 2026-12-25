@@ -177,6 +177,13 @@ def test_string_escape_in_engine_data(value: str) -> None:
     assert EngineData.frombytes(data.tobytes())["Text"] == String(value)
 
 
+def test_string_ending_in_escape_does_not_merge_with_the_next() -> None:
+    data = EngineData()
+    data["A"] = String("x\\")
+    data["B"] = String("y")
+    assert EngineData.frombytes(data.tobytes()) == data
+
+
 def test_engine_data_property_without_a_value_raises_value_error() -> None:
     with pytest.raises(ValueError):
         EngineData2.frombytes(b"<< /A")
