@@ -4,6 +4,15 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
+1.29.1 (unreleased)
+-------------------
+
+Fixed
+~~~~~
+
+- API: ``SmartObject`` finds a linked file by the ``fullPath`` that Photoshop
+  stores on Windows and macOS, instead of only by its ``relPath``.
+
 1.29.0 (2026-12-25)
 -------------------
 

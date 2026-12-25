@@ -135,6 +135,17 @@ def _make_external_smart_object(
     return so
 
 
+def _photoshop_url(path: Path) -> str:
+    """Spell *path* as Photoshop does in ``fullPath`` on this platform."""
+    url = path.resolve().as_posix().lstrip("/")
+    if sys.platform == "darwin":
+        for volume in Path("/Volumes").iterdir():
+            if volume.is_symlink() and volume.resolve() == Path("/"):
+                return f"file:///{volume.name}/{url}"
+        pytest.skip("the startup volume has no name in /Volumes")
+    return f"file:///{url}"
+
+
 def test_alias_smart_object_raises_value_error() -> None:
     so = _make_external_smart_object("/x/a.png", "a.png")
     assert so._data is not None
@@ -321,6 +332,38 @@ class TestExternalReadConfinement:
         monkeypatch.chdir(workdir)
         so = _make_external_smart_object(str(target), "missing.png")
         with so.open() as f:
+            assert f.read() == b"asset"
+
+    @pytest.mark.parametrize("name", ["asset.png", "50%25 \u00e9t\u00e9.png"])
+    def test_photoshop_fullpath_inside_external_dir_is_read(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """A relPath counts from the PSD's folder, so it misses a subfolder."""
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / name).write_bytes(b"asset")
+        so = _make_external_smart_object(
+            _photoshop_url(assets / name) + "\x00", f"assets/{name}\x00"
+        )
+        with so.open(external_dir=assets) as f:
+            assert f.read() == b"asset"
+
+    def test_photoshop_fullpath_outside_external_dir_is_ignored(
+        self, tmp_path: Path
+    ) -> None:
+        secret = tmp_path / "secret.txt"
+        secret.write_bytes(b"TOP-SECRET")
+        workdir = tmp_path / "work"
+        workdir.mkdir()
+        so = _make_external_smart_object(_photoshop_url(secret), "missing.png")
+        with pytest.raises(FileNotFoundError), so.open(external_dir=workdir):
+            pass
+
+    def test_trust_full_path_reads_photoshop_fullpath(self, tmp_path: Path) -> None:
+        target = tmp_path / "asset.png"
+        target.write_bytes(b"asset")
+        so = _make_external_smart_object(_photoshop_url(target), "missing.png")
+        with so.open(trust_full_path=True) as f:
             assert f.read() == b"asset"
 
     def test_open_default_falls_back_to_relpath_inside_cwd(
