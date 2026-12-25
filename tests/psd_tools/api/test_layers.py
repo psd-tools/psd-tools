@@ -1262,6 +1262,43 @@ def test_non_integer_index_keeps_the_layer() -> None:
     assert first.parent is psd
 
 
+def test_rejected_create_arguments_leave_the_document_unchanged() -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="bad", opacity=999)
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="not a valid BlendMode"):
+        psd.create_pixel_layer(
+            Image.new("RGB", (2, 2)),
+            name="bad",
+            blend_mode="bogus",  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_pixel_layer_from_array(
+            np.zeros((2, 2, 3), dtype=np.uint8), name="bad", opacity=-1
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_group([first], name="group", opacity=999)
+    assert list(psd) == [first]
+    assert first.parent is psd
+
+    with pytest.raises(ValueError, match="not a valid BlendMode"):
+        psd.create_group(
+            [first],
+            name="group",
+            blend_mode="bogus",  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+    assert first.parent is psd
+
+
 @pytest.mark.parametrize("index, position", [(10**30, 1), (-(10**30), 0)])
 def test_insert_clamps_a_huge_index(index: int, position: int) -> None:
     psd = PSDImage.new("RGB", (10, 10), color=1.0)
