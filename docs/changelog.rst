@@ -11,6 +11,9 @@ Changelog
   **Backward incompatible** for code that catches those two types. Reported by
   Chris Purcell (L3Digital LLC). (GHSA-fmf8-9vhq-fq8q,
   #1402)
+- [security] On Windows, a UNC or device path stored in an external smart object is
+  no longer looked up, which could contact a server named by the file. Not affected
+  if you pass ``trust_full_path=True``. (GHSA-fvqp-2h3j-2f99)
 - [docs] ``ValueError`` and ``OSError`` are no longer guaranteed to be the only
   exceptions from malformed data. **Backward incompatible:** code catching only
   those two may see others; also catch ``Exception`` for untrusted files. A stray
