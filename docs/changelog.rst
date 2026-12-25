@@ -8,7 +8,7 @@ Changelog
   ``ParseLimitError``, instead of a ``RecursionError`` from later calls.
   **Backward incompatible:** to open one, pass ``parse_limits`` with a higher
   ``max_nesting_depth`` to ``PSDImage.open()`` or the new ``PSDImage(parse_limits=)``.
-  (#1398)
+  (#1398, #1400)
 - [fix] Engine data with a string that ends in the byte ``0x5C``, such as a trailing
   backslash or U+4E5C, is now parsed correctly. It used to raise ``ValueError``, or
   silently merge the string with the ones after it. (#1394)
