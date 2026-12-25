@@ -13,7 +13,12 @@ class ParseLimitError(ValueError):
 
 @dataclass(frozen=True)
 class ParseLimits:
-    """Limit reads, materialized bytes, parsed objects, and container nesting."""
+    """Limit reads, materialized bytes, parsed objects, and container nesting.
+
+    ``max_nesting_depth`` also caps how deep layer groups nest in a
+    :py:class:`~psd_tools.PSDImage`. Raising or disabling it lets a deeply
+    nested file raise :class:`RecursionError`.
+    """
 
     max_read_bytes: int | None = None
     max_total_bytes: int | None = None

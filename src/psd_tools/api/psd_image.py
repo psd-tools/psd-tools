@@ -93,7 +93,7 @@ from psd_tools.psd.layer_and_mask import (
     LayerRecord,
     LayerRecords,
 )
-from psd_tools.psd.parse_limits import ParseLimits
+from psd_tools.psd.parse_limits import ParseLimitError, ParseLimits
 from psd_tools.psd.tagged_blocks import SectionDividerSetting, TaggedBlocks
 
 logger = logging.getLogger(__name__)
@@ -121,9 +121,19 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
     _record = deprecated_alias("_record", "low_level")
 
-    def __init__(self, data: PSD):
+    def __init__(self, data: PSD, *, parse_limits: ParseLimits | None = None):
+        """
+        Wrap a low-level document.
+
+        :param data: a :py:class:`~psd_tools.psd.PSD`.
+        :param parse_limits: ``max_nesting_depth`` caps how deep layer groups
+            nest; ``None`` uses :py:class:`~psd_tools.ParseLimits` defaults.
+        :raises ParseLimitError: if the groups nest deeper than that.
+        """
         if not isinstance(data, PSD):
             raise TypeError(f"Expected PSD instance, got {type(data).__name__}")
+        if parse_limits is not None and not isinstance(parse_limits, ParseLimits):
+            raise TypeError("parse_limits must be a ParseLimits instance or None")
         #: The underlying :py:class:`~psd_tools.psd.PSD`. Mutating it is outside the API contract.
         self.low_level = data
         self._layers: list[layers.Layer] = []
@@ -147,7 +157,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         )
 
         self._psd = self  # For GroupMixin protocol compatibility.
-        self._init()
+        self._init((parse_limits or ParseLimits()).max_nesting_depth)
 
     @classmethod
     def new(
@@ -367,9 +377,10 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         Open a PSD document.
 
         :param fp: filename or file-like object.
-        :param parse_limits: structural read and object limits; ``None`` uses
+        :param parse_limits: structural read, object and nesting limits, layer
+            groups included; ``None`` uses
             :py:class:`~psd_tools.ParseLimits` defaults. Exceeding a limit
-            raises :py:class:`~psd_tools.ParseLimitError` before the allocation.
+            raises :py:class:`~psd_tools.ParseLimitError`.
         :param max_alloc_bytes: initial :py:attr:`max_alloc_bytes`, checked
             before the file is read. Caps (bytes) what
             :py:meth:`composite`/:py:meth:`numpy`/:py:meth:`topil`/:py:meth:`thumbnail`
@@ -404,9 +415,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             raise TypeError("parse_limits must be a ParseLimits instance or None")
         if isinstance(fp, (str, bytes, os.PathLike)):
             with open(fp, "rb") as f:
-                self = cls(PSD.read(f, parse_limits=parse_limits, **kwargs))
+                data = PSD.read(f, parse_limits=parse_limits, **kwargs)
         else:
-            self = cls(PSD.read(fp, parse_limits=parse_limits, **kwargs))
+            data = PSD.read(fp, parse_limits=parse_limits, **kwargs)
+        # Not passed when unset, for a subclass with its own __init__(self, data).
+        options = {} if parse_limits is None else {"parse_limits": parse_limits}
+        self = cls(data, **options)
         self._max_alloc_bytes = max_alloc_bytes
         return self
 
@@ -1132,8 +1146,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                     unmatched.add(index)
         return unmatched | set(opened)
 
-    def _init(self) -> None:
-        """Initialize layer structure."""
+    def _init(self, max_depth: int | None) -> None:
+        """Initialize layer structure, with groups nested at most *max_depth* deep."""
         group_stack: list[layers.Group | PSDImage] = [self]
         records = list(self.low_level._iter_layers())
         unmatched = self._unmatched_dividers(records)
@@ -1157,6 +1171,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                 divider.kind is not SectionDivider.OTHER
             ):
                 if divider.kind == SectionDivider.BOUNDING_SECTION_DIVIDER:
+                    # The stack holds the document and the open groups.
+                    if max_depth is not None and len(group_stack) > max_depth:
+                        raise ParseLimitError(
+                            "max_nesting_depth exceeded: %d > %d"
+                            % (len(group_stack), max_depth)
+                        )
                     layer = layers.Group(  # type: ignore
                         parent=current_group,
                         # We need to fill in the record and channels later.

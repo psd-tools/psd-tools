@@ -12,7 +12,7 @@ Parsing limits
 --------------
 
 :py:class:`~psd_tools.ParseLimits` defaults to 1,000,000 parsed objects and
-64 active descriptor/text-engine container levels. Byte limits are disabled
+64 levels of nested layer groups or descriptor/text-engine containers. Byte limits are disabled
 by default to support large embedded Smart Objects. Enable individual-read
 and cumulative-byte limits when opening an untrusted document::
 
@@ -38,6 +38,12 @@ Peeking at available bytes does not consume the budget. Exceeding a limit
 raises :py:class:`~psd_tools.ParseLimitError`; recovery does not suppress it.
 Nesting counts active descriptor bodies, descriptor lists, and text-engine
 dictionary/list parsers, including containers parsed from embedded bytes.
+:py:class:`~psd_tools.PSDImage` applies the same limit, separately, to how deep
+layer groups nest. A value far above the default, or ``None``, lets a deeply
+nested file raise :class:`RecursionError` when it is traversed, rendered or
+saved. ``PSDImage(psd)`` takes its own ``parse_limits``. Layers added through
+the API are not checked, so pass a higher limit to reopen a document nested
+deeper than this.
 These counters bound parsing work, not total process memory,
 tokenizer runtime, or later pixel decompression. Rendering uses its separate
 allocation budget below.
