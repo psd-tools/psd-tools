@@ -162,6 +162,20 @@ from psd_tools.terminology import Key
 logger = logging.getLogger(__name__)
 
 
+def _checked_opacity(value: int) -> int:
+    """Return *value* as a stored opacity, raising as the setter does."""
+    if not (0 <= value <= 255):
+        raise ValueError(f"Opacity must be in range [0, 255], got {value}")
+    return int(value)
+
+
+def _checked_blend_mode(value: bytes | str | BlendMode) -> BlendMode:
+    """Return *value* as a ``BlendMode``, raising as the setter does."""
+    if isinstance(value, str):
+        value = value.encode("ascii")
+    return BlendMode(value)
+
+
 def _compression_for(compression: Compression, depth: int) -> Compression:
     """Return the codec to store a channel with, given the document's *depth*.
 
@@ -517,9 +531,7 @@ class Layer(LayerProtocol):
     @opacity.setter
     @_mutates()
     def opacity(self, value: int) -> None:
-        if not (0 <= value <= 255):
-            raise ValueError(f"Opacity must be in range [0, 255], got {value}")
-        self.low_level.opacity = int(value)
+        self.low_level.opacity = _checked_opacity(value)
 
     @property
     def parent(self) -> GroupMixinProtocol | None:
@@ -572,9 +584,7 @@ class Layer(LayerProtocol):
     @blend_mode.setter
     @_mutates()
     def blend_mode(self, value: bytes | str | BlendMode) -> None:
-        if isinstance(value, str):
-            value = value.encode("ascii")
-        self.low_level.blend_mode = BlendMode(value)
+        self.low_level.blend_mode = _checked_blend_mode(value)
 
     @property
     def left(self) -> int:
@@ -2120,11 +2130,15 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             Multichannel mode, which cannot hold layers, or the name is longer
             than 255 characters.
         """
+        # Checked before ``frompil`` appends the layer, so a rejected
+        # argument leaves the document unchanged.
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         layer = PixelLayer.frompil(
             image, parent=self, name=name, top=top, left=left, compression=compression
         )
-        layer.opacity = opacity
-        layer.blend_mode = blend_mode
+        layer.opacity = checked_opacity
+        layer.blend_mode = checked_blend_mode
         return layer
 
     @_mutates(on_change=False)
@@ -2163,11 +2177,13 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             Multichannel mode, which cannot hold layers, or the name is longer
             than 255 characters.
         """
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         layer = PixelLayer.fromarray(
             array, parent=self, name=name, top=top, left=left, compression=compression
         )
-        layer.opacity = opacity
-        layer.blend_mode = blend_mode
+        layer.opacity = checked_opacity
+        layer.blend_mode = checked_blend_mode
         return layer
 
     @_mutates(on_change=False)
@@ -2200,6 +2216,10 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
             self._reject_cross_document(pending)
+        # Checked before the group is added and layers move into it, so a
+        # rejected argument leaves the document unchanged.
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         group = Group.new(parent=self, name=name, open_folder=open_folder)
         # Against ``None``, not truthiness: ``layer_list`` is any iterable, and
         # one can be falsey while holding layers, or refuse to be tested at all
@@ -2207,8 +2227,8 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         # handles an empty iterable itself (#820).
         if pending is not None:
             group._extend(pending)
-        group.opacity = opacity
-        group.blend_mode = blend_mode
+        group.opacity = checked_opacity
+        group.blend_mode = checked_blend_mode
         return group
 
     def append(self, layer: Layer) -> None:
