@@ -595,14 +595,18 @@ def convert_thumbnail_to_pil(
             max_alloc_bytes=max_alloc_bytes,
             estimated_bytes=thumbnail.width * thumbnail.height * 4,
         )
-        image = Image.frombytes(
-            "RGBX",
-            (thumbnail.width, thumbnail.height),
-            thumbnail.data,
-            "raw",
-            thumbnail._RAW_MODE,
-            thumbnail.row,
-        )
+        try:
+            image = Image.frombytes(
+                "RGBX",
+                (thumbnail.width, thumbnail.height),
+                thumbnail.data,
+                "raw",
+                thumbnail._RAW_MODE,
+                thumbnail.row,
+            )
+        except OverflowError as e:
+            # Pillow takes the stride as a C int; the file field is unsigned.
+            raise ValueError("Invalid thumbnail row: %d" % thumbnail.row) from e
     elif thumbnail.fmt == 1:
         with io.BytesIO(thumbnail.data) as f:
             # fmt == 1 is documented as JPEG (Adobe's kJpegRGB); restricting
@@ -611,7 +615,11 @@ def convert_thumbnail_to_pil(
             # matters because some plugins decode pixels inside _open() itself
             # -- before any check below could run -- so checking the opened
             # image's own header is not enough on its own (GHSA-7m55-42q7-888r).
-            image = Image.open(f, formats=["JPEG"])
+            try:
+                image = Image.open(f, formats=["JPEG"])
+            except Image.DecompressionBombError as e:
+                # Pillow's own size limit, checked before check_pixel_size can run.
+                raise ValueError(str(e)) from e
             # Pillow's C storage pads every pixel to 4 bytes except the
             # single-byte "1"/"L"/"P" modes -- measured directly across every
             # mode JPEG can decode to, since tobytes() strips that padding for
