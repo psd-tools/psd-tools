@@ -4,7 +4,7 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
-1.29.0 (unreleased)
+1.29.0 (2026-12-25)
 -------------------
 
 Read the entries marked **Breaking** before upgrading. Gradients, patterns and
