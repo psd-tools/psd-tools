@@ -2,7 +2,7 @@ import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -566,7 +566,7 @@ def test_create_mask() -> None:
 
 
 @pytest.mark.parametrize("depth", [8, 16])
-def test_pil_16bit_grayscale_is_scaled(depth: int) -> None:
+def test_pil_16bit_grayscale_is_scaled(depth: Literal[8, 16]) -> None:
     values = np.array([[0, 300, 20000, 65535]], dtype=np.uint16)
     image = Image.fromarray(values)
     assert image.mode == "I;16"

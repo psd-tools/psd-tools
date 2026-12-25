@@ -11,7 +11,8 @@ Fixed
 ~~~~~
 
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
-  16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255 white.
+  16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
+  white. (#1408)
 
 1.29.0 (2026-12-25)
 -------------------
