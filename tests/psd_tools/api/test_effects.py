@@ -73,6 +73,18 @@ def test_bevel(fixture: PSDImage) -> None:
     assert effect.use_texture is False
 
 
+def test_bevel_global_light() -> None:
+    # Global light is (-170, 40) in this file, the stored local light (120, 30).
+    psd = PSDImage.open(full_name("layer_params.psd"))
+    (effect,) = [
+        e
+        for layer in psd.descendants()
+        for e in layer.effects
+        if isinstance(e, effects.BevelEmboss) and e.use_global_light
+    ]
+    assert (effect.angle, effect.altitude) == (-170, 40.0)
+
+
 def test_emboss(fixture: PSDImage) -> None:
     effect = fixture[2].effects[0]
     assert isinstance(effect, effects.BevelEmboss)

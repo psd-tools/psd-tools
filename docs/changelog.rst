@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``BevelEmboss.altitude`` now returns the document's global altitude when the
+  effect uses global light. It used to return the unused local value. (#1393)
 - [fix] ``Layer.move_up()``, ``move_down()`` and ``Group.insert()`` with a
   non-integer offset or index now raise ``TypeError`` and keep the layer,
   instead of dropping it from the document. (#1392)
