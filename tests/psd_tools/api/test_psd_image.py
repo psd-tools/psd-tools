@@ -15,9 +15,11 @@ from psd_tools.api.layers import Group
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.utils import get_transparency_index, has_transparency
 from psd_tools.constants import BlendMode, ColorMode, Compression, Resource, Tag
+from psd_tools.psd import PSD
 from psd_tools.psd.descriptor import Double
 from psd_tools.psd.image_resources import AlphaIdentifiers, ImageResource
 from psd_tools.psd.layer_and_mask import LayerInfo
+from psd_tools.psd.parse_limits import ParseLimitError, ParseLimits
 from psd_tools.terminology import Key
 
 from ..utils import full_name
@@ -1239,3 +1241,63 @@ def test_composite_default_backdrop_keeps_preview(
     )
     psd.composite()
     psd.composite(color=1.0, alpha=0.0)
+
+
+def _nested_groups(depth: int) -> bytes:
+    psd = PSDImage.new("RGB", (8, 8))
+    parent: PSDImage | Group = psd
+    for _ in range(depth):
+        parent = Group.new(parent=parent)
+    parent.append(psd.create_pixel_layer(Image.new("RGB", (8, 8), "red")))
+    buffer = io.BytesIO()
+    psd.save(buffer)
+    return buffer.getvalue()
+
+
+def test_open_groups_at_the_nesting_limit() -> None:
+    depth = ParseLimits().max_nesting_depth
+    assert depth is not None
+    psd = PSDImage.open(io.BytesIO(_nested_groups(depth)))
+    assert len(list(psd.descendants())) == depth + 1
+    assert psd[0].bbox == (0, 0, 8, 8)
+    image = psd.composite(force=True)
+    assert image.convert("RGB").getpixel((0, 0)) == (255, 0, 0)
+    psd.save(io.BytesIO())
+
+
+def test_open_groups_past_the_nesting_limit() -> None:
+    data = _nested_groups(65)
+    with pytest.raises(ParseLimitError, match="max_nesting_depth exceeded: 65 > 64"):
+        PSDImage.open(io.BytesIO(data))
+    with pytest.raises(ParseLimitError):
+        PSDImage(PSD.frombytes(data))
+
+
+@pytest.mark.parametrize("max_nesting_depth", [65, None])
+def test_open_groups_with_a_raised_nesting_limit(
+    max_nesting_depth: int | None,
+) -> None:
+    data = _nested_groups(65)
+    limits = ParseLimits(max_nesting_depth=max_nesting_depth)
+    psd = PSDImage.open(io.BytesIO(data), parse_limits=limits)
+    assert len(list(psd.descendants())) == 66
+    assert len(list(PSDImage(psd.low_level, parse_limits=limits).descendants())) == 66
+
+
+def test_open_subclass_without_parse_limits_parameter() -> None:
+    class Subclass(PSDImage):
+        def __init__(self, data: PSD):
+            super().__init__(data)
+
+    data = _nested_groups(65)
+    limits = ParseLimits(max_nesting_depth=65)
+    psd = Subclass.open(io.BytesIO(data), parse_limits=limits)
+    assert len(list(psd.descendants())) == 66
+    # The limit ends with the call.
+    with pytest.raises(ParseLimitError):
+        Subclass(psd.low_level)
+
+
+def test_init_rejects_other_parse_limits() -> None:
+    with pytest.raises(TypeError, match="parse_limits"):
+        PSDImage(PSDImage.new("RGB", (8, 8)).low_level, parse_limits=1)  # type: ignore[arg-type]

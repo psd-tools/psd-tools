@@ -4,6 +4,11 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [api] Opening a document with layer groups nested more than 64 deep now raises
+  ``ParseLimitError``, instead of a ``RecursionError`` from later calls.
+  **Backward incompatible:** to open one, pass ``parse_limits`` with a higher
+  ``max_nesting_depth`` to ``PSDImage.open()`` or the new ``PSDImage(parse_limits=)``.
+  (#1398, #1400)
 - [fix] Parsing engine data with a long string, or with NUL bytes after a ``>>``, no
   longer takes memory far out of proportion to its size. (#1396, #1397, #1399)
 - [fix] Engine data with a string that ends in the byte ``0x5C``, such as a trailing
