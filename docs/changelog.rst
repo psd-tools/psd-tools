@@ -6,7 +6,8 @@ Changelog
 
 - [fix] ``PSDImage.thumbnail()`` now raises ``ValueError`` for a thumbnail with an
   oversized ``row`` field or a JPEG above Pillow's pixel limit, instead of
-  ``OverflowError`` or ``PIL.Image.DecompressionBombError``.
+  ``OverflowError`` or ``PIL.Image.DecompressionBombError``. **Backward
+  incompatible** for code that catches those two types.
 - [docs] ``ValueError`` and ``OSError`` are no longer guaranteed to be the only
   exceptions from malformed data. **Backward incompatible:** code catching only
   those two may see others; also catch ``Exception`` for untrusted files. A stray
