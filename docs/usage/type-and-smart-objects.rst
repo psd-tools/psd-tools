@@ -69,8 +69,9 @@ Read the content as bytes, open it as a file, or save it::
 
 An embedded file is read from the PSD. A linked file is read from disk, and the
 read is confined to one directory: the current working directory by default. A
-path stored in the PSD that lies outside it is ignored. Point ``external_dir``
-at the folder that holds the linked files::
+``fullPath`` stored in the PSD that lies outside it is ignored, and a
+``relPath`` that leaves it raises ``ValueError``. Point ``external_dir`` at the
+folder that holds the linked files::
 
     with so.open(external_dir='assets') as f:
         ...

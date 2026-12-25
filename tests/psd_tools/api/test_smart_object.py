@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from psd_tools.api import smart_object
 from psd_tools.api.layers import SmartObjectLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.smart_object import SmartObject
@@ -17,6 +18,10 @@ from psd_tools.constants import LinkedLayerType, Tag
 from psd_tools.psd.linked_layer import LinkedLayer, LinkedLayers
 
 from ..utils import full_name
+
+windows_only = pytest.mark.skipif(
+    sys.platform != "win32", reason="UNC and device paths are specific to Windows"
+)
 
 logger = logging.getLogger(__name__)
 
@@ -372,6 +377,91 @@ class TestExternalReadConfinement:
         so = _make_external_smart_object("", str(target))
         with so.open(trust_full_path=True) as f:
             assert f.read() == b"asset"
+
+    @windows_only
+    @pytest.mark.parametrize(
+        "path",
+        [
+            r"\\attacker\share\x.png",
+            "//attacker/share/x.png",
+            r"\/attacker\share\x.png",
+            "\\\x00\\attacker\\share\\x.png",
+            r"\\?\UNC\attacker\share\x.png",
+            r"\\.\pipe\x",
+            r"\??\UNC\attacker\share\x.png",
+            r"\.\??\UNC\attacker\share\x.png",
+            "/x/../??/UNC/attacker/share/x.png",
+            "file:////attacker/share/x.png",
+        ],
+    )
+    @pytest.mark.parametrize("field", ["full_path", "rel_path"])
+    def test_unc_path_is_never_looked_up(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        field: str,
+        path: str,
+    ) -> None:
+        # A path that starts with this drive letter cannot name a server.
+        drive = os.path.splitdrive(os.path.realpath(tmp_path))[0]
+        remote: list[str] = []
+        for name in ("realpath", "exists"):
+            original = getattr(os.path, name)
+
+            def spy(p, *args, _name=name, _original=original, **kwargs):
+                value = str(p)
+                named = "attacker" in value or "pipe" in value
+                if named and not value.startswith(drive):
+                    remote.append(value)
+                    # Keep a regression from reaching the network.
+                    return value if _name == "realpath" else False
+                return _original(p, *args, **kwargs)
+
+            monkeypatch.setattr(os.path, name, spy)
+
+        paths = {"full_path": "", "rel_path": "", field: path}
+        so = _make_external_smart_object(paths["full_path"], paths["rel_path"])
+        with pytest.raises((ValueError, OSError)):
+            with so.open(external_dir=tmp_path):
+                pass
+        assert not remote
+
+    @windows_only
+    def test_unc_fullpath_falls_back_to_relpath(self, tmp_path: Path) -> None:
+        (tmp_path / "asset.png").write_bytes(b"linked")
+        so = _make_external_smart_object(r"\\attacker\share\x.png", "asset.png")
+        with so.open(external_dir=tmp_path) as f:
+            assert f.read() == b"linked"
+
+    @windows_only
+    @pytest.mark.parametrize("external_dir", [r"\\server\share", r"\\server\share\dir"])
+    @pytest.mark.parametrize("field", ["full_path", "rel_path"])
+    def test_unc_path_under_unc_external_dir_is_read(
+        self, monkeypatch: pytest.MonkeyPatch, external_dir: str, field: str
+    ) -> None:
+        target = external_dir + r"\x.png"
+        # No server exists, so stand in for every filesystem call.
+        monkeypatch.setattr(os.path, "realpath", lambda p, **kwargs: str(p))
+        monkeypatch.setattr(os.path, "exists", lambda p: True)
+        monkeypatch.setattr(
+            smart_object,
+            "open",
+            lambda p, mode: io.BytesIO(p.encode()),
+            raising=False,
+        )
+        paths = {"full_path": "", "rel_path": "", field: target}
+        so = _make_external_smart_object(paths["full_path"], paths["rel_path"])
+        with so.open(external_dir=external_dir) as f:
+            assert f.read().decode() == target
+
+    def test_sibling_with_common_prefix_is_outside(self, tmp_path: Path) -> None:
+        (tmp_path / "ab").mkdir()
+        (tmp_path / "ab" / "x.png").write_bytes(b"sibling")
+        (tmp_path / "a").mkdir()
+        so = _make_external_smart_object("", "../ab/x.png")
+        with pytest.raises(ValueError, match="escapes"):
+            with so.open(external_dir=tmp_path / "a"):
+                pass
 
     @pytest.mark.skipif(
         sys.platform == "win32", reason="symlink creation needs privileges on Windows"

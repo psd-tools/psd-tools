@@ -3,6 +3,7 @@
 import contextlib
 import io
 import logging
+import ntpath
 import os
 from collections.abc import Iterator
 from typing import IO
@@ -47,11 +48,19 @@ def _is_inside(parent: str, child: str) -> bool:
     """Return True if child is inside parent (or equal to it)."""
     parent = os.path.normcase(parent)
     child = os.path.normcase(child)
-    try:
-        return os.path.commonpath([parent, child]) == parent
-    except ValueError:
-        # commonpath raises ValueError on Windows when paths span different drives
+    # Not commonpath: it can raise for a parent that is a UNC share root.
+    return child == parent or child.startswith(os.path.join(parent, ""))
+
+
+def _is_unc_or_device(path: str) -> bool:
+    r"""Return True if *path* is a UNC or device path on Windows.
+
+    Looking such a path up can contact the server it names, so this judges the
+    string alone. Normalising first matters: ``\.\??\`` collapses to ``\??\``.
+    """
+    if os.name != "nt":
         return False
+    return ntpath.normpath(path).startswith(("\\\\", "\\??\\"))
 
 
 class SmartObject:
@@ -125,7 +134,9 @@ class SmartObject:
         otherwise the current working directory. A ``fullPath`` stored in the PSD
         is honoured only when it resolves inside that directory; otherwise it is
         ignored and ``relPath`` (resolved inside the directory) is tried instead.
-        A ``relPath`` that escapes the directory raises :py:exc:`ValueError`. This
+        A ``relPath`` that escapes the directory raises :py:exc:`ValueError`. On
+        Windows, a UNC or device path stored in the PSD is never looked up unless
+        it is spelled as a path under the directory's resolved location. This
         default prevents a crafted PSD from reading arbitrary files via an
         absolute ``fullPath``. Note that the confinement directory itself is
         trusted: a ``relPath`` resolving to a file *inside* it is still read, so
@@ -171,6 +182,12 @@ class SmartObject:
             linked_file = self._data.linked_file
             filepath = get_scalar(linked_file, b"fullPath", str, "")
             filepath = filepath.replace("\x00", "").replace("file://", "")
+            # A UNC or device path is looked up only if it is spelled inside
+            # safe_dir, which keeps the server one the caller chose.
+            if safe_dir is not None and _is_unc_or_device(filepath):
+                filepath = os.path.normpath(filepath)
+                if not _is_inside(safe_dir, filepath):
+                    filepath = ""
             if safe_dir is not None and filepath:
                 resolved = os.path.realpath(filepath)
                 if _is_inside(safe_dir, resolved):
@@ -186,7 +203,13 @@ class SmartObject:
                 if not relpath:
                     raise ValueError("External smart object has no readable path")
                 if safe_dir is not None:
-                    filepath = os.path.realpath(os.path.join(safe_dir, relpath))
+                    filepath = os.path.join(safe_dir, relpath)
+                    # A UNC or device path outside safe_dir is left unresolved,
+                    # as realpath() would already contact the server.
+                    if not _is_unc_or_device(filepath) or _is_inside(
+                        safe_dir, os.path.normpath(filepath)
+                    ):
+                        filepath = os.path.realpath(filepath)
                     if not _is_inside(safe_dir, filepath):
                         raise ValueError(
                             f"External smart object path escapes external_dir: {relpath!r}"
