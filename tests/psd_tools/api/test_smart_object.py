@@ -472,12 +472,12 @@ class TestExternalReadConfinement:
         # path unnormalised in realpath() is the harder case for the check.
         monkeypatch.setattr(os.path, "realpath", lambda p, **kwargs: str(p))
         monkeypatch.setattr(os.path, "exists", lambda p: True)
-        monkeypatch.setattr(
-            smart_object,
-            "open",
-            lambda p, mode: io.BytesIO(str(opened.append(p)).encode()),
-            raising=False,
-        )
+
+        def fake_open(p: str, mode: str) -> io.BytesIO:
+            opened.append(p)
+            return io.BytesIO()
+
+        monkeypatch.setattr(smart_object, "open", fake_open, raising=False)
         paths = {"full_path": "", "rel_path": "", field: path}
         so = _make_external_smart_object(paths["full_path"], paths["rel_path"])
         with pytest.raises(ValueError):
