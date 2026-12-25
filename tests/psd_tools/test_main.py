@@ -34,12 +34,13 @@ def test_main(argv: list[str], tmpdir: Any) -> None:
         sys.exit()
 
 
-@pytest.mark.parametrize("name", ["design[1].psd", "[v2] design.psd"])
+@pytest.mark.parametrize("name", ["design[1].psd", "[v2] design.psd", "design[1]"])
 @pytest.mark.parametrize(
     "indices, size",
     [
         ("", (100, 200)),  # the document
         ("[-1][0]", (43, 62)),  # the first layer of the topmost group
+        ("[-1]][0", (43, 62)),  # repeated and missing "]"
     ],
 )
 def test_export_path_with_brackets(
