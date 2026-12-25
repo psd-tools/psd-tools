@@ -4,6 +4,8 @@ Changelog
 1.29.0 (unreleased)
 -------------------
 
+- [fix] ``repr()`` of a ``SmartObject`` no longer raises when its linked data is
+  missing or its file type code is not ASCII. (#1403)
 - [security] ``PSDImage.thumbnail()`` now raises ``ValueError`` for a crafted
   thumbnail that gave ``OverflowError`` or ``PIL.Image.DecompressionBombError``.
   **Backward incompatible** for code that catches those two types. Reported by

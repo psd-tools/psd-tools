@@ -701,3 +701,17 @@ def test_smart_object_resolution_is_the_document_ppi() -> None:
 
     assert ppi == 144.0
     assert layer.smart_object.resolution == ppi
+
+
+def test_repr_without_linked_data() -> None:
+    layer = MagicMock()
+    layer.tagged_blocks.get_data.return_value = None
+    assert repr(SmartObject(layer)) == "SmartObject(data not found)"
+
+
+def test_repr_with_non_ascii_filetype(embedded_object: SmartObject) -> None:
+    assert embedded_object._data is not None
+    embedded_object._data.filetype = b"\xffpng"
+    r = repr(embedded_object)
+    assert "type=b'\\xffpng'" in r
+    assert "detected=b'\\xffpng'" in r
