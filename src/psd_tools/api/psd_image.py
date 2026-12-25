@@ -1031,7 +1031,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         :raises ValueError: if the thumbnail's dimensions exceed the PSD spec
             limit, :py:attr:`max_alloc_bytes` or Pillow's JPEG pixel limit, or
-            its data is invalid.
+            a raw thumbnail's data or row stride is invalid.
+        :raises OSError: if the JPEG data cannot be decoded.
         """
         if Resource.THUMBNAIL_RESOURCE in self.image_resources:
             return pil_io.convert_thumbnail_to_pil(
