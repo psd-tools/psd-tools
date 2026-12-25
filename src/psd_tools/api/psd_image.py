@@ -53,6 +53,7 @@ group-like behavior for accessing child layers.
 import logging
 import os
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from typing import IO, Any, Literal, Self, cast
 
 import numpy as np
@@ -97,6 +98,9 @@ from psd_tools.psd.parse_limits import ParseLimitError, ParseLimits
 from psd_tools.psd.tagged_blocks import SectionDividerSetting, TaggedBlocks
 
 logger = logging.getLogger(__name__)
+
+# The limits of the open() call that is constructing a document.
+_open_limits: ContextVar[ParseLimits | None] = ContextVar("open_limits", default=None)
 
 
 class PSDImage(layers.GroupMixin, PSDProtocol):
@@ -157,7 +161,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         )
 
         self._psd = self  # For GroupMixin protocol compatibility.
-        self._init((parse_limits or ParseLimits()).max_nesting_depth)
+        limits = parse_limits or _open_limits.get() or ParseLimits()
+        self._init(limits.max_nesting_depth)
 
     @classmethod
     def new(
@@ -418,9 +423,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
                 data = PSD.read(f, parse_limits=parse_limits, **kwargs)
         else:
             data = PSD.read(fp, parse_limits=parse_limits, **kwargs)
-        # Not passed when unset, for a subclass with its own __init__(self, data).
-        options = {} if parse_limits is None else {"parse_limits": parse_limits}
-        self = cls(data, **options)
+        # Not an argument, for a subclass with its own __init__(self, data).
+        token = _open_limits.set(parse_limits)
+        try:
+            self = cls(data)
+        finally:
+            _open_limits.reset(token)
         self._max_alloc_bytes = max_alloc_bytes
         return self
 

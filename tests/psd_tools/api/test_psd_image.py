@@ -1289,7 +1289,13 @@ def test_open_subclass_without_parse_limits_parameter() -> None:
         def __init__(self, data: PSD):
             super().__init__(data)
 
-    assert len(Subclass.open(io.BytesIO(_nested_groups(1)))) == 1
+    data = _nested_groups(65)
+    limits = ParseLimits(max_nesting_depth=65)
+    psd = Subclass.open(io.BytesIO(data), parse_limits=limits)
+    assert len(list(psd.descendants())) == 66
+    # The limit ends with the call.
+    with pytest.raises(ParseLimitError):
+        Subclass(psd.low_level)
 
 
 def test_init_rejects_other_parse_limits() -> None:
