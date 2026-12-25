@@ -712,4 +712,6 @@ def test_repr_without_linked_data() -> None:
 def test_repr_with_non_ascii_filetype(embedded_object: SmartObject) -> None:
     assert embedded_object._data is not None
     embedded_object._data.filetype = b"\xffpng"
-    assert "type=b'\\xffpng'" in repr(embedded_object)
+    r = repr(embedded_object)
+    assert "type=b'\\xffpng'" in r
+    assert "detected=b'\\xffpng'" in r
