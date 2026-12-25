@@ -100,8 +100,8 @@ The exception type names why a call on a valid document fails:
 - An optional dependency is missing: ``ImportError``.
 
 These are not exhaustive. ``NotImplementedError`` is a ``RuntimeError``, so the
-``except (ValueError, OSError)`` guard in :doc:`untrusted` does not catch it;
-that guard covers malformed input, not unsupported operations.
+``except (ValueError, OSError)`` clause in :doc:`untrusted` does not catch it;
+that clause covers malformed input, not unsupported operations.
 
 Property getters
 ----------------

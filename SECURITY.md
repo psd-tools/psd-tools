@@ -22,20 +22,22 @@ unless they ask otherwise.
 
 Reportable:
 
-- Memory or CPU exhaustion from a crafted file that gets past the limits in
+- Memory exhaustion from a crafted file that gets past the limits in
   [Handling untrusted files](docs/untrusted.rst).
+- CPU time that grows far faster than a crafted file's size, declared pixel dimensions and
+  layer count explain, although no limit caps CPU time.
+- A crash of the interpreter process.
 - Reading or writing files outside the intended directory, for example through smart objects.
 - Unintended code execution, filesystem access, or network access.
-- An exception other than `ValueError` or `OSError` from a call that reads a document, such as
-  `PSDImage.open()`, `composite()` or `numpy()`, on malformed input. See
-  [Error handling](docs/untrusted.rst).
 
 Not a vulnerability by itself:
 
 - A deliberate `ValueError` or `OSError` rejecting a malformed or over-limit file.
-- Any other exception from a property of a document that already opened. It is an ordinary
-  bug; report it as a public issue.
-- Resource use that [Handling untrusted files](docs/untrusted.rst) says is not bounded.
+- An exception other than `ValueError` or `OSError` on malformed input. It is an ordinary bug;
+  report it as a public issue. See [Error handling](docs/untrusted.rst). This does not cover
+  anything listed under Reportable, such as a `MemoryError` from memory exhaustion.
+- Resource use that [Handling untrusted files](docs/untrusted.rst) says is not bounded, except
+  CPU time as described under Reportable.
 - Behavior that requires the caller to disable a limit or pass `trust_full_path=True`.
 - Mutating low-level structures under the high-level API, which is out of contract.
 - Vulnerabilities in dependencies such as Pillow or numpy; report those upstream.
