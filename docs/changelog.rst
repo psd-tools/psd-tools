@@ -4,6 +4,17 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
+1.29.1 (unreleased)
+-------------------
+
+Fixed
+~~~~~
+
+- API: ``create_pixel_layer()`` in a Lab document and a mask made from a ``"LAB"``
+  image no longer take the a* band as alpha. (#1414)
+- API: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
+  document with an ICC profile. (#740, #1414)
+
 1.29.0 (2026-12-25)
 -------------------
 

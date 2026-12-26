@@ -82,6 +82,11 @@ def get_pil_depth(pil_mode: str) -> int:
     }.get(pil_mode, 8)
 
 
+def has_alpha_band(image: Image.Image) -> bool:
+    """Whether a PIL image has an alpha band. The ``"A"`` of ``"LAB"`` is a*."""
+    return image.mode != "LAB" and "A" in image.getbands()
+
+
 def encode_matted_channels(image: Image.Image) -> list[bytes]:
     """Pack an 8-bit ``RGBA`` or ``LA`` image as merged preview planes.
 
@@ -733,7 +738,7 @@ def _apply_icc(image: Image.Image, icc_profile: bytes) -> Image.Image:
 
         working_image = (
             image
-            if "A" not in image.mode
+            if not has_alpha_band(image)
             else image.convert(image.mode.replace("A", ""))
         )
 

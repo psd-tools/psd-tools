@@ -748,6 +748,8 @@ class Layer(LayerProtocol):
         channel at ``layer._psd.depth`` like any other. Writing one at a fixed
         8 bits would give a 16-bit document half the rows it asked for (#867).
         """
+        if image.mode == "LAB":
+            image = image.getchannel("L")  # "A" here is a*, not alpha
         if "A" in image.getbands():
             mask_pixels = image.getchannel("A")
         else:
@@ -3238,7 +3240,7 @@ class PixelLayer(Layer):
         # NOT preserved in the converted image (e.g. RGB-mode PSD with RGBA
         # input). For alpha-capable PSD modes (RGBA, LA) the alpha is already
         # stored as the transparency channel, so no extra mask is needed.
-        if "A" in original_image.getbands() and "A" not in image.getbands():
+        if pil_io.has_alpha_band(original_image) and not pil_io.has_alpha_band(image):
             self.create_mask(
                 original_image, top=top, left=left, compression=compression
             )
@@ -3265,10 +3267,10 @@ class PixelLayer(Layer):
         """
         compression = _compression_for(compression, depth)
 
-        # `getbands()` rather than `has_transparency_data`, which is also true
+        # `has_alpha_band()` rather than `has_transparency_data`, which is also true
         # of a "P" image carrying an `info["transparency"]` key -- there is no
         # "A" band to index on one of those, so the lookup below raised.
-        if "A" in image.getbands():
+        if pil_io.has_alpha_band(image):
             transparency = pil_io.encode_channel(
                 image.getchannel(image.getbands().index("A")), depth
             )
