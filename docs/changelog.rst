@@ -4,6 +4,15 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
+1.29.1 (unreleased)
+-------------------
+
+Fixed
+~~~~~
+
+- Rendering: ``fill_coverage()`` and filled vector shapes now compute exact
+  even-odd coverage where multiple windings coexist inside a pixel. (#858)
+
 1.29.0 (2026-12-25)
 -------------------
 

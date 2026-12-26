@@ -120,6 +120,86 @@ def test_a_subpath_inside_another_cuts_a_hole_whichever_way_it_winds() -> None:
     assert deeper[8, 8] == 1.0
 
 
+def test_overlapping_contours_inside_one_pixel_follow_even_odd() -> None:
+    """Multiple windings inside one pixel cancel or combine under even-odd (#858)."""
+    subpixel = _rectangle(0.1, 0.1, 0.4, 0.9)
+    assert scanline.fill_coverage([subpixel], 1, 1)[0, 0] == pytest.approx(0.24)
+    # Drawn twice in either winding order, the enclosed region is outside.
+    assert scanline.fill_coverage([subpixel, subpixel], 1, 1)[0, 0] == 0.0
+    assert (
+        scanline.fill_coverage([subpixel, list(reversed(subpixel))], 1, 1)[0, 0] == 0.0
+    )
+
+    # Two sub-pixel contours of opposite winding inside one pixel must not cancel
+    # in the mean: both regions are wound once and remain covered.
+    left = _rectangle(0.1, 0.1, 0.4, 0.4)
+    right = list(reversed(_rectangle(0.6, 0.6, 0.9, 0.9)))
+    assert scanline.fill_coverage([left, right], 1, 1)[0, 0] == pytest.approx(0.18)
+
+    # Overlap across a row where interior columns contain no segments of their own.
+    wide_a = _rectangle(0.1, 0.1, 10.6, 0.9)
+    wide_b = _rectangle(0.2, 0.2, 10.8, 0.8)
+    coverage = scanline.fill_coverage([wide_a, wide_b], 12, 1)
+    assert coverage[0, 5] == pytest.approx(0.2)
+    assert coverage.sum() == pytest.approx(10.5 * 0.8 + 10.6 * 0.6 - 2 * 10.4 * 0.6)
+
+
+def test_self_intersecting_mid_pixel_bow_tie_is_exact() -> None:
+    """A self-crossing inside a pixel splits coverage at the intersection (#858)."""
+    vertical = [(2.5, 2.5), (12.5, 12.5), (12.5, 2.5), (2.5, 12.5)]
+    horizontal = [(2.5, 2.5), (12.5, 2.5), (2.5, 12.5), (12.5, 12.5)]
+    for bow_tie in (vertical, horizontal):
+        coverage = scanline.fill_coverage([bow_tie], 16, 16)
+        assert coverage.sum() == pytest.approx(50.0, abs=1e-5)
+        assert coverage[7, 7] == pytest.approx(0.5, abs=1e-5)
+
+    # Wide overlapping bow ties spanning many columns in a single row.
+    wide_pair = [
+        [(1.0, 0.1), (200.0, 0.9), (200.0, 0.1), (1.0, 0.9)],
+        [(1.5, 0.1), (199.5, 0.9), (199.5, 0.1), (1.5, 0.9)],
+    ]
+    wide_cov = scanline.fill_coverage(wide_pair, 202, 1)
+    banded = scanline.fill_coverage.__globals__
+    saved = banded["_BAND_PIECES"]
+    banded["_BAND_PIECES"] = 16
+    try:
+        assert scanline.fill_coverage(wide_pair, 202, 1) == pytest.approx(
+            wide_cov, abs=1e-6
+        )
+    finally:
+        banded["_BAND_PIECES"] = saved
+    assert wide_cov[0, 100] == pytest.approx(0.0, abs=1e-4)
+    expected_wide = 2 * (
+        0.5 * 0.5 * (0.8 + 0.8 * 99.0 / 99.5) + 0.5 * 99.0 * (0.4 / 99.5)
+    )
+    assert wide_cov.sum() == pytest.approx(expected_wide, abs=1e-5)
+
+
+def test_overlapping_discs_match_symmetric_difference_area() -> None:
+    """Curved overlapping contours preserve exact even-odd area (#858)."""
+    angle = np.linspace(0, 2 * np.pi, 512, endpoint=False)
+    disc_a = np.stack([8 + 5 * np.cos(angle), 8 + 5 * np.sin(angle)], axis=1)
+    disc_b = np.stack([11.3 + 5 * np.cos(angle), 8.3 + 5 * np.sin(angle)], axis=1)
+    coverage = scanline.fill_coverage([disc_a, disc_b], 20, 20)
+
+    distance = np.hypot(3.3, 0.3)
+    overlap = 2 * 25 * np.arccos(distance / 10) - 0.5 * distance * np.sqrt(
+        100 - distance**2
+    )
+    expected = 2 * (np.pi * 25 - overlap)
+    assert coverage.sum() == pytest.approx(expected, abs=0.05)
+
+    banded = scanline.fill_coverage.__globals__
+    saved = (banded["_BAND_CELLS"], banded["_BAND_PIECES"])
+    banded["_BAND_CELLS"], banded["_BAND_PIECES"] = 23 * 2, 3
+    try:
+        assert scanline.fill_coverage([disc_a, disc_b], 20, 20) == pytest.approx(
+            coverage, abs=1e-6
+        )
+    finally:
+        banded["_BAND_CELLS"], banded["_BAND_PIECES"] = saved
+
+
 @pytest.mark.parametrize(
     ("polyline", "area"),
     [
