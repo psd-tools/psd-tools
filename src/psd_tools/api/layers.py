@@ -1632,8 +1632,9 @@ class Layer(LayerProtocol):
         :raises ValueError: If ``group`` is a removed group or in a Bitmap,
             Indexed or Multichannel document, which cannot hold layers; an
             :py:class:`~psd_tools.api.layers.Artboard` is not going to the
-            document root; or the layer cannot be converted to the
-            destination's colour mode.
+            document root; the layer cannot be converted to the
+            destination's colour mode; or a vector path is too far outside the
+            destination's canvas to be stored.
         :raises IndexError: If ``index`` is out of range.
         :return: The inserted copy.
         """
@@ -1655,6 +1656,7 @@ class Layer(LayerProtocol):
         for source, target in zip(sources, copies, strict=False):
             if (converted := source._reencode(group)) is not None:
                 target._apply_reencoded(converted)
+            target._rescale_vectors(self._psd.size, group._psd.size)
         seed_resource = _issue_layer_ids(group._psd, group._psd.descendants(), copies)
         transfer = ResourceTransfer(group._psd)
         for node in copies:
@@ -1710,40 +1712,62 @@ class Layer(LayerProtocol):
         record.top += dy
         record.bottom += dy
 
-    def _plan_vector_shift(
-        self, dx: int, dy: int
-    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
-        """Compute every knot's new position without writing, or raise ``ValueError``."""
-        plan: list[tuple[Knot, str, tuple[float, float]]] = []
-        unmoved: set[str] = set()
+    def _vector_knots(self) -> Iterator[Knot]:
+        """Yield each knot of the vector mask once."""
         seen: set[int] = set()
         for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
             setting = self.tagged_blocks.get_data(key)
             if setting is None or setting.path is None:
                 continue
             for subpath in setting.path:
-                if isinstance(subpath, ClipboardRecord):
-                    unmoved.add("a clipboard path record")
                 if not isinstance(subpath, Subpath):
                     continue
                 for knot in subpath:
-                    if id(knot) in seen:
-                        continue
-                    seen.add(id(knot))
-                    for point in ("preceding", "anchor", "leaving"):
-                        y, x = getattr(knot, point)
-                        try:
-                            y += dy / self._psd.height
-                            x += dx / self._psd.width
-                        except OverflowError:
-                            y = x = _MAX_KNOT
-                        if not (
-                            -_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT
-                        ):
-                            raise ValueError(
-                                "offset moves a vector path outside the range the file can store"
-                            )
-                        plan.append((knot, point, (y, x)))
+                    if id(knot) not in seen:
+                        seen.add(id(knot))
+                        yield knot
+
+    def _rescale_vectors(self, source: tuple[int, int], dest: tuple[int, int]) -> None:
+        """Keep the vector mask's pixel position when the canvas size changes.
+
+        Knots are stored as fractions of the canvas, unlike every other coordinate.
+        """
+        if source == dest:
+            return
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                y, x = y * source[1] / dest[1], x * source[0] / dest[0]
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "a vector path is too far outside the destination's canvas to be stored"
+                    )
+                setattr(knot, point, (y, x))
+
+    def _plan_vector_shift(
+        self, dx: int, dy: int
+    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
+        """Compute every knot's new position without writing, or raise ``ValueError``."""
+        plan: list[tuple[Knot, str, tuple[float, float]]] = []
+        unmoved: set[str] = set()
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                unmoved.add("a clipboard path record")
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                try:
+                    y += dy / self._psd.height
+                    x += dx / self._psd.width
+                except OverflowError:
+                    y = x = _MAX_KNOT
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "offset moves a vector path outside the range the file can store"
+                    )
+                plan.append((knot, point, (y, x)))
         return plan, unmoved
 
     def _translate_data(self, dx: int, dy: int, *, stacklevel: int) -> None:

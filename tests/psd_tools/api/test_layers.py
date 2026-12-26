@@ -2000,11 +2000,11 @@ def test_reparenting_a_group_invalidates_the_subtree_it_carries(how: str) -> Non
 
 
 @pytest.mark.parametrize("nested", [False, True])
-def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> None:
-    """A vector-mask-only shape's box is scaled by its *document's* size.
+def test_copying_a_shape_to_another_document_keeps_its_bbox(nested: bool) -> None:
+    """A vector-mask-only shape's box is read from its path and *document's* size.
 
-    The source's shape keeps its box; the copy, also when nested inside a
-    copied group, is scaled by the destination canvas.
+    The copy, also when nested inside a copied group, keeps its pixel box on a
+    canvas of another size.
     """
     source = PSDImage.open(full_name("vector-mask.psd"))
     target = PSDImage.open(full_name("note.psd"))
@@ -2023,7 +2023,7 @@ def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> 
     if nested:
         copy = copy[0]
 
-    assert copy.bbox == (35, 85, 159, 166)
+    assert copy.bbox == (12, 42, 53, 83)
     assert shape.bbox == (12, 42, 53, 83)
 
 

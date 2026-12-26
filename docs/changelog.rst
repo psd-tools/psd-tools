@@ -4,6 +4,15 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
+1.29.1 (unreleased)
+-------------------
+
+Fixed
+~~~~~
+
+- API: ``Layer.copy_to()`` keeps the size and position of a shape or vector mask
+  when the destination document has a different canvas size. (#1409)
+
 1.29.0 (2026-12-25)
 -------------------
 
