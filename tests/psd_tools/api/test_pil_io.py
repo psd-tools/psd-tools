@@ -3,11 +3,13 @@ import os
 import zlib
 
 import pytest
+from PIL import ImageCms
 
 from psd_tools.api import pil_io, utils
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.compression import decompress_row_peak_bytes
-from psd_tools.constants import ColorMode, Compression
+from psd_tools.constants import ColorMode, Compression, Resource
+from psd_tools.psd.image_resources import ImageResource
 from psd_tools.psd.patterns import Pattern
 
 from ..utils import TEST_ROOT, full_name
@@ -142,6 +144,19 @@ def test_apply_icc_profile() -> None:
     assert no_icc is not None
     assert with_icc is not None
     assert no_icc.getextrema() != with_icc.getextrema()
+
+
+def test_apply_icc_profile_of_a_lab_document() -> None:
+    psd = PSDImage.open(full_name("colormodes/4x4_8bit_lab.psd"))
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB"))
+    psd.image_resources[Resource.ICC_PROFILE] = ImageResource(
+        key=Resource.ICC_PROFILE, data=profile.tobytes()
+    )
+    no_icc = psd.topil(apply_icc=False)
+    with_icc = psd.topil(apply_icc=True)
+    assert no_icc is not None and no_icc.mode == "LAB"
+    assert with_icc is not None and with_icc.mode == "RGB"
+    assert with_icc.tobytes() == no_icc.convert("RGB").tobytes()
 
 
 def test_a_pattern_is_charged_the_decode_depth_when_the_depths_disagree() -> None:
