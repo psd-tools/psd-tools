@@ -181,6 +181,18 @@ def test_layerless_unnamed_extra_channels_survive_first_layer() -> None:
     assert spot.getextrema() == (77, 77)
 
 
+@pytest.mark.parametrize("depth", [8, 16, 32])
+@pytest.mark.parametrize(
+    "mode, color",
+    [("RGBA", (1.0, 0.0, 0.0, 0.5)), ("LA", (0.0, 0.5))],
+)
+def test_new_stores_a_translucent_color_over_white(
+    mode: str, color: tuple[float, ...], depth: Literal[8, 16, 32]
+) -> None:
+    psd = PSDImage.new(mode, (2, 2), color=color, depth=depth)
+    np.testing.assert_allclose(psd.numpy()[0, 0], color, atol=2 / 255)
+
+
 def test_lab_scalar_background_widens_to_neutral_chroma_on_save() -> None:
     """A scalar background is one lightness component, as it is when compositing."""
     pytest.importorskip("scipy")
