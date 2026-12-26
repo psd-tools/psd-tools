@@ -226,6 +226,12 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             bg_input, header.depth, header.color_mode, expected_channels
         )
         fill_color = denormalize_color(color, header.depth)
+        if (
+            header.color_mode in numpy_io._BACKGROUND_MODES
+            and header.channels > expected_channels
+        ):
+            # The merged image is stored composited over white.
+            fill_color = _matte_fill(fill_color, header)
         image_data = ImageData.new(header, color=fill_color, **kwargs)
         # TODO: Add default metadata.
         psdimage = cls(
@@ -1306,6 +1312,22 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         # Flag as updated.
         self.mark_updated()
+
+
+def _matte_fill(
+    color: int | tuple[int, ...], header: FileHeader
+) -> int | tuple[int, ...]:
+    """Composite the raw fill *color* over white by its own alpha."""
+    values = (color,) * header.channels if isinstance(color, int) else color
+    if len(values) != header.channels:
+        return color  # ImageData.new() reports it
+    white = (1 << header.depth) - 1
+    index = header.channels - 1
+    alpha = values[index]
+    if not alpha:  # fully transparent keeps its color, as on reading
+        return color
+    matted = [round((v * alpha + white * (white - alpha)) / white) for v in values]
+    return (*matted[:index], alpha)
 
 
 def _palette_color(color: ColorInput, table: ColorModeData) -> ColorInput:
