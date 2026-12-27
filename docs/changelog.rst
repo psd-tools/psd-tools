@@ -4,12 +4,31 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
-1.29.1 (unreleased)
+1.30.0 (unreleased)
 -------------------
+
+Added
+~~~~~
+
+- Rendering: ``composite()`` draws ``ChannelMixer`` adjustments in RGB and
+  CMYK. (#1294)
 
 Fixed
 ~~~~~
 
+- Rendering: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
+  document with an ICC profile. (#740, #1414)
+- API: ``PSDImage.new()`` stores a translucent color of an RGB or grayscale
+  document composited over white, as ``frompil()`` does. ``topil()`` and
+  ``numpy()`` returned wrong colors. (#1415)
+- API: ``create_pixel_layer()`` in a Lab document and a mask made from a ``"LAB"``
+  image no longer take the a* band as alpha. (#1414)
+- API: ``Layer.copy_to()`` keeps the size and position of a shape or vector mask
+  when the destination document has a different canvas size. (#1409)
+- API: the layer and group ``create_*()`` methods leave the document unchanged
+  when they reject an argument. (#1407)
+- API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
+  and macOS, and prefers it over ``relPath``. (#1406)
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)

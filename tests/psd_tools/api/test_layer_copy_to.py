@@ -7,9 +7,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from psd_tools.api.layers import Group, PixelLayer
+from psd_tools.api.layers import Group, Layer, PixelLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.constants import Resource, Tag
+from psd_tools.psd.vector import ClipboardRecord
 
 from ..utils import full_name
 
@@ -247,3 +248,64 @@ def test_copy_into_a_mode_without_layers_is_rejected(name: str) -> None:
         layer.copy_to(dest)
 
     assert len(dest) == 0
+
+
+def _path_in_pixels(layer: Layer) -> tuple[float, ...]:
+    assert layer.vector_mask is not None
+    left, top, right, bottom = layer.vector_mask.bbox
+    width, height = layer._psd.size
+    return left * width, top * height, right * width, bottom * height
+
+
+@pytest.mark.parametrize("name", ["Polygon 1", "Ellipse 1"])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_copy_keeps_a_vector_path_in_place_on_another_canvas(
+    name: str, grouped: bool
+) -> None:
+    source = PSDImage.open(full_name("adjustment-fillers.psd"))
+    layer = source.find(name)
+    assert layer is not None
+    box, path = layer.bbox, _path_in_pixels(layer)
+    dest = PSDImage.new("RGB", (source.width * 2, source.height * 3))
+
+    if grouped:
+        copy = source.create_group([layer]).copy_to(dest)[0]
+    else:
+        copy = layer.copy_to(dest)
+
+    assert copy.bbox == box
+    assert _path_in_pixels(copy) == pytest.approx(path)
+    assert _path_in_pixels(layer) == pytest.approx(path)
+
+    buffer = io.BytesIO()
+    dest.save(buffer)
+    buffer.seek(0)
+    reopened = PSDImage.open(buffer).find(name)
+    assert reopened is not None
+    assert _path_in_pixels(reopened) == pytest.approx(path, abs=1e-3)
+
+
+def test_copy_refuses_a_vector_path_the_destination_cannot_store() -> None:
+    source = PSDImage.open(full_name("adjustment-fillers.psd"))
+    layer = source.find("Ellipse 1")
+    assert layer is not None
+    dest = PSDImage.new("RGB", (1, 1))
+
+    with pytest.raises(ValueError, match="too far outside"):
+        layer.copy_to(dest)
+
+    assert len(dest) == 0
+
+
+def test_copying_a_clipboard_path_record_to_another_size_warns() -> None:
+    source = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
+    layer = next(layer for layer in source.descendants() if layer.has_vector_mask())
+    setting = layer.tagged_blocks.get_data(
+        Tag.VECTOR_MASK_SETTING1
+    ) or layer.tagged_blocks.get_data(Tag.VECTOR_MASK_SETTING2)
+    setting.path.append(ClipboardRecord(0, 0, 1, 1, 1))
+    dest = PSDImage.new("RGB", (237, 311))
+
+    with pytest.warns(UserWarning, match="clipboard path record") as record:
+        layer.copy_to(dest)
+    assert record[0].filename == __file__

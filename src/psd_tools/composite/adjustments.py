@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from psd_tools.api.adjustments import (
     BlackAndWhite,
     BrightnessContrast,
+    ChannelMixer,
     ColorLookup,
     Curves,
     Exposure,
@@ -767,6 +768,35 @@ def apply_blackandwhite(
 
 
 @_preserve_alpha
+def apply_channelmixer(
+    img: np.ndarray,
+    colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
+    layer: ChannelMixer,
+) -> np.ndarray:
+    """Apply a channel mixer adjustment to an image."""
+    if colormode not in (ColorMode.CMYK, ColorMode.RGB):
+        return img
+
+    channels = ColorMode.channels(colormode)
+    coefficients = layer.coefficients
+    rows = 1 if layer.monochrome else channels
+    if coefficients is None or len(coefficients) < rows:
+        return img
+
+    matrix = np.array(coefficients[:rows], dtype=np.float32) / _100
+    # Photoshop mixes amounts of ink, which CMYK images store inverted.
+    source = _1 - img if colormode == ColorMode.CMYK else img
+    out = np.clip(source @ matrix[:, :channels].T + matrix[:, -1], _0, _1)
+
+    if colormode == ColorMode.RGB:
+        return np.repeat(out, 3, axis=2) if layer.monochrome else out
+    if layer.monochrome:
+        # The grey goes to black ink alone.
+        out = np.concatenate([np.zeros_like(img[..., :3]), out], axis=2)
+    return _1 - out
+
+
+@_preserve_alpha
 def apply_posterize(
     img: np.ndarray,
     colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
@@ -1031,6 +1061,7 @@ ADJUSTMENT_FUNC: dict[str, AdjustmentFn] = {
     "huesaturation": apply_huesaturation,
     "invert": apply_invert,
     "blackandwhite": apply_blackandwhite,
+    "channelmixer": apply_channelmixer,
     "posterize": apply_posterize,
     "threshold": apply_threshold,
     "colorlookup": apply_colorlookup,

@@ -532,7 +532,7 @@ def test_pixel_layer_frompil(mode: str) -> None:
 
     image = original_image.convert(psdimage.pil_mode)
     # Alpha-bearing modes automatically gain a mask channel.
-    has_alpha = "A" in original_image.getbands()
+    has_alpha = original_image.has_transparency_data  # False for LAB (a*)
     expected_channels = (
         get_pil_channels(image.mode.rstrip("A")) + 1 + (1 if has_alpha else 0)
     )
@@ -628,6 +628,39 @@ def test_create_mask_uses_alpha_channel() -> None:
     mask_pil = layer.mask.topil()
     assert mask_pil is not None
     assert mask_pil.getpixel((0, 0)) == 64
+
+
+@pytest.mark.parametrize(
+    "mode, color, alpha",
+    [
+        ("LAB", (150, 160, 90), None),
+        ("RGB", (128, 128, 128), None),
+        ("RGBA", (128, 128, 128, 64), 64),
+    ],
+)
+def test_frompil_reads_no_alpha_from_the_a_band_of_lab(
+    mode: str, color: tuple[int, ...], alpha: int | None
+) -> None:
+    """The second band of a "LAB" image is named "A" and is a*, not alpha."""
+    image = Image.new(mode, (2, 2), color)
+    layer = PSDImage.new("LAB", (2, 2)).create_pixel_layer(image)
+
+    shape = layer.numpy("shape")
+    assert shape is not None and (shape == 1.0).all()
+    assert layer.has_mask() == (alpha is not None)
+    if alpha is not None:
+        assert layer.mask is not None
+        mask = layer.mask.topil()
+        assert mask is not None and mask.getextrema() == (alpha, alpha)
+
+
+def test_a_lab_image_gives_its_lightness_as_a_mask() -> None:
+    image = Image.new("LAB", (2, 2), (150, 160, 90))
+    layer = PSDImage.new("RGB", (2, 2)).create_pixel_layer(image)
+    assert not layer.has_mask()
+
+    mask = layer.create_mask(image).topil()
+    assert mask is not None and mask.getextrema() == (150, 150)
 
 
 def test_frompil_auto_mask_from_rgba() -> None:
@@ -1304,6 +1337,67 @@ def test_non_integer_index_keeps_the_layer() -> None:
         psd.insert(0.5, first)  # type: ignore[arg-type]
     assert list(psd) == [first, second]
     assert first.parent is psd
+
+
+def test_rejected_create_arguments_leave_the_document_unchanged() -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="bad", opacity=999)
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="not a valid BlendMode"):
+        psd.create_pixel_layer(
+            Image.new("RGB", (2, 2)),
+            name="bad",
+            blend_mode="bogus",  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_pixel_layer_from_array(
+            np.zeros((2, 2, 3), dtype=np.uint8), name="bad", opacity=-1
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="not a valid BlendMode"):
+        psd.create_pixel_layer_from_array(
+            np.zeros((2, 2, 3), dtype=np.uint8),
+            name="bad",
+            blend_mode="bogus",  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(TypeError, match="Expected Layer instance"):
+        psd.create_group([first, "x"], name="group")  # type: ignore[list-item]
+    assert list(psd) == [first]
+    assert first.parent is psd
+
+    with pytest.raises(ValueError, match="Opacity must be in range"):
+        psd.create_group([first], name="group", opacity=999)
+    assert list(psd) == [first]
+    assert first.parent is psd
+
+    with pytest.raises(ValueError, match="not a valid BlendMode"):
+        psd.create_group(
+            [first],
+            name="group",
+            blend_mode="bogus",  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+    assert first.parent is psd
+
+
+def test_create_group_with_a_reference_loop_adds_nothing() -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    outer = psd.create_group(name="outer")
+    inner = outer.create_group(name="inner")
+
+    with pytest.raises(ValueError, match="reference loop"):
+        inner.create_group([outer])
+    assert list(inner) == []
+    assert list(psd) == [outer]
 
 
 @pytest.mark.parametrize("index, position", [(10**30, 1), (-(10**30), 0)])
@@ -2044,11 +2138,11 @@ def test_reparenting_a_group_invalidates_the_subtree_it_carries(how: str) -> Non
 
 
 @pytest.mark.parametrize("nested", [False, True])
-def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> None:
-    """A vector-mask-only shape's box is scaled by its *document's* size.
+def test_copying_a_shape_to_another_document_keeps_its_bbox(nested: bool) -> None:
+    """A vector-mask-only shape's box is read from its path and *document's* size.
 
-    The source's shape keeps its box; the copy, also when nested inside a
-    copied group, is scaled by the destination canvas.
+    The copy, also when nested inside a copied group, keeps its pixel box on a
+    canvas of another size.
     """
     source = PSDImage.open(full_name("vector-mask.psd"))
     target = PSDImage.open(full_name("note.psd"))
@@ -2067,7 +2161,7 @@ def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> 
     if nested:
         copy = copy[0]
 
-    assert copy.bbox == (35, 85, 159, 166)
+    assert copy.bbox == (12, 42, 53, 83)
     assert shape.bbox == (12, 42, 53, 83)
 
 
