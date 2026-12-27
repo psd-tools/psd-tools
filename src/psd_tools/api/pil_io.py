@@ -82,6 +82,11 @@ def get_pil_depth(pil_mode: str) -> int:
     }.get(pil_mode, 8)
 
 
+def has_alpha_band(image: Image.Image) -> bool:
+    """Whether a PIL image has an alpha band. The ``"A"`` of ``"LAB"`` is a*."""
+    return image.mode != "LAB" and "A" in image.getbands()
+
+
 def encode_matted_channels(image: Image.Image) -> list[bytes]:
     """Pack an 8-bit ``RGBA`` or ``LA`` image as merged preview planes.
 
@@ -97,6 +102,18 @@ def encode_matted_channels(image: Image.Image) -> list[bytes]:
         for band in bands
     ]
     return [*planes, alpha.tobytes()]
+
+
+def narrow_16bit(image: Image.Image) -> Image.Image:
+    """Scale a 16-bit grayscale image to ``"L"``; return other images as they are.
+
+    ``convert()`` alone clips ``"I;16"`` values at 255 instead of scaling them.
+    A transparent color of the image is dropped. It is a 16-bit value and would
+    match other pixels after the scaling.
+    """
+    if not image.mode.startswith("I;16"):
+        return image
+    return Image.fromarray((np.asarray(image) >> 8).astype(np.uint8))
 
 
 def encode_channel(band: Image.Image, depth: Literal[1, 8, 16, 32]) -> bytes:
@@ -733,7 +750,7 @@ def _apply_icc(image: Image.Image, icc_profile: bytes) -> Image.Image:
 
         working_image = (
             image
-            if "A" not in image.mode
+            if not has_alpha_band(image)
             else image.convert(image.mode.replace("A", ""))
         )
 

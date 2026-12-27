@@ -1266,8 +1266,11 @@ class ChannelMixer(AdjustmentLayer):
     """
 
     _kind = "channelmixer"
-    _rendered = False
     _color_modes = (ColorMode.CMYK, ColorMode.RGB)
+
+    def _drawable(self) -> bool:
+        rows = 1 if self.monochrome else ColorMode.channels(self._psd.color_mode)
+        return super()._drawable() and len(self.coefficients or ()) >= rows
 
     @property
     def monochrome(self) -> bool | None:

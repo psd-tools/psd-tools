@@ -3,11 +3,13 @@ import os
 import zlib
 
 import pytest
+from PIL import Image, ImageCms
 
 from psd_tools.api import pil_io, utils
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.compression import decompress_row_peak_bytes
-from psd_tools.constants import ColorMode, Compression
+from psd_tools.constants import ColorMode, Compression, Resource
+from psd_tools.psd.image_resources import ImageResource
 from psd_tools.psd.patterns import Pattern
 
 from ..utils import TEST_ROOT, full_name
@@ -144,6 +146,19 @@ def test_apply_icc_profile() -> None:
     assert no_icc.getextrema() != with_icc.getextrema()
 
 
+def test_apply_icc_profile_of_a_lab_document() -> None:
+    psd = PSDImage.open(full_name("colormodes/4x4_8bit_lab.psd"))
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB"))
+    psd.image_resources[Resource.ICC_PROFILE] = ImageResource(
+        key=Resource.ICC_PROFILE, data=profile.tobytes()
+    )
+    no_icc = psd.topil(apply_icc=False)
+    with_icc = psd.topil(apply_icc=True)
+    assert no_icc is not None and no_icc.mode == "LAB"
+    assert with_icc is not None and with_icc.mode == "RGB"
+    assert with_icc.tobytes() == no_icc.convert("RGB").tobytes()
+
+
 def test_a_pattern_is_charged_the_decode_depth_when_the_depths_disagree() -> None:
     pattern = _pattern_with_declared_size(8)
     for c in pattern.data.channels:
@@ -160,3 +175,17 @@ def test_a_pattern_is_charged_the_decode_depth_when_the_depths_disagree() -> Non
 def test_an_unsupported_depth_does_not_hide_the_conversion_transient() -> None:
     sixteen = pil_io._pattern_peak_bytes(8, 8, 1, 16, 1)
     assert pil_io._pattern_peak_bytes(8, 8, 1, 17, 1) >= sixteen
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_composite_of_a_lab_document_with_a_profile_keeps_alpha(force: bool) -> None:
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.new("LAB", (2, 2))
+    psd.create_pixel_layer(Image.new("RGBA", (2, 2), (255, 0, 0, 128)))
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB"))
+    psd.image_resources[Resource.ICC_PROFILE] = ImageResource(
+        key=Resource.ICC_PROFILE, data=profile.tobytes()
+    )
+    image = psd.composite(ignore_preview=True, force=force)
+    assert image.mode == "RGBA"
+    assert image.getchannel("A").getextrema() == (128, 128)

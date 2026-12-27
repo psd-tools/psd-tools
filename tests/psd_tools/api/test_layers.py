@@ -2,7 +2,7 @@ import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -532,7 +532,7 @@ def test_pixel_layer_frompil(mode: str) -> None:
 
     image = original_image.convert(psdimage.pil_mode)
     # Alpha-bearing modes automatically gain a mask channel.
-    has_alpha = "A" in original_image.getbands()
+    has_alpha = original_image.has_transparency_data  # False for LAB (a*)
     expected_channels = (
         get_pil_channels(image.mode.rstrip("A")) + 1 + (1 if has_alpha else 0)
     )
@@ -565,6 +565,50 @@ def test_create_mask() -> None:
     assert mask_pil.tobytes() == mask_img.tobytes()
 
 
+@pytest.mark.parametrize("depth", [8, 16, 32])
+@pytest.mark.parametrize("mode", ["I;16", "I;16B", "I;16N"])
+def test_pil_16bit_grayscale_is_scaled(mode: str, depth: Literal[8, 16, 32]) -> None:
+    values = np.array([[0, 300, 20000, 65535]], dtype=np.uint16)
+    dtype = {"I;16": "<u2", "I;16B": ">u2", "I;16N": "=u2"}[mode]
+    image = Image.frombytes(mode, (4, 1), values.astype(dtype).tobytes())
+    expected = (values >> 8).tolist()
+
+    psd = PSDImage.new("L", (4, 1), depth=depth)
+    layer = psd.create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == expected
+
+    mask = layer.create_mask(image)
+    stored = mask.topil()
+    assert stored is not None
+    assert np.array(stored).tolist() == expected
+
+    layer.update_mask(Image.new("L", (4, 1)))
+    updated = layer.update_mask(image).topil()
+    assert updated is not None
+    assert np.array(updated).tolist() == expected
+
+
+@pytest.mark.parametrize("key", [0, 78, 300])
+@pytest.mark.parametrize("mode", ["L", "RGB", "RGBA"])
+def test_pil_16bit_transparent_color_hides_no_pixels(mode: str, key: int) -> None:
+    """The key 0 would hide the value 100, and 78 the value 20000."""
+    values = np.array([[0, 100, 20000, 65535]], dtype=np.uint16)
+    file = io.BytesIO()
+    Image.fromarray(values).save(file, "PNG", transparency=key)
+    image = Image.open(file)
+    assert (image.mode, image.info["transparency"]) == ("I;16", key)
+
+    layer = PSDImage.new(mode, (4, 1)).create_pixel_layer(image)
+    assert not layer.has_mask()
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == (values >> 8).tolist()
+    if mode == "RGBA":
+        assert pixels.getchannel("A").getextrema() == (255, 255)
+
+
 def test_create_mask_raises_if_already_has_mask() -> None:
     psdimage = PSDImage.new(mode="RGB", size=(30, 30))
     layer = psdimage.create_pixel_layer(Image.new("RGB", (30, 30)))
@@ -584,6 +628,39 @@ def test_create_mask_uses_alpha_channel() -> None:
     mask_pil = layer.mask.topil()
     assert mask_pil is not None
     assert mask_pil.getpixel((0, 0)) == 64
+
+
+@pytest.mark.parametrize(
+    "mode, color, alpha",
+    [
+        ("LAB", (150, 160, 90), None),
+        ("RGB", (128, 128, 128), None),
+        ("RGBA", (128, 128, 128, 64), 64),
+    ],
+)
+def test_frompil_reads_no_alpha_from_the_a_band_of_lab(
+    mode: str, color: tuple[int, ...], alpha: int | None
+) -> None:
+    """The second band of a "LAB" image is named "A" and is a*, not alpha."""
+    image = Image.new(mode, (2, 2), color)
+    layer = PSDImage.new("LAB", (2, 2)).create_pixel_layer(image)
+
+    shape = layer.numpy("shape")
+    assert shape is not None and (shape == 1.0).all()
+    assert layer.has_mask() == (alpha is not None)
+    if alpha is not None:
+        assert layer.mask is not None
+        mask = layer.mask.topil()
+        assert mask is not None and mask.getextrema() == (alpha, alpha)
+
+
+def test_a_lab_image_gives_its_lightness_as_a_mask() -> None:
+    image = Image.new("LAB", (2, 2), (150, 160, 90))
+    layer = PSDImage.new("RGB", (2, 2)).create_pixel_layer(image)
+    assert not layer.has_mask()
+
+    mask = layer.create_mask(image).topil()
+    assert mask is not None and mask.getextrema() == (150, 150)
 
 
 def test_frompil_auto_mask_from_rgba() -> None:
@@ -2061,11 +2138,11 @@ def test_reparenting_a_group_invalidates_the_subtree_it_carries(how: str) -> Non
 
 
 @pytest.mark.parametrize("nested", [False, True])
-def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> None:
-    """A vector-mask-only shape's box is scaled by its *document's* size.
+def test_copying_a_shape_to_another_document_keeps_its_bbox(nested: bool) -> None:
+    """A vector-mask-only shape's box is read from its path and *document's* size.
 
-    The source's shape keeps its box; the copy, also when nested inside a
-    copied group, is scaled by the destination canvas.
+    The copy, also when nested inside a copied group, keeps its pixel box on a
+    canvas of another size.
     """
     source = PSDImage.open(full_name("vector-mask.psd"))
     target = PSDImage.open(full_name("note.psd"))
@@ -2084,7 +2161,7 @@ def test_copying_a_shape_to_another_document_rescales_its_bbox(nested: bool) -> 
     if nested:
         copy = copy[0]
 
-    assert copy.bbox == (35, 85, 159, 166)
+    assert copy.bbox == (12, 42, 53, 83)
     assert shape.bbox == (12, 42, 53, 83)
 
 

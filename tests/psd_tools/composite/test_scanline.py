@@ -269,6 +269,55 @@ def test_a_crowded_pixel_is_sampled() -> None:
         assert coverage != pytest.approx(expected, abs=1e-6), "nothing was sampled"
 
 
+def test_thin_strips_in_one_pixel_keep_their_area() -> None:
+    """A pixel with many edges is still exact if few of them share a height.
+
+    The strips lie on the middles of equal slabs. A pixel that is read only
+    there is either full of strips or empty.
+    """
+    for count in (8, 64, 1000):
+        for turn in (1, -1):
+            strips = [
+                _rectangle(0.1, (j + 0.49) / count, 0.9, (j + 0.51) / count)[:: turn**j]
+                for j in range(count)
+            ]
+            coverage = scanline.fill_coverage(strips, 1, 1)
+            assert coverage[0, 0] == pytest.approx(0.016, abs=1e-6)
+
+
+def test_a_grid_of_shapes_in_one_pixel_keeps_its_area() -> None:
+    """A regular pattern has no height in common with the ones that are read."""
+    side = (np.arange(32) + 0.1) / 32
+    squares = [_rectangle(x, y, x + 0.7 / 32, y + 0.7 / 32) for x in side for y in side]
+    # Wound alike, the mean winding tells the area.
+    alike = scanline.fill_coverage(squares, 1, 1)
+    assert alike[0, 0] == pytest.approx(0.49, abs=1e-6)
+    in_turn = [s[:: (-1) ** (i + i // 32)] for i, s in enumerate(squares)]
+    coverage = scanline.fill_coverage(in_turn, 1, 1)
+    assert coverage[0, 0] == pytest.approx(0.49, abs=0.005)
+
+
+def test_crossings_are_looked_for_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pairs of many pixels are not all held at once."""
+    pairs: list[int] = []
+    crossings = scanline._crossings
+
+    def spy(q0: np.ndarray, q1: np.ndarray, later: np.ndarray) -> np.ndarray:
+        pairs.append(int(later.sum()))
+        return crossings(q0, q1, later)
+
+    monkeypatch.setattr(scanline, "_crossings", spy)
+    corner = np.arange(100)[:, None, None] * [1, 0]
+    contours = corner + np.random.default_rng(858).uniform(0, 1, (100, 40, 2))
+    whole = scanline.fill_coverage(list(contours), 100, 1)
+    monkeypatch.setattr(scanline, "_BAND_PIECES", max(pairs) // 10)
+    pairs.clear()
+    assert scanline.fill_coverage(list(contours), 100, 1) == pytest.approx(
+        whole, abs=1e-6
+    )
+    assert max(pairs) <= scanline._BAND_PIECES
+
+
 def test_only_a_pixel_that_needs_it_is_read_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

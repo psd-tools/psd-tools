@@ -758,10 +758,12 @@ class Layer(LayerProtocol):
         channel at ``layer._psd.depth`` like any other. Writing one at a fixed
         8 bits would give a 16-bit document half the rows it asked for (#867).
         """
+        if image.mode == "LAB":
+            image = image.getchannel("L")  # "A" here is a*, not alpha
         if "A" in image.getbands():
             mask_pixels = image.getchannel("A")
         else:
-            mask_pixels = image.convert("L")
+            mask_pixels = pil_io.narrow_16bit(image).convert("L")
 
         width, height = mask_pixels.size
         depth = cast(Literal[1, 8, 16, 32], self._psd.low_level.header.depth)
@@ -1642,8 +1644,9 @@ class Layer(LayerProtocol):
         :raises ValueError: If ``group`` is a removed group or in a Bitmap,
             Indexed or Multichannel document, which cannot hold layers; an
             :py:class:`~psd_tools.api.layers.Artboard` is not going to the
-            document root; or the layer cannot be converted to the
-            destination's colour mode.
+            document root; the layer cannot be converted to the
+            destination's colour mode; or a vector path is too far outside the
+            destination's canvas to be stored.
         :raises IndexError: If ``index`` is out of range.
         :return: The inserted copy.
         """
@@ -1665,6 +1668,7 @@ class Layer(LayerProtocol):
         for source, target in zip(sources, copies, strict=False):
             if (converted := source._reencode(group)) is not None:
                 target._apply_reencoded(converted)
+            target._rescale_vectors(self._psd.size, group._psd.size)
         seed_resource = _issue_layer_ids(group._psd, group._psd.descendants(), copies)
         transfer = ResourceTransfer(group._psd)
         for node in copies:
@@ -1720,40 +1724,72 @@ class Layer(LayerProtocol):
         record.top += dy
         record.bottom += dy
 
-    def _plan_vector_shift(
-        self, dx: int, dy: int
-    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
-        """Compute every knot's new position without writing, or raise ``ValueError``."""
-        plan: list[tuple[Knot, str, tuple[float, float]]] = []
-        unmoved: set[str] = set()
+    def _vector_knots(self) -> Iterator[Knot]:
+        """Yield each knot of the vector mask once."""
         seen: set[int] = set()
         for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
             setting = self.tagged_blocks.get_data(key)
             if setting is None or setting.path is None:
                 continue
             for subpath in setting.path:
-                if isinstance(subpath, ClipboardRecord):
-                    unmoved.add("a clipboard path record")
                 if not isinstance(subpath, Subpath):
                     continue
                 for knot in subpath:
-                    if id(knot) in seen:
-                        continue
-                    seen.add(id(knot))
-                    for point in ("preceding", "anchor", "leaving"):
-                        y, x = getattr(knot, point)
-                        try:
-                            y += dy / self._psd.height
-                            x += dx / self._psd.width
-                        except OverflowError:
-                            y = x = _MAX_KNOT
-                        if not (
-                            -_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT
-                        ):
-                            raise ValueError(
-                                "offset moves a vector path outside the range the file can store"
-                            )
-                        plan.append((knot, point, (y, x)))
+                    if id(knot) not in seen:
+                        seen.add(id(knot))
+                        yield knot
+
+    def _rescale_vectors(self, source: tuple[int, int], dest: tuple[int, int]) -> None:
+        """Keep the vector mask's pixel position when the canvas size changes.
+
+        Knots are stored as fractions of the canvas, unlike every other coordinate.
+        """
+        if source == dest:
+            return
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                warnings.warn(
+                    f"Layer {self.name!r} holds a clipboard path record, "
+                    "which is not rescaled to the new canvas",
+                    stacklevel=3,  # the caller of copy_to()
+                )
+                break
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                y, x = y * source[1] / dest[1], x * source[0] / dest[0]
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "a vector path is too far outside the destination's canvas to be stored"
+                    )
+                setattr(knot, point, (y, x))
+
+    def _plan_vector_shift(
+        self, dx: int, dy: int
+    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
+        """Compute every knot's new position without writing, or raise ``ValueError``."""
+        plan: list[tuple[Knot, str, tuple[float, float]]] = []
+        unmoved: set[str] = set()
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                unmoved.add("a clipboard path record")
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                try:
+                    y += dy / self._psd.height
+                    x += dx / self._psd.width
+                except OverflowError:
+                    y = x = _MAX_KNOT
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "offset moves a vector path outside the range the file can store"
+                    )
+                plan.append((knot, point, (y, x)))
         return plan, unmoved
 
     def _translate_data(self, dx: int, dy: int, *, stacklevel: int) -> None:
@@ -3226,6 +3262,8 @@ class PixelLayer(Layer):
             raise ValueError("Parent cannot be None")
         _check_holds_layers(parent._psd)
 
+        image = pil_io.narrow_16bit(image)
+
         # Materialize keyed or palette transparency for the mask. Only a mode
         # with alpha takes its colors from the RGBA image: converting L to CMYK
         # through RGBA moves black ink into C, M and Y.
@@ -3259,7 +3297,7 @@ class PixelLayer(Layer):
         # NOT preserved in the converted image (e.g. RGB-mode PSD with RGBA
         # input). For alpha-capable PSD modes (RGBA, LA) the alpha is already
         # stored as the transparency channel, so no extra mask is needed.
-        if "A" in original_image.getbands() and "A" not in image.getbands():
+        if pil_io.has_alpha_band(original_image) and not pil_io.has_alpha_band(image):
             self.create_mask(
                 original_image, top=top, left=left, compression=compression
             )
@@ -3286,10 +3324,10 @@ class PixelLayer(Layer):
         """
         compression = _compression_for(compression, depth)
 
-        # `getbands()` rather than `has_transparency_data`, which is also true
+        # `has_alpha_band()` rather than `has_transparency_data`, which is also true
         # of a "P" image carrying an `info["transparency"]` key -- there is no
         # "A" band to index on one of those, so the lookup below raised.
-        if "A" in image.getbands():
+        if pil_io.has_alpha_band(image):
             transparency = pil_io.encode_channel(
                 image.getchannel(image.getbands().index("A")), depth
             )

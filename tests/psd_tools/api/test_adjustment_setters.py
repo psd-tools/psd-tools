@@ -1553,17 +1553,17 @@ def test_an_invalid_channel_mixer_value_leaves_the_document_unchanged(
     assert not psd.is_updated()
 
 
-def test_a_channel_mixer_edit_counts_as_an_edit_but_keeps_the_stored_preview() -> None:
+def test_a_channel_mixer_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
     psd = _open()
     layer = _at(psd, _CHANNEL_MIXER)
     layer.coefficients = layer.coefficients
     layer.monochrome = layer.monochrome
     assert psd.revision == 0
-    revision = psd.revision
+    assert not psd.is_updated()
     layer.monochrome = True
     layer.coefficients = [[1] * 5] * 4
-    assert psd.revision == revision + 2
-    assert not psd.is_updated()
+    assert psd.revision == 2
+    assert psd.is_updated()
 
 
 def test_a_block_without_a_matrix_tail_reads_one_row_and_keeps_that_shape() -> None:
@@ -1575,6 +1575,18 @@ def test_a_block_without_a_matrix_tail_reads_one_row_and_keeps_that_shape() -> N
     assert layer._data.unknown == b""
     with pytest.raises(ValueError):
         layer.coefficients = [[1, 2, 3, 4, 5]] * 4
+
+
+def test_a_mixer_that_lacks_rows_keeps_the_stored_preview() -> None:
+    psd = _open()
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer._data.unknown = b""
+    layer.coefficients = [[1, 2, 3, 4, 5]]
+    assert psd.revision == 1
+    assert not psd.is_updated()
+    # Monochrome needs the first row only, so it can be drawn.
+    layer.monochrome = True
+    assert psd.is_updated()
 
 
 def test_bytes_past_the_matrix_survive_a_write() -> None:
