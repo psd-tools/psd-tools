@@ -13,6 +13,12 @@ Added
 - Rendering: ``composite()`` draws ``ChannelMixer`` adjustments in RGB and
   CMYK. (#1294)
 
+Fixed
+~~~~~
+
+- API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
+  and macOS, and prefers it over ``relPath``. (#1406)
+
 1.29.0 (2026-12-25)
 -------------------
 

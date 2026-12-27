@@ -127,7 +127,7 @@ class _DescriptorMixin(DictElement):
             p.text("(...)")
             return
 
-        prefix = "{cls}({name}){{".format(
+        prefix = "{cls}({name!r}){{".format(
             cls=self.__class__.__name__,
             name=getattr(self.classID, "name", self.classID),
         )
