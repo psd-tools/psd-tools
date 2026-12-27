@@ -103,10 +103,12 @@ def narrow_16bit(image: Image.Image) -> Image.Image:
     """Scale a 16-bit grayscale image to ``"L"``; return other images as they are.
 
     ``convert()`` alone clips ``"I;16"`` values at 255 instead of scaling them.
+    A transparent color of the image is dropped. It is a 16-bit value and would
+    match other pixels after the scaling.
     """
     if not image.mode.startswith("I;16"):
         return image
-    return image.convert("I").point(lambda x: x * (1.0 / 256.0)).convert("L")
+    return Image.fromarray((np.asarray(image) >> 8).astype(np.uint8))
 
 
 def encode_channel(band: Image.Image, depth: Literal[1, 8, 16, 32]) -> bytes:
