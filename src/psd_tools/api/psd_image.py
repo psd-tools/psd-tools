@@ -189,7 +189,9 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             is used both as the initial image data fill and as the
             :py:attr:`~PSDImage.background_color` compositing backdrop
             when saving. In an indexed document it is an index into the
-            palette.
+            palette. With transparency, in RGB and grayscale documents, it is
+            stored composited over white, as in :py:meth:`frompil` and
+            :py:meth:`fromarray`.
         :param depth: Bit depth, or ``None`` to select 1 for mode ``"1"`` and
             8 otherwise. Mode ``"1"`` accepts only 1, ``"P"`` only 8; every
             other mode accepts 8, 16 or 32.

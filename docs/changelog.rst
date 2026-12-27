@@ -10,8 +10,9 @@ The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 Fixed
 ~~~~~
 
-- API: ``PSDImage.new()`` stores a translucent color composited over white, as
-  ``frompil()`` does. ``topil()`` and ``numpy()`` returned wrong colors. (#1415)
+- API: ``PSDImage.new()`` stores a translucent color of an RGB or grayscale
+  document composited over white, as ``frompil()`` does. ``topil()`` and
+  ``numpy()`` returned wrong colors. (#1415)
 
 1.29.0 (2026-12-25)
 -------------------

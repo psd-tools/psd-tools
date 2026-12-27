@@ -184,13 +184,23 @@ def test_layerless_unnamed_extra_channels_survive_first_layer() -> None:
 @pytest.mark.parametrize("depth", [8, 16, 32])
 @pytest.mark.parametrize(
     "mode, color",
-    [("RGBA", (1.0, 0.0, 0.0, 0.5)), ("LA", (0.0, 0.5))],
+    [
+        ("RGBA", (1.0, 0.0, 0.0, 0.5)),
+        ("RGBA", (1.0, 0.0, 0.0, 0.0)),
+        ("LA", (0.0, 0.5)),
+    ],
 )
 def test_new_stores_a_translucent_color_over_white(
     mode: str, color: tuple[float, ...], depth: Literal[8, 16, 32]
 ) -> None:
     psd = PSDImage.new(mode, (2, 2), color=color, depth=depth)
     np.testing.assert_allclose(psd.numpy()[0, 0], color, atol=2 / 255)
+
+
+@pytest.mark.parametrize("color", [(255, 0, 0), (255, 0, 0, 128, 0)])
+def test_new_rejects_a_wrong_number_of_values(color: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="Invalid color"):
+        PSDImage.new("RGBA", (2, 2), color=color)
 
 
 def test_lab_scalar_background_widens_to_neutral_chroma_on_save() -> None:
