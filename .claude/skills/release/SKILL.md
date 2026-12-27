@@ -106,15 +106,27 @@ Do not close the milestone here. `auto-tag.yml` closes it after the merge (see S
 
 ## Step 2 — Draft changelog entry
 
-Collect the `## Changelog` section of every PR merged since the last tag, substituting that
-tag's commit timestamp from `git log -1 --format=%cI <LAST_TAG>`:
+Collect the `## Changelog` section of every PR merged since the previous release was
+collected. That time is the `Changelog-Cutoff` trailer of the previous release commit:
+
+```bash
+git log <LAST_TAG> -1 --grep='^Changelog-Cutoff: ' \
+  --format='%(trailers:key=Changelog-Cutoff,valueonly)'
+```
+
+The tag is too late a bound: a PR merged while the release PR was open is under the tag but
+not in its entry. If no commit has the trailer, use `git log -1 --format=%cI <LAST_TAG>`.
+
+Run `date -u +%Y-%m-%dT%H:%M:%SZ` and store it as **CUTOFF** for Step 4, then list the PRs,
+substituting the previous time:
 
 ```bash
 gh pr list --state merged --base main --limit 1000 \
   --search "merged:>YYYY-MM-DDTHH:MM:SS+HH:MM" \
   --json number,title,body \
   --jq 'sort_by(.number)[]
-    | ("\n" + (.body // "") | gsub("\r"; "") | gsub("(?s)<!--.*?-->"; "")
+    | ("\n" + (.body // "") | gsub("\r"; "")
+       | gsub("(?ms)^```.*?^```"; "") | gsub("(?ms)^<!--.*?-->"; "")
        | split("\n## ") | map(select(test("^Changelog[ \t]*(\n|$)"))) | first // "" | sub("^Changelog\\s*"; "") | sub("\\s+$"; "")) as $s
     | "=== #\(.number) \(.title)\n\(if $s == "" then "(no section)" else $s end)"'
 ```
@@ -125,7 +137,7 @@ For a PR marked `(no section)`, decide from its title, body and diff whether use
 see a change, and list those PRs with the draft. Check each `none` against the title the same
 way.
 
-Draft the entry from these sections, plus any `(unreleased)` section already in
+Skip a PR that an earlier release section already lists. Draft the entry from these sections, plus any `(unreleased)` section already in
 `docs/changelog.rst`, by the rules in the **Changelog** section of the repo-root `AGENTS.md`:
 
 - Merge entries about the same topic into one.
@@ -182,11 +194,12 @@ Then stage both changed files and commit:
 
 ```bash
 git add docs/changelog.rst src/psd_tools/version.py
-git commit -m "docs: release vVERSION"
+git commit -m "docs: release vVERSION" -m "Changelog-Cutoff: CUTOFF"
 git push -u origin release/vVERSION
 ```
 
-Replace `VERSION` with the actual version string (e.g. `1.15.0`).
+Replace `VERSION` with the actual version string (e.g. `1.15.0`), and `CUTOFF` with the time
+from Step 2.
 
 ## Step 5 — Open a pull request
 
