@@ -1266,7 +1266,6 @@ class ChannelMixer(AdjustmentLayer):
     """
 
     _kind = "channelmixer"
-    _rendered = False
     _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property

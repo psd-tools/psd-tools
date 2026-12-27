@@ -14,6 +14,7 @@ from psd_tools.composite.adjustments import (
     _legacy_brightnesscontrast_lut,
     _parse_device_link,
     apply_blackandwhite,
+    apply_channelmixer,
     apply_colorlookup,
     apply_curves,
     apply_exposure,
@@ -213,6 +214,82 @@ def test_blackandwhite_leaves_other_color_modes_alone(
     assert isinstance(layer, adjustments.BlackAndWhite)
     image = np.full((2, 2, ColorMode.channels(colormode)), 0.5, dtype=np.float32)
     assert apply_blackandwhite(image, colormode, layer) is image
+
+
+# Channel Mixer
+@pytest.mark.parametrize("colormode", ["rgb", "cmyk"])
+def test_channelmixer_composite_matches_the_stored_preview(colormode: str) -> None:
+    psd = PSDImage.open(full_name(f"adjustments/channelmixer_{colormode}.psd"))
+    composite_error(psd, STRICT, force=True)
+
+
+def _channelmixer(
+    colormode: str, coefficients: list[list[int]], monochrome: bool = False
+) -> adjustments.ChannelMixer:
+    psd = PSDImage.open(full_name(f"adjustments/channelmixer_{colormode}.psd"))
+    layer = next(x for x in psd if isinstance(x, adjustments.ChannelMixer))
+    layer.coefficients = coefficients
+    layer.monochrome = monochrome
+    return layer
+
+
+def test_channelmixer_rows_are_output_channels() -> None:
+    layer = _channelmixer(
+        "rgb", [[0, 50, 0, 0, 10], [0, 0, 100, 0, 0], [100, 100, 100, 0, -50], [0] * 5]
+    )
+    image = np.array([[[0.2, 0.4, 0.6]]], dtype=np.float32)
+    out = apply_channelmixer(image, ColorMode.RGB, layer)
+    assert out[0, 0] == pytest.approx([0.3, 0.6, 0.7], abs=1e-6)
+
+
+def test_channelmixer_mixes_ink_in_cmyk() -> None:
+    layer = _channelmixer(
+        "cmyk",
+        [[0, 50, 0, 0, 10], [0, 0, 100, 0, 0], [0, 0, 0, 100, 0], [100, 0, 0, 0, 0]],
+    )
+    ink = np.array([[[0.2, 0.4, 0.6, 0.8]]], dtype=np.float32)
+    out = 1 - apply_channelmixer(1 - ink, ColorMode.CMYK, layer)
+    assert out[0, 0] == pytest.approx([0.3, 0.6, 0.8, 0.2], abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("colormode", "expected"),
+    [("rgb", [0.35, 0.35, 0.35]), ("cmyk", [0.0, 0.0, 0.0, 0.35])],
+)
+def test_channelmixer_monochrome_reads_the_first_row(
+    colormode: str, expected: list[float]
+) -> None:
+    layer = _channelmixer(
+        colormode, [[50, 25, 0, 0, 15], *[[100] * 5] * 3], monochrome=True
+    )
+    values = np.array([[[0.2, 0.4, 0.6, 0.8][: len(expected)]]], dtype=np.float32)
+    if colormode == "cmyk":
+        out = 1 - apply_channelmixer(1 - values, ColorMode.CMYK, layer)
+    else:
+        out = apply_channelmixer(values, ColorMode.RGB, layer)
+    assert out[0, 0] == pytest.approx(expected, abs=1e-6)
+
+
+def test_channelmixer_limits_each_output_channel() -> None:
+    layer = _channelmixer(
+        "rgb", [[200, 0, 0, 0, 0], [0, -200, 0, 0, 100], [0, 0, 100, 0, 0], [0] * 5]
+    )
+    image = np.array([[[0.8, 0.9, 0.6]]], dtype=np.float32)
+    out = apply_channelmixer(image, ColorMode.RGB, layer)
+    assert out[0, 0] == pytest.approx([1.0, 0.0, 0.6], abs=1e-6)
+
+
+def test_channelmixer_keeps_alpha() -> None:
+    layer = _channelmixer("rgb", [[0, 0, 0, 0, 100]] * 4)
+    image = np.full((1, 1, 4), 0.25, dtype=np.float32)
+    out = apply_channelmixer(image, ColorMode.RGB, layer)
+    assert out[0, 0].tolist() == [1.0, 1.0, 1.0, 0.25]
+
+
+def test_channelmixer_leaves_grayscale_alone() -> None:
+    layer = _channelmixer("rgb", [[0] * 5] * 4)
+    image = np.full((2, 2, 1), 0.5, dtype=np.float32)
+    assert apply_channelmixer(image, ColorMode.GRAYSCALE, layer) is image
 
 
 # Exposure
