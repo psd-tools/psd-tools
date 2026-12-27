@@ -3,7 +3,7 @@ import os
 import zlib
 
 import pytest
-from PIL import ImageCms
+from PIL import Image, ImageCms
 
 from psd_tools.api import pil_io, utils
 from psd_tools.api.psd_image import PSDImage
@@ -175,3 +175,17 @@ def test_a_pattern_is_charged_the_decode_depth_when_the_depths_disagree() -> Non
 def test_an_unsupported_depth_does_not_hide_the_conversion_transient() -> None:
     sixteen = pil_io._pattern_peak_bytes(8, 8, 1, 16, 1)
     assert pil_io._pattern_peak_bytes(8, 8, 1, 17, 1) >= sixteen
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_composite_of_a_lab_document_with_a_profile_keeps_alpha(force: bool) -> None:
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.new("LAB", (2, 2))
+    psd.create_pixel_layer(Image.new("RGBA", (2, 2), (255, 0, 0, 128)))
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("LAB"))
+    psd.image_resources[Resource.ICC_PROFILE] = ImageResource(
+        key=Resource.ICC_PROFILE, data=profile.tobytes()
+    )
+    image = psd.composite(ignore_preview=True, force=force)
+    assert image.mode == "RGBA"
+    assert image.getchannel("A").getextrema() == (128, 128)
