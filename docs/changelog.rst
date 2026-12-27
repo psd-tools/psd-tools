@@ -12,7 +12,7 @@ Fixed
 
 - API: ``create_pixel_layer()`` in a Lab document and a mask made from a ``"LAB"``
   image no longer take the a* band as alpha. (#1414)
-- API: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
+- Rendering: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
   document with an ICC profile. (#740, #1414)
 
 1.29.0 (2026-12-25)
