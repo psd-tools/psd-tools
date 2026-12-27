@@ -122,7 +122,7 @@ substituting the previous time:
 
 ```bash
 gh pr list --state merged --base main --limit 1000 \
-  --search "merged:>YYYY-MM-DDTHH:MM:SS+HH:MM" \
+  --search "merged:>=YYYY-MM-DDTHH:MM:SS+HH:MM" \
   --json number,title,body \
   --jq 'sort_by(.number)[]
     | ("\n" + (.body // "") | gsub("\r"; "")
@@ -137,8 +137,10 @@ For a PR marked `(no section)`, decide from its title, body and diff whether use
 see a change, and list those PRs with the draft. Check each `none` against the title the same
 way.
 
-Skip a PR that an earlier release section already lists. Draft the entry from these sections, plus any `(unreleased)` section already in
-`docs/changelog.rst`, by the rules in the **Changelog** section of the repo-root `AGENTS.md`:
+The bound is inclusive so that no PR falls between two releases. Skip a PR that an earlier
+release section already lists. Draft the entry from these sections, plus any `(unreleased)`
+section already in `docs/changelog.rst`, by the rules in the **Changelog** section of the
+repo-root `AGENTS.md`:
 
 - Merge entries about the same topic into one.
 - Fold fixes to features that are new in this release into the feature's entry.

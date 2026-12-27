@@ -117,15 +117,24 @@ must be configured:
    - ``v1.2.3a1``, ``v1.2.3b1``, ``v1.2.3rc1`` — pre-releases (alpha, beta, release candidate)
    - ``v1.2.3.post1`` — post-release
 
-2. **Update the changelog**: Summarize the ``## Changelog`` sections of the pull
-   requests merged since the last tag in ``docs/changelog.rst``, under the new
-   version heading. Feature pull requests do not edit that file.
+2. **Update the changelog**: Summarize in ``docs/changelog.rst``, under the new
+   version heading, the ``## Changelog`` sections of the pull requests merged at
+   or after the previous ``Changelog-Cutoff``. This command prints it; if it
+   prints nothing, use the date of the last tag::
+
+       git log <last tag> -1 --grep='^Changelog-Cutoff: ' \
+         --format='%(trailers:key=Changelog-Cutoff,valueonly)'
+
+   Note the UTC time at which you list the pull requests; it is the next cutoff.
+   Feature pull requests do not edit the changelog.
 
 3. **Create a release PR**: Create a branch named ``release/<version>``,
    where ``<version>`` is one of the supported version forms listed above
    (e.g. ``release/v1.15.0``, ``release/v1.15.0rc1``, or
    ``release/v1.15.0.post1``), commit the changelog update (and any version
-   bumps), and open a PR against ``main``. Merge it once approved. The branch
+   bumps), and open a PR against ``main``. End the commit message with the
+   trailer ``Changelog-Cutoff: YYYY-MM-DDTHH:MM:SSZ``, set to the time noted in
+   step 2. Merge the PR once approved. The branch
    name is how the auto-tag workflow identifies the version to tag.
 
 4. **Automated tagging and publishing**: Merging the release PR triggers the
