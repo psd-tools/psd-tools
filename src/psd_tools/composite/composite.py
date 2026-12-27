@@ -358,14 +358,12 @@ def composite_pil(
           have an alpha variant, ``"L"`` and ``"RGB"``; there is no ``"1A"``,
           ``"CMYKA"`` or ``"LABA"`` to return it in. For the rest it is offered
           to :py:func:`psd_tools.api.pil_io.post_process` instead, which
-          carries it for CMYK by converting to RGB first when an ICC profile is
+          carries it for CMYK and Lab by converting to RGB first when an ICC profile is
           applied. Bitmap results carry no alpha either way: ``post_process()``
           applies it only to ``"RGB"`` and ``"L"``, and the ICC conversion that
           reaches those for CMYK cannot help here -- little-cms builds no
           transform for a 1-bit image, so ``_apply_icc()`` logs the failure and
-          returns the image still in ``"1"``. Nor do Lab results, for a third
-          reason: a Lab document carrying an ICC profile raises inside
-          ``_apply_icc()`` before reaching that point (#740).
+          returns the image still in ``"1"``.
     """
     UNSUPPORTED_MODES = {
         ColorMode.DUOTONE,
