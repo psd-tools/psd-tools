@@ -12,6 +12,10 @@ Fixed
 
 - API: ``Layer.copy_to()`` keeps the size and position of a shape or vector mask
   when the destination document has a different canvas size. (#1409)
+- API: the layer and group ``create_*()`` methods leave the document unchanged
+  when they reject an argument. (#1407)
+- API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
+  and macOS, and prefers it over ``relPath``. (#1406)
 
 1.29.0 (2026-12-25)
 -------------------
