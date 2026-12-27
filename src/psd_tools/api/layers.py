@@ -2216,6 +2216,7 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
             self._reject_cross_document(pending)
+            self._check_insertion(pending)
         # Checked before the group is added and layers move into it, so a
         # rejected argument leaves the document unchanged.
         checked_opacity = _checked_opacity(opacity)

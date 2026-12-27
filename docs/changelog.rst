@@ -10,10 +10,8 @@ The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 Fixed
 ~~~~~
 
-- API: ``create_pixel_layer()``, ``create_pixel_layer_from_array()`` and
-  ``create_group()`` reject an out-of-range ``opacity`` or unknown
-  ``blend_mode`` before adding anything, so a failed call no longer leaves
-  the new layer or group in the document.
+- API: the layer and group ``create_*()`` methods leave the document unchanged
+  when they reject an argument. (#1407)
 
 1.29.0 (2026-12-25)
 -------------------
