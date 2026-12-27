@@ -84,9 +84,10 @@ Adjustment layers
 -----------------
 
 Brightness/contrast, levels, curves, exposure, hue/saturation, black and white,
-invert, posterize, threshold and color lookup are applied. Other adjustment layers
-are skipped. Black and white approximates its tint and leaves CMYK and grayscale
-unchanged. Color lookup draws from the profile stored with the layer.
+invert, channel mixer, posterize, threshold and color lookup are applied. Other
+adjustment layers are skipped. Black and white approximates its tint and leaves CMYK
+and grayscale unchanged. Channel mixer leaves grayscale unchanged. Color lookup draws
+from the profile stored with the layer.
 
 Dithering
 ---------

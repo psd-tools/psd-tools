@@ -1577,6 +1577,18 @@ def test_a_block_without_a_matrix_tail_reads_one_row_and_keeps_that_shape() -> N
         layer.coefficients = [[1, 2, 3, 4, 5]] * 4
 
 
+def test_a_mixer_that_lacks_rows_keeps_the_stored_preview() -> None:
+    psd = _open()
+    layer = _at(psd, _CHANNEL_MIXER)
+    layer._data.unknown = b""
+    layer.coefficients = [[1, 2, 3, 4, 5]]
+    assert psd.revision == 1
+    assert not psd.is_updated()
+    # Monochrome needs the first row only, so it can be drawn.
+    layer.monochrome = True
+    assert psd.is_updated()
+
+
 def test_bytes_past_the_matrix_survive_a_write() -> None:
     layer = _at(_open(), _CHANNEL_MIXER)
     layer._data.unknown += b"\x01\x02\x03"
