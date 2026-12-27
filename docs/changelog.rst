@@ -12,6 +12,8 @@ Added
 
 - Rendering: ``composite()`` draws ``ChannelMixer`` adjustments in RGB and
   CMYK. (#1294)
+- Rendering: ``composite()`` draws ``SelectiveColor`` adjustments in RGB and
+  CMYK. (#1295)
 
 Fixed
 ~~~~~
