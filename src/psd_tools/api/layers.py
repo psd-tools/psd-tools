@@ -1734,6 +1734,16 @@ class Layer(LayerProtocol):
         """
         if source == dest:
             return
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                warnings.warn(
+                    f"Layer {self.name!r} holds a clipboard path record, "
+                    "which is not rescaled to the new canvas",
+                    stacklevel=3,  # the caller of copy_to()
+                )
+                break
         for knot in self._vector_knots():
             for point in ("preceding", "anchor", "leaving"):
                 y, x = getattr(knot, point)

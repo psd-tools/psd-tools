@@ -10,6 +10,7 @@ from PIL import Image
 from psd_tools.api.layers import Group, Layer, PixelLayer
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.constants import Resource, Tag
+from psd_tools.psd.vector import ClipboardRecord
 
 from ..utils import full_name
 
@@ -294,3 +295,17 @@ def test_copy_refuses_a_vector_path_the_destination_cannot_store() -> None:
         layer.copy_to(dest)
 
     assert len(dest) == 0
+
+
+def test_copying_a_clipboard_path_record_to_another_size_warns() -> None:
+    source = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
+    layer = next(layer for layer in source.descendants() if layer.has_vector_mask())
+    setting = layer.tagged_blocks.get_data(
+        Tag.VECTOR_MASK_SETTING1
+    ) or layer.tagged_blocks.get_data(Tag.VECTOR_MASK_SETTING2)
+    setting.path.append(ClipboardRecord(0, 0, 1, 1, 1))
+    dest = PSDImage.new("RGB", (237, 311))
+
+    with pytest.warns(UserWarning, match="clipboard path record") as record:
+        layer.copy_to(dest)
+    assert record[0].filename == __file__
