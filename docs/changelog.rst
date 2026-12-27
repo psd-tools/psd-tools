@@ -4,8 +4,14 @@ Changelog
 The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 1.29.0 on. See the GitHub release notes for the full list of commits.
 
-1.29.1 (unreleased)
+1.30.0 (unreleased)
 -------------------
+
+Added
+~~~~~
+
+- Rendering: ``composite()`` draws ``ChannelMixer`` adjustments in RGB and
+  CMYK. (#1294)
 
 Fixed
 ~~~~~
