@@ -117,8 +117,9 @@ must be configured:
    - ``v1.2.3a1``, ``v1.2.3b1``, ``v1.2.3rc1`` — pre-releases (alpha, beta, release candidate)
    - ``v1.2.3.post1`` — post-release
 
-2. **Update the changelog**: Review ``git log`` since the last tag and
-   summarize changes in ``docs/changelog.rst`` under the new version heading.
+2. **Update the changelog**: Summarize the ``## Changelog`` sections of the pull
+   requests merged since the last tag in ``docs/changelog.rst``, under the new
+   version heading. Feature pull requests do not edit that file.
 
 3. **Create a release PR**: Create a branch named ``release/<version>``,
    where ``<version>`` is one of the supported version forms listed above
