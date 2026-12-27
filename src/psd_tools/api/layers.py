@@ -176,6 +176,28 @@ def _checked_blend_mode(value: bytes | str | BlendMode) -> BlendMode:
     return BlendMode(value)
 
 
+def _checked_integer(name: str, value: int) -> int:
+    if not isinstance(value, Integral) or isinstance(value, bool):
+        raise TypeError(f"{name} must be an integer, got {type(value).__name__}")
+    return int(value)
+
+
+def _checked_coordinate(name: str, value: int, size: int = 0) -> int:
+    """Return *value* as a storable layer coordinate, or raise.
+
+    Bounds are signed 32-bit integers in the file, so both the coordinate
+    and the far edge (``value + size``) must fit; anything else would only
+    fail when the document is saved.
+    """
+    value = _checked_integer(name, value)
+    if not (-(2**31) <= value <= 2**31 - 1 and -(2**31) <= value + size <= 2**31 - 1):
+        raise ValueError(
+            f"{name} must keep the rectangle within signed 32-bit "
+            f"coordinates, got {name}={value} and size={size}"
+        )
+    return value
+
+
 def _compression_for(compression: Compression, depth: int) -> Compression:
     """Return the codec to store a channel with, given the document's *depth*.
 
@@ -598,7 +620,13 @@ class Layer(LayerProtocol):
     @left.setter
     @_mutates(bbox="up")
     def left(self, value: int) -> None:
-        self._move_by(int(value) - self.left, 0)
+        value = _checked_integer("left", value)
+        # A move beyond _MAX_OFFSET keeps the existing offset/vector-path
+        # error from _translate_data(); a smaller move must still land
+        # inside the storable range, however far earlier moves went.
+        if abs(value - self.left) <= _MAX_OFFSET:
+            _checked_coordinate("left", value, self.width)
+        self._move_by(value - self.left, 0)
 
     @property
     def top(self) -> int:
@@ -612,7 +640,10 @@ class Layer(LayerProtocol):
     @top.setter
     @_mutates(bbox="up")
     def top(self, value: int) -> None:
-        self._move_by(0, int(value) - self.top)
+        value = _checked_integer("top", value)
+        if abs(value - self.top) <= _MAX_OFFSET:
+            _checked_coordinate("top", value, self.height)
+        self._move_by(0, value - self.top)
 
     @property
     def right(self) -> int:
@@ -666,7 +697,12 @@ class Layer(LayerProtocol):
             raise ValueError(
                 f"Offset must be a tuple of 2 integers, got {len(value)} elements"
             )
-        left, top = (int(x) for x in value)
+        left = _checked_integer("left", value[0])
+        top = _checked_integer("top", value[1])
+        if abs(left - self.left) <= _MAX_OFFSET:
+            _checked_coordinate("left", left, self.width)
+        if abs(top - self.top) <= _MAX_OFFSET:
+            _checked_coordinate("top", top, self.height)
         self._move_by(left - self.left, top - self.top)
 
     @property
@@ -887,6 +923,8 @@ class Layer(LayerProtocol):
             top = self.top
         if left is None:
             left = self.left
+        top = _checked_coordinate("top", top, height)
+        left = _checked_coordinate("left", left, width)
 
         mask_data = MaskData(
             top=top,
@@ -1004,8 +1042,14 @@ class Layer(LayerProtocol):
         left: int | None,
     ) -> Mask:
         mask_data = cast(MaskData, self.low_level.mask_data)
-        new_top = top if top is not None else mask_data.top
-        new_left = left if left is not None else mask_data.left
+        # Checked before any field is written, so a rejected coordinate
+        # leaves the existing mask untouched.
+        new_top = _checked_coordinate(
+            "top", top if top is not None else mask_data.top, height
+        )
+        new_left = _checked_coordinate(
+            "left", left if left is not None else mask_data.left, width
+        )
         mask_data.top = new_top
         mask_data.left = new_left
         mask_data.bottom = new_top + height
@@ -1697,8 +1741,11 @@ class Layer(LayerProtocol):
         """
         if not (dx or dy):
             return
-        self._translate_data(dx, dy, stacklevel=stacklevel)
         record = self.low_level
+        if record.left or record.top or record.right or record.bottom:
+            _checked_coordinate("left", record.left + dx, record.right - record.left)
+            _checked_coordinate("top", record.top + dy, record.bottom - record.top)
+        self._translate_data(dx, dy, stacklevel=stacklevel)
         if record.left or record.top or record.right or record.bottom:
             self._shift_record(dx, dy)
         self._invalidate_bbox()
@@ -1800,6 +1847,15 @@ class Layer(LayerProtocol):
             unmoved.add("legacy type data")
         if max(abs(dx), abs(dy)) > _MAX_OFFSET:
             raise ValueError(f"offset must be within +-{_MAX_OFFSET} pixels")
+        mask = self.low_level.mask_data
+        if mask is not None:
+            for prefix, flags in (("", mask.flags), ("real_", mask.real_flags)):
+                sides = [getattr(mask, prefix + side) for side in _SIDES]
+                if any(sides) and not (flags and flags.pos_relative_to_layer):
+                    for side, value in zip(_SIDES, sides, strict=True):
+                        if value is not None:
+                            shift = dx if side in ("left", "right") else dy
+                            _checked_coordinate(side, value + shift)
         if unmoved:
             warnings.warn(
                 f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "
@@ -3372,6 +3428,8 @@ class PixelLayer(Layer):
         *colors* is consumed lazily so only one uncompressed plane is held
         beside the compressed ones.
         """
+        top = _checked_coordinate("top", top, height)
+        left = _checked_coordinate("left", left, width)
         layer_record = LayerRecord(
             top=top,
             left=left,

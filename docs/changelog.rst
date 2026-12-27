@@ -27,6 +27,10 @@ Fixed
   when the destination document has a different canvas size. (#1409)
 - API: the layer and group ``create_*()`` methods leave the document unchanged
   when they reject an argument. (#1407)
+- API: layer and mask ``top``/``left`` coordinates that are not integers or
+  would put a bound outside the signed 32-bit range the file stores are
+  rejected where they are given, instead of failing when the document is
+  saved; a rejected ``update_mask()`` coordinate leaves the mask unchanged.
 - API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
   and macOS, and prefers it over ``relPath``. (#1406)
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a

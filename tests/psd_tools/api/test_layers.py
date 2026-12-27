@@ -1389,6 +1389,60 @@ def test_rejected_create_arguments_leave_the_document_unchanged() -> None:
     assert first.parent is psd
 
 
+def test_rejected_coordinates_leave_the_document_unchanged() -> None:
+    psd = PSDImage.new("RGB", (10, 10), color=1.0)
+    first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
+
+    # Layer bounds are signed 32-bit integers in the file, so a coordinate
+    # outside that range (or a non-integer) must fail here, not at save().
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), top=2**31)
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        # left itself fits, but right = left + width does not.
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), left=2**31 - 1)
+    with pytest.raises(TypeError, match="must be an integer"):
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), left=1.5)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="must be an integer"):
+        psd.create_pixel_layer(Image.new("RGB", (2, 2)), left="5")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="must be an integer"):
+        psd.create_pixel_layer_from_array(
+            np.zeros((2, 2, 3), dtype=np.uint8),
+            top=None,  # type: ignore[arg-type]
+        )
+    assert list(psd) == [first]
+
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        first.create_mask(Image.new("L", (2, 2), 128), top=2**31)
+    assert not first.has_mask()
+
+    first.create_mask(Image.new("L", (2, 2), 128))
+    assert first.mask is not None
+    with pytest.raises(TypeError, match="must be an integer"):
+        first.update_mask(Image.new("L", (2, 2), 64), top="x")  # type: ignore[arg-type]
+    assert first.mask.bbox == (0, 0, 2, 2)
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        first.update_mask(Image.new("L", (2, 2), 64), left=2**31 - 1)
+    assert first.mask.bbox == (0, 0, 2, 2)
+
+    with pytest.raises(TypeError, match="must be an integer"):
+        first.left = 1.9  # type: ignore[assignment]
+    assert first.bbox == (0, 0, 2, 2)
+    with pytest.raises(TypeError, match="must be an integer"):
+        first.offset = (0, "x")  # type: ignore[assignment]
+    assert first.bbox == (0, 0, 2, 2)
+
+    # Each step is within the per-move offset cap, but the resulting
+    # position is not storable.
+    first.left = 2**30
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        first.left = 2**31
+    assert first.bbox == (2**30, 0, 2**30 + 2, 2)
+
+    numpy_left: Any = np.int64(3)
+    first.left = numpy_left
+    assert first.left == 3
+
+
 def test_create_group_with_a_reference_loop_adds_nothing() -> None:
     psd = PSDImage.new("RGB", (10, 10), color=1.0)
     outer = psd.create_group(name="outer")
