@@ -10,6 +10,8 @@ The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 Fixed
 ~~~~~
 
+- API: ``Layer.copy_to()`` keeps the size and position of a shape or vector mask
+  when the destination document has a different canvas size. (#1409)
 - API: the layer and group ``create_*()`` methods leave the document unchanged
   when they reject an argument. (#1407)
 - API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
