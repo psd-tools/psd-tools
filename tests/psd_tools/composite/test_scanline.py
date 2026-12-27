@@ -200,6 +200,113 @@ def test_overlapping_discs_match_symmetric_difference_area() -> None:
         banded["_BAND_CELLS"], banded["_BAND_PIECES"] = saved
 
 
+def _reference(polylines: list, width: int, height: int) -> np.ndarray:
+    """Even-odd coverage from one cut of the whole path into slabs.
+
+    It is slow, exact and shares no code with the module. A slab ends at every
+    height where an edge ends, where the lines of two edges meet or where a row
+    of pixels does, so the edges inside it keep their order in x, and every
+    second gap between them is covered.
+    """
+    points = [np.asarray(p, dtype=float) for p in polylines]
+    a = np.concatenate(points)
+    b = np.concatenate([np.roll(p, -1, axis=0) for p in points])
+    a, b = a[a[:, 1] != b[:, 1]], b[a[:, 1] != b[:, 1]]
+    y0, y1 = np.sort([a[:, 1], b[:, 1]], axis=0)
+    slope = (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    at_zero = a[:, 0] - slope * a[:, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        meet = np.subtract.outer(at_zero, at_zero) / np.subtract.outer(slope, slope)
+    cuts = np.concatenate([y0, y1, -meet[np.isfinite(meet)], np.arange(height + 1)])
+    cuts = np.unique(cuts[(cuts >= 0) & (cuts <= height)])
+
+    coverage = np.zeros((height, width))
+    column = np.arange(width + 1.0)
+    for top, bottom in pairwise(cuts):
+        middle = 0.5 * (top + bottom)
+        here = (y0 < middle) & (middle < y1)
+        x = np.sort(np.outer([top, bottom], slope[here]) + at_zero[here], axis=0)
+        low, high = x[:, np.argsort(x.sum(axis=0)), None]
+        # What lies right of each edge and left of each column, on average.
+        partial = (np.clip(column, low, high) - low) ** 2
+        right = partial / (2 * np.maximum(high - low, 1e-300))
+        right += np.maximum(column - high, 0.0)
+        sign = 1.0 - 2.0 * (np.arange(len(low)) % 2)
+        coverage[int(top)] += (bottom - top) * np.diff(sign @ right)
+    return coverage
+
+
+def test_random_paths_match_the_reference() -> None:
+    """Several contours in a few pixels, on and off the grid (#858)."""
+    rng = np.random.default_rng(858)
+    for case in range(300):
+        width, height = rng.integers(1, 7, 2)
+        polylines = []
+        for _ in range(rng.integers(1, 4)):
+            points = rng.uniform(-1, 1 + max(width, height), (rng.integers(3, 8), 2))
+            if case % 3:
+                # Whole and half coordinates, so that edges and vertices meet.
+                points = np.round(points * (case % 3)) / (case % 3)
+            polylines.append(points)
+        if case % 5 == 0:
+            polylines.append(polylines[0][::-1])
+        coverage = scanline.fill_coverage(polylines, width, height)
+        expected = _reference(polylines, width, height)
+        assert coverage == pytest.approx(expected, abs=1e-6), f"case {case}"
+
+
+def test_a_crowded_pixel_is_sampled() -> None:
+    """A limit on the slabs of a pixel bounds the work for a crafted path."""
+    rng = np.random.default_rng(858)
+    # Many crossings, and many edges that run through all of a pixel.
+    tangle = [rng.uniform(0, 3, (200, 2))]
+    steep = rng.uniform(0, 1, (70, 4))
+    hatch = [np.stack([x, [-1.0, 3.0, 3.0, -1.0]], axis=1) for x in steep]
+    for polylines, width, height in ((tangle, 3, 3), (hatch, 1, 2)):
+        coverage = scanline.fill_coverage(polylines, width, height)
+        expected = _reference(polylines, width, height)
+        assert coverage == pytest.approx(expected, abs=0.01)
+        assert coverage != pytest.approx(expected, abs=1e-6), "nothing was sampled"
+
+
+def test_only_a_pixel_that_needs_it_is_read_on_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accumulation serves all the others, which is what keeps a path fast.
+
+    A contour that does not come close to another one or to itself needs no
+    such pixel. The one it starts in is read anyway, because two ends meet
+    there.
+    """
+    read: list[int] = []
+    even_odd = scanline._even_odd
+
+    def spy(*args: np.ndarray) -> np.ndarray:
+        read.append(len(args[-1]))
+        return even_odd(*args)
+
+    monkeypatch.setattr(scanline, "_even_odd", spy)
+    angle = np.linspace(0, 2 * np.pi, 128, endpoint=False)
+    circle = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    ring = [50.3 + 40 * circle, 50.3 + 20 * circle[::-1]]
+    beside = [_rectangle(9.5, 9.5, 40.5, 90.5), _rectangle(50.5, 9.5, 90.5, 90.5)]
+    crossing = [40.3 + 30 * circle, 60.3 + 30 * circle]
+    for polylines, most in ((ring, 2), (beside, 2), (crossing, 6)):
+        read.clear()
+        scanline.fill_coverage(polylines, 100, 100)
+        assert sum(read) <= most
+
+
+def test_a_nearly_horizontal_edge_does_not_overflow() -> None:
+    """The slope of an edge that rises by next to nothing is not finite."""
+    sliver = [(0.2, 0.0), (0.8, 5e-324), (0.5, 0.7)]
+    with np.errstate(divide="raise", over="raise", invalid="raise"):
+        once = scanline.fill_coverage([sliver], 1, 1)
+        twice = scanline.fill_coverage([sliver, sliver], 1, 1)
+    assert once[0, 0] == pytest.approx(0.21)
+    assert twice[0, 0] == 0.0
+
+
 @pytest.mark.parametrize(
     ("polyline", "area"),
     [

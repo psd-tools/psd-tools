@@ -10,8 +10,12 @@ The format follows `Keep a Changelog <https://keepachangelog.com/>`_ from
 Fixed
 ~~~~~
 
-- Rendering: ``fill_coverage()`` and filled vector shapes now compute exact
-  even-odd coverage where multiple windings coexist inside a pixel. (#858)
+- API: the layer and group ``create_*()`` methods leave the document unchanged
+  when they reject an argument. (#1407)
+- API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
+  and macOS, and prefers it over ``relPath``. (#1406)
+- Rendering: a filled vector shape has the right coverage in a pixel where its
+  outline crosses itself or several contours overlap (#858)
 
 1.29.0 (2026-12-25)
 -------------------
