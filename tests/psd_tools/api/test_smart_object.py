@@ -146,6 +146,21 @@ def _photoshop_url(path: Path) -> str:
     return f"file:///{url}"
 
 
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("file:///Users/a.png", "/Volumes/Users/a.png"),
+        ("/Users/a.png", "/Users/a.png"),
+    ],
+)
+def test_only_a_url_names_a_volume(
+    monkeypatch: pytest.MonkeyPatch, url: str, expected: str
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os.path, "exists", lambda path: True)
+    assert smart_object._local_path(url) == expected
+
+
 def test_alias_smart_object_raises_value_error() -> None:
     so = _make_external_smart_object("/x/a.png", "a.png")
     assert so._data is not None

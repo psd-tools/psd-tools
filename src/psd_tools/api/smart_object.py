@@ -71,10 +71,13 @@ def _local_path(url: str) -> str:
     Photoshop writes a ``file:///`` URL that starts with the drive on Windows
     and with the volume name on macOS, and percent-encodes nothing.
     """
-    path = url.replace("\x00", "").replace("file://", "")
-    if os.name == "nt" and re.match(r"/[A-Za-z]:", path):
+    path = url.replace("\x00", "")
+    if not path.startswith("file://"):
+        return path
+    path = path.removeprefix("file://")
+    if os.name == "nt" and re.match(r"/[A-Za-z]:/", path):
         return path[1:]
-    if sys.platform == "darwin" and path.startswith("/") and not os.path.exists(path):
+    if sys.platform == "darwin" and os.path.exists("/Volumes" + path):
         return "/Volumes" + path
     return path
 
