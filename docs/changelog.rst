@@ -12,6 +12,9 @@ Fixed
 
 - Rendering: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
   document with an ICC profile. (#740, #1414)
+- API: ``PSDImage.new()`` stores a translucent color of an RGB or grayscale
+  document composited over white, as ``frompil()`` does. ``topil()`` and
+  ``numpy()`` returned wrong colors. (#1415)
 - API: ``create_pixel_layer()`` in a Lab document and a mask made from a ``"LAB"``
   image no longer take the a* band as alpha. (#1414)
 - API: ``Layer.copy_to()`` keeps the size and position of a shape or vector mask
