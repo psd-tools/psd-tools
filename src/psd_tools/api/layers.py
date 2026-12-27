@@ -162,6 +162,20 @@ from psd_tools.terminology import Key
 logger = logging.getLogger(__name__)
 
 
+def _checked_opacity(value: int) -> int:
+    """Return *value* as a stored opacity, raising as the setter does."""
+    if not (0 <= value <= 255):
+        raise ValueError(f"Opacity must be in range [0, 255], got {value}")
+    return int(value)
+
+
+def _checked_blend_mode(value: bytes | str | BlendMode) -> BlendMode:
+    """Return *value* as a ``BlendMode``, raising as the setter does."""
+    if isinstance(value, str):
+        value = value.encode("ascii")
+    return BlendMode(value)
+
+
 def _compression_for(compression: Compression, depth: int) -> Compression:
     """Return the codec to store a channel with, given the document's *depth*.
 
@@ -517,9 +531,7 @@ class Layer(LayerProtocol):
     @opacity.setter
     @_mutates()
     def opacity(self, value: int) -> None:
-        if not (0 <= value <= 255):
-            raise ValueError(f"Opacity must be in range [0, 255], got {value}")
-        self.low_level.opacity = int(value)
+        self.low_level.opacity = _checked_opacity(value)
 
     @property
     def parent(self) -> GroupMixinProtocol | None:
@@ -572,9 +584,7 @@ class Layer(LayerProtocol):
     @blend_mode.setter
     @_mutates()
     def blend_mode(self, value: bytes | str | BlendMode) -> None:
-        if isinstance(value, str):
-            value = value.encode("ascii")
-        self.low_level.blend_mode = BlendMode(value)
+        self.low_level.blend_mode = _checked_blend_mode(value)
 
     @property
     def left(self) -> int:
@@ -1634,8 +1644,9 @@ class Layer(LayerProtocol):
         :raises ValueError: If ``group`` is a removed group or in a Bitmap,
             Indexed or Multichannel document, which cannot hold layers; an
             :py:class:`~psd_tools.api.layers.Artboard` is not going to the
-            document root; or the layer cannot be converted to the
-            destination's colour mode.
+            document root; the layer cannot be converted to the
+            destination's colour mode; or a vector path is too far outside the
+            destination's canvas to be stored.
         :raises IndexError: If ``index`` is out of range.
         :return: The inserted copy.
         """
@@ -1657,6 +1668,7 @@ class Layer(LayerProtocol):
         for source, target in zip(sources, copies, strict=False):
             if (converted := source._reencode(group)) is not None:
                 target._apply_reencoded(converted)
+            target._rescale_vectors(self._psd.size, group._psd.size)
         seed_resource = _issue_layer_ids(group._psd, group._psd.descendants(), copies)
         transfer = ResourceTransfer(group._psd)
         for node in copies:
@@ -1712,40 +1724,72 @@ class Layer(LayerProtocol):
         record.top += dy
         record.bottom += dy
 
-    def _plan_vector_shift(
-        self, dx: int, dy: int
-    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
-        """Compute every knot's new position without writing, or raise ``ValueError``."""
-        plan: list[tuple[Knot, str, tuple[float, float]]] = []
-        unmoved: set[str] = set()
+    def _vector_knots(self) -> Iterator[Knot]:
+        """Yield each knot of the vector mask once."""
         seen: set[int] = set()
         for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
             setting = self.tagged_blocks.get_data(key)
             if setting is None or setting.path is None:
                 continue
             for subpath in setting.path:
-                if isinstance(subpath, ClipboardRecord):
-                    unmoved.add("a clipboard path record")
                 if not isinstance(subpath, Subpath):
                     continue
                 for knot in subpath:
-                    if id(knot) in seen:
-                        continue
-                    seen.add(id(knot))
-                    for point in ("preceding", "anchor", "leaving"):
-                        y, x = getattr(knot, point)
-                        try:
-                            y += dy / self._psd.height
-                            x += dx / self._psd.width
-                        except OverflowError:
-                            y = x = _MAX_KNOT
-                        if not (
-                            -_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT
-                        ):
-                            raise ValueError(
-                                "offset moves a vector path outside the range the file can store"
-                            )
-                        plan.append((knot, point, (y, x)))
+                    if id(knot) not in seen:
+                        seen.add(id(knot))
+                        yield knot
+
+    def _rescale_vectors(self, source: tuple[int, int], dest: tuple[int, int]) -> None:
+        """Keep the vector mask's pixel position when the canvas size changes.
+
+        Knots are stored as fractions of the canvas, unlike every other coordinate.
+        """
+        if source == dest:
+            return
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                warnings.warn(
+                    f"Layer {self.name!r} holds a clipboard path record, "
+                    "which is not rescaled to the new canvas",
+                    stacklevel=3,  # the caller of copy_to()
+                )
+                break
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                y, x = y * source[1] / dest[1], x * source[0] / dest[0]
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "a vector path is too far outside the destination's canvas to be stored"
+                    )
+                setattr(knot, point, (y, x))
+
+    def _plan_vector_shift(
+        self, dx: int, dy: int
+    ) -> tuple[list[tuple[Knot, str, tuple[float, float]]], set[str]]:
+        """Compute every knot's new position without writing, or raise ``ValueError``."""
+        plan: list[tuple[Knot, str, tuple[float, float]]] = []
+        unmoved: set[str] = set()
+        for key in (Tag.VECTOR_MASK_SETTING1, Tag.VECTOR_MASK_SETTING2):
+            setting = self.tagged_blocks.get_data(key)
+            path = setting.path if setting is not None else None
+            if any(isinstance(item, ClipboardRecord) for item in path or ()):
+                unmoved.add("a clipboard path record")
+        for knot in self._vector_knots():
+            for point in ("preceding", "anchor", "leaving"):
+                y, x = getattr(knot, point)
+                try:
+                    y += dy / self._psd.height
+                    x += dx / self._psd.width
+                except OverflowError:
+                    y = x = _MAX_KNOT
+                if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
+                    raise ValueError(
+                        "offset moves a vector path outside the range the file can store"
+                    )
+                plan.append((knot, point, (y, x)))
         return plan, unmoved
 
     def _translate_data(self, dx: int, dy: int, *, stacklevel: int) -> None:
@@ -2122,11 +2166,15 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             Multichannel mode, which cannot hold layers, or the name is longer
             than 255 characters.
         """
+        # Checked before ``frompil`` appends the layer, so a rejected
+        # argument leaves the document unchanged.
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         layer = PixelLayer.frompil(
             image, parent=self, name=name, top=top, left=left, compression=compression
         )
-        layer.opacity = opacity
-        layer.blend_mode = blend_mode
+        layer.opacity = checked_opacity
+        layer.blend_mode = checked_blend_mode
         return layer
 
     @_mutates(on_change=False)
@@ -2165,11 +2213,13 @@ class GroupMixin(GroupMixinProtocol, Protocol):
             Multichannel mode, which cannot hold layers, or the name is longer
             than 255 characters.
         """
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         layer = PixelLayer.fromarray(
             array, parent=self, name=name, top=top, left=left, compression=compression
         )
-        layer.opacity = opacity
-        layer.blend_mode = blend_mode
+        layer.opacity = checked_opacity
+        layer.blend_mode = checked_blend_mode
         return layer
 
     @_mutates(on_change=False)
@@ -2202,6 +2252,11 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         pending = None if layer_list is None else list(layer_list)
         if pending is not None:
             self._reject_cross_document(pending)
+            self._check_insertion(pending)
+        # Checked before the group is added and layers move into it, so a
+        # rejected argument leaves the document unchanged.
+        checked_opacity = _checked_opacity(opacity)
+        checked_blend_mode = _checked_blend_mode(blend_mode)
         group = Group.new(parent=self, name=name, open_folder=open_folder)
         # Against ``None``, not truthiness: ``layer_list`` is any iterable, and
         # one can be falsey while holding layers, or refuse to be tested at all
@@ -2209,8 +2264,8 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         # handles an empty iterable itself (#820).
         if pending is not None:
             group._extend(pending)
-        group.opacity = opacity
-        group.blend_mode = blend_mode
+        group.opacity = checked_opacity
+        group.blend_mode = checked_blend_mode
         return group
 
     def append(self, layer: Layer) -> None:
