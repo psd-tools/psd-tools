@@ -318,7 +318,9 @@ RED_DRAWN = [1.0, 0.0, 0.0]
 BLUE_DRAWN = [0.0, 0.0, 1.0]
 
 
-@pytest.mark.parametrize("ramp", [paint._LINEAR_SRGB_RAMP, ("oklab", 0.5)])
+@pytest.mark.parametrize(
+    "ramp", [paint._LINEAR_SRGB_RAMP, ("srgb", 0.5), ("oklab", 0.5)]
+)
 def test_co_located_stops_keep_their_hard_edge(ramp: tuple[str, float]) -> None:
     grad = Descriptor(classID=b"Grdn")
     grad[Key.Colors] = [
@@ -350,6 +352,39 @@ def test_classic_opacity_bends_like_the_color(bend: float) -> None:
     z = np.linspace(0.0, 1.0, 9)
     along = (1 - bend) * z + bend * z * z * (3 - 2 * z)
     np.testing.assert_allclose(alpha(z), 1.0 - 0.8 * along, atol=1e-6)
+
+
+def test_classic_smoothness_follows_uneven_stops_as_in_photoshop() -> None:
+    white, dark = (255.0,) * 3, (25.5,) * 3
+    grad = Descriptor(classID=b"Grdn")
+    grad[Key.Colors] = [
+        _color_stop(0, white),
+        _color_stop(1024, dark),
+        _color_stop(4096, white),
+    ]
+    grad[Key.Transparency] = [
+        _opacity_stop(0, 100.0),
+        _opacity_stop(1024, 10.0),
+        _opacity_stop(4096, 100.0),
+    ]
+    color, alpha = paint._make_linear_gradient_color(ColorMode.RGB, grad, ("srgb", 0.5))
+    assert color is not None and alpha is not None
+    z = np.array([32, 64, 128, 192]) / 256
+    # Photoshop's levels in these columns, the same for the color and the opacity (#1388).
+    photoshop = [126, 26, 77, 178]
+    np.testing.assert_allclose(color(z)[:, 0] * 255, photoshop, atol=MAX_ERROR)
+    np.testing.assert_allclose(alpha(z) * 255, photoshop, atol=MAX_ERROR)
+
+
+def test_classic_smoothness_across_three_stops_matches_photoshop() -> None:
+    pytest.importorskip("scipy")
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("colorprofiles/north_america_newspaper.psd"))
+    preview = psd.topil(apply_icc=False)
+    assert preview is not None
+    reference = np.asarray(preview.convert("RGB"), float)
+    drawn = np.asarray(psd.composite(force=True, apply_icc=False).convert("RGB"), float)
+    assert np.abs(drawn - reference).max() <= MAX_ERROR
 
 
 @pytest.mark.parametrize(

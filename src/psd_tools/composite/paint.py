@@ -1052,7 +1052,7 @@ _SMOOTH_RAMP: _Ramp = ("smooth", 0.0)
 def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     """The color space a gradient mixes its stops in, and how far its ramp bends.
 
-    The bend leans each segment's position from linear toward smoothstep by
+    The bend leans the ramp from linear toward a spline through the stops, and is
     half the smoothness; Smooth ignores the smoothness. A descriptor that names no
     method was written before Photoshop did, when every gradient was Classic. A
     method that is not modelled mixes sRGB values linearly. Only RGB is modelled.
@@ -1228,13 +1228,25 @@ def _collect_stops(
 def _bent_interpolation(
     X: list[float], Y: list[np.ndarray] | list[float], ramp: _Ramp
 ) -> Callable[[np.ndarray], np.ndarray]:
-    """Interpolate between stops in the ramp's space, each segment bent toward smoothstep."""
+    """Interpolate between stops in the ramp's space, bent toward a spline through them.
+
+    The spline's slope at a stop is the mean of the rises of the two segments next to
+    it, whatever their lengths. Past an end or a hard edge the ramp counts as flat, so
+    between two stops the spline is a smoothstep.
+    """
     space, bend = ramp
     into, out_of = _SPACE_CONVERSIONS[space]
     # Stable, so stops at one location keep their order across the edge.
     order = np.argsort(X, kind="stable")
     xs = np.asarray(X, dtype=np.float64)[order]
     ys = into(np.asarray(Y, dtype=np.float64)[order])
+    rise = np.diff(ys, axis=0)
+    sloped = np.diff(xs) > 0
+    around = np.zeros((len(rise) + 2, *ys.shape[1:]))
+    around[1:-1][sloped] = rise[sloped]
+    # How far the slopes at a segment's two stops lean away from a straight line.
+    enter = bend * (around[:-2] - rise)
+    leave = bend * (around[2:] - rise)
 
     def interpolate(z: np.ndarray) -> np.ndarray:
         z = np.asarray(z, dtype=np.float64)
@@ -1243,10 +1255,10 @@ def _bent_interpolation(
         u = np.clip((z - xs[index]) / np.where(span > 0, span, 1.0), 0.0, 1.0)
         # Only the last segment can be empty: past a hard edge at the end.
         u = np.where(span > 0, u, z >= xs[index])
-        u = (1.0 - bend) * u + bend * u * u * (3.0 - 2.0 * u)
         if ys.ndim > 1:
             u = u[..., None]
-        mixed = ys[index] + u * (ys[index + 1] - ys[index])
+        mixed = (1.0 - u) * enter[index] - u * leave[index]
+        mixed = ys[index] + u * (rise[index] + (1.0 - u) * mixed)
         return np.clip(out_of(mixed), 0.0, 1.0)
 
     return interpolate
