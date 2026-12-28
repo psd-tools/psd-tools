@@ -1052,10 +1052,10 @@ _SMOOTH_RAMP: _Ramp = ("smooth", 0.0)
 def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     """The color space a gradient mixes its stops in, and how far its ramp bends.
 
-    The bend leans the ramp from linear toward a spline through the stops, and is
-    half the smoothness; Smooth ignores the smoothness. A descriptor that names no
-    method was written before Photoshop did, when every gradient was Classic. A
-    method that is not modelled mixes sRGB values linearly. Only RGB is modelled.
+    The bend is half the smoothness: 0 is a linear ramp and 0.5 a spline through the
+    stops. Smooth ignores the smoothness. A descriptor that names no method was
+    written before Photoshop did, when every gradient was Classic. A method that is
+    not modelled mixes sRGB values linearly. Only RGB is modelled.
     """
     # A fill and a stroke name the method under the long key and an effect overlay
     # under `gs99`; Photoshop ignores `gs99` on a fill or stroke.
@@ -1228,11 +1228,11 @@ def _collect_stops(
 def _bent_interpolation(
     X: list[float], Y: list[np.ndarray] | list[float], ramp: _Ramp
 ) -> Callable[[np.ndarray], np.ndarray]:
-    """Interpolate between stops in the ramp's space, bent toward a spline through them.
+    """Interpolate between stops in the ramp's space, bent away from straight lines.
 
-    The spline's slope at a stop is the mean of the rises of the two segments next to
-    it, whatever their lengths. Past an end or a hard edge the ramp counts as flat, so
-    between two stops the spline is a smoothstep.
+    A bend of 0.5 is a spline. Its slope at a stop is the mean of the rises of the two
+    segments next to it, whatever their lengths, and past an end or a hard edge the
+    ramp counts as flat. Between two stops, a bend of 1 is a smoothstep.
     """
     space, bend = ramp
     into, out_of = _SPACE_CONVERSIONS[space]
