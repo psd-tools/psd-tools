@@ -16,6 +16,8 @@ Added
 Fixed
 ~~~~~
 
+- Rendering: A stroke effect goes around corners, curves and soft edges as in
+  Photoshop, and no longer needs ``scipy``. (#1240)
 - Rendering: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
   document with an ICC profile. (#740, #1414)
 - API: ``PSDImage.new()`` stores a translucent color of an RGB or grayscale
