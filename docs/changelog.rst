@@ -33,7 +33,7 @@ Fixed
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)
 - API: ``SmartObject`` and ``Layer.copy_to()`` find the embedded file of a smart
-  object saved before Photoshop CS3. (#NNNN)
+  object saved before Photoshop CS3. (#1433)
 
 1.29.0 (2026-12-25)
 -------------------
