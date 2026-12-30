@@ -126,7 +126,7 @@ gh pr list --state merged --base main --limit 1000 \
   --json number,title,body \
   --jq 'sort_by(.number)[]
     | ("\n" + (.body // "") | gsub("\r"; "")
-       | gsub("(?m)^(?: {0,3}(?<b>`{3,}+)[^`\n]*$(?s:.*?)(?:^ {0,3}\\k<b>`*[ \t]*$|\\z)| {0,3}(?<t>~{3,}+)(?s:.*?)(?:^ {0,3}\\k<t>~*[ \t]*$|\\z)|<!--(?s:.*?)-->)"; "")
+       | gsub("(?m)^(?: {0,3}(?<b>`{3,}+)[^`\n]*$(?s:.*?)(?:^ {0,3}\\k<b>`*[ \t]*$|\\z)| {0,3}(?<t>~{3,}+)(?s:.*?)(?:^ {0,3}\\k<t>~*[ \t]*$|\\z))|(?<!`)<!--(?s:.*?)-->"; "")
        | split("\n## ") | map(select(test("^Changelog[ \t]*(\n|$)"))) | first // "" | sub("^Changelog\\s*"; "") | sub("\\s+$"; "")) as $s
     | "=== #\(.number) \(.title)\n\(if $s == "" then "(no section)" else $s end)"'
 ```
