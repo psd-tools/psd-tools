@@ -32,6 +32,8 @@ Fixed
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)
+- API: ``PSDImage.thumbnail()`` no longer swaps red and blue in a JPEG thumbnail
+  saved by Photoshop 4. (#NNNN)
 
 1.29.0 (2026-12-25)
 -------------------

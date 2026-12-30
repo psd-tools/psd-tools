@@ -651,6 +651,10 @@ def convert_thumbnail_to_pil(
                 estimated_bytes=image.width * image.height * bytes_per_pixel,
             )
             image.load()
+            if thumbnail._RAW_MODE == "BGR" and image.mode == "RGB":
+                # The JPEG was encoded from BGR pixels. Pasted in place to keep
+                # the format and info of the opened image.
+                image.paste(Image.merge("RGB", image.split()[::-1]))
     else:
         raise ValueError("Unknown thumbnail format %d" % (thumbnail.fmt))
     return image
