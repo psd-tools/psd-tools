@@ -285,6 +285,25 @@ def test_copy_keeps_a_vector_path_in_place_on_another_canvas(
     assert _path_in_pixels(reopened) == pytest.approx(path, abs=1e-3)
 
 
+def test_rounding_keeps_a_copied_edge_in_place_at_one_canvas_size() -> None:
+    # This size only shows the rounding: at 330x330 a reopened edge still moves (#1421).
+    pytest.importorskip("aggdraw")
+    pytest.importorskip("scipy")
+    source = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
+    layer = next(layer for layer in source.descendants() if layer.has_vector_mask())
+    dest = PSDImage.new("RGB", (237, 311))
+    layer.copy_to(dest)
+
+    buffer = io.BytesIO()
+    dest.save(buffer)
+    buffer.seek(0)
+    before = np.asarray(dest.composite(force=True)).astype(int)
+    after = np.asarray(PSDImage.open(buffer).composite(force=True)).astype(int)
+
+    # The stored knots are the nearest the file can hold, not the exact ones.
+    assert np.abs(after - before).max() <= 1
+
+
 def test_copy_refuses_a_vector_path_the_destination_cannot_store() -> None:
     source = PSDImage.open(full_name("adjustment-fillers.psd"))
     layer = source.find("Ellipse 1")

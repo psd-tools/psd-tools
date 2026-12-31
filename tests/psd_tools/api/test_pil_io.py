@@ -1,3 +1,4 @@
+import io
 import logging
 import os
 import zlib
@@ -9,7 +10,11 @@ from psd_tools.api import pil_io, utils
 from psd_tools.api.psd_image import PSDImage
 from psd_tools.compression import decompress_row_peak_bytes
 from psd_tools.constants import ColorMode, Compression, Resource
-from psd_tools.psd.image_resources import ImageResource
+from psd_tools.psd.image_resources import (
+    ImageResource,
+    ThumbnailResource,
+    ThumbnailResourceV4,
+)
 from psd_tools.psd.patterns import Pattern
 
 from ..utils import TEST_ROOT, full_name
@@ -189,3 +194,53 @@ def test_composite_of_a_lab_document_with_a_profile_keeps_alpha(force: bool) -> 
     image = psd.composite(ignore_preview=True, force=force)
     assert image.mode == "RGBA"
     assert image.getchannel("A").getextrema() == (128, 128)
+
+
+def _jpeg(mode: str, color: int | tuple[int, ...]) -> bytes:
+    with io.BytesIO() as f:
+        Image.new(mode, (16, 8), color).save(f, "JPEG", quality=95, dpi=(72, 72))
+        return f.getvalue()
+
+
+@pytest.mark.parametrize(
+    "key, cls, stored",
+    [
+        (Resource.THUMBNAIL_RESOURCE, ThumbnailResource, (200, 40, 90)),
+        (Resource.THUMBNAIL_RESOURCE_PS4, ThumbnailResourceV4, (90, 40, 200)),
+    ],
+)
+@pytest.mark.parametrize("fmt", [0, 1])
+def test_thumbnail_channel_order(
+    key: Resource, cls: type[ThumbnailResource], stored: tuple[int, ...], fmt: int
+) -> None:
+    """The Photoshop 4 resource holds BGR pixels, raw or JPEG."""
+    data = _jpeg("RGB", stored) if fmt else bytes(stored) * 16 * 8
+    thumbnail = cls(fmt, 16, 8, 48, 384, 24, 1, data)
+    psdimage = PSDImage.new("RGB", (4, 4))
+    psdimage.image_resources[key] = ImageResource(key=key, data=thumbnail.tobytes())
+    with io.BytesIO() as f:
+        psdimage.save(f)
+        f.seek(0)
+        image = PSDImage.open(f).thumbnail()
+    assert image is not None
+    for x, y in ((0, 0), (15, 7)):
+        pixel = image.getpixel((x, y))
+        assert isinstance(pixel, tuple)
+        assert pixel[:3] == pytest.approx((200, 40, 90), abs=3)
+
+
+def test_photoshop4_jpeg_thumbnail_keeps_the_image_info() -> None:
+    thumbnail = ThumbnailResourceV4(fmt=1, data=_jpeg("RGB", (90, 40, 200)))
+    image = pil_io.convert_thumbnail_to_pil(thumbnail)
+    assert image.format == "JPEG"
+    assert image.info["dpi"] == (72, 72)
+
+
+@pytest.mark.parametrize("mode, color", [("L", 90), ("CMYK", (90, 40, 200, 10))])
+def test_photoshop4_jpeg_thumbnail_without_rgb_is_unchanged(
+    mode: str, color: int | tuple[int, ...]
+) -> None:
+    data = _jpeg(mode, color)
+    image = pil_io.convert_thumbnail_to_pil(ThumbnailResourceV4(fmt=1, data=data))
+    assert image.mode == mode
+    assert image.tobytes() == Image.open(io.BytesIO(data)).tobytes()

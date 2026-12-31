@@ -33,8 +33,14 @@ def decode_fixed_point(numbers: Sequence[int]) -> tuple[float, ...]:
 
 
 def encode_fixed_point(numbers: Sequence[float]) -> tuple[int, ...]:
-    """Convert floats to 8.24 fixed point numbers."""
-    return tuple(int(x * 0x01000000) for x in numbers)
+    """Convert floats to the nearest 8.24 fixed point numbers."""
+
+    def encode(x: float) -> int:
+        value = round(x * 0x01000000)
+        # Just below 128.0 the nearest number is one the signed field cannot hold.
+        return min(value, 0x7FFFFFFF) if x < 128 else value
+
+    return tuple(encode(x) for x in numbers)
 
 
 @define(repr=False)

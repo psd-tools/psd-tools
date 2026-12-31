@@ -86,8 +86,8 @@ class ResourceTransfer:
             for tag in _PLACED_TAGS:
                 placed = blocks.get_data(tag)
                 if placed is not None:
-                    key = (id(source), "linked", placed.uuid.decode().rstrip("\x00"))
-                    placed.uuid = self._ids.get(key, key[2]).encode()
+                    old = placed.uuid.decode().rstrip("\x00")
+                    placed.uuid = self._transfer(source, "linked", old).encode()
 
     def _remap(self, source: PSDProtocol, kind: str, holder: Any) -> None:
         if not isinstance(holder, DictElement):
@@ -96,14 +96,18 @@ class ResourceTransfer:
         key = _bare(old)
         if key is None:
             return
+        new = self._transfer(source, kind, key)
+        if new != key:
+            nul = "\x00" if old.value.endswith("\x00") else ""
+            holder[Key.ID] = String(new + nul)
+
+    def _transfer(self, source: PSDProtocol, kind: str, key: str) -> str:
+        """Carry the resource named *key*, once, and return its id in *dest*."""
         memo = (id(source), kind, key)
         if memo not in self._ids:
             transfer = self._pattern if kind == "pattern" else self._linked
             self._ids[memo] = transfer(source, key)
-        new = self._ids[memo]
-        if new != key:
-            nul = "\x00" if old.value.endswith("\x00") else ""
-            holder[Key.ID] = String(new + nul)
+        return self._ids[memo]
 
     def _blocks(self, create: bool) -> TaggedBlocks | None:
         dest = self._dest
