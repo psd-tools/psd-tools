@@ -778,7 +778,13 @@ _SCENARIOS: dict[str, tuple[bool, list[tuple[Any, ...]]]] = {
     ),
     **{
         f"{cls}.{name}": (
-            cls in ("BrightnessContrast", "BlackAndWhite", "ChannelMixer"),
+            cls
+            in (
+                "BrightnessContrast",
+                "BlackAndWhite",
+                "ChannelMixer",
+                "SelectiveColor",
+            ),
             [
                 (
                     "adjustment",
