@@ -20,7 +20,7 @@ from psd_tools import PSDImage
 from psd_tools.api.pil_io import convert_thumbnail_to_pil
 from psd_tools.api.utils import MAX_DIMENSION_PSD
 from psd_tools.constants import Resource
-from psd_tools.psd.image_resources import ThumbnailResource
+from psd_tools.psd.image_resources import ThumbnailResource, ThumbnailResourceV4
 
 
 def _build_jpeg_bytes(width: int, height: int) -> bytes:
@@ -226,6 +226,25 @@ def test_convert_thumbnail_to_pil_jpeg_grayscale_budget_matches_pixel_size() -> 
         convert_thumbnail_to_pil(thumb, max_alloc_bytes=7)
     image = convert_thumbnail_to_pil(thumb, max_alloc_bytes=8)
     assert image.size == (4, 2)
+
+
+@pytest.mark.parametrize(
+    "mode, color, budget",
+    [
+        ("RGB", (10, 20, 30), 64),  # 8 px * 4 bytes, twice for the channel swap
+        ("L", 128, 8),
+        ("CMYK", (10, 20, 30, 40), 32),
+    ],
+)
+def test_convert_photoshop4_jpeg_thumbnail_budget_boundary(
+    mode: str, color: Any, budget: int
+) -> None:
+    """Only an RGB JPEG is swapped, which holds a second image of the same size."""
+    thumb = ThumbnailResourceV4(fmt=1, data=_build_image_bytes(mode, color, "JPEG"))
+    with pytest.raises(ValueError, match="configured budget"):
+        convert_thumbnail_to_pil(thumb, max_alloc_bytes=budget - 1)
+    image = convert_thumbnail_to_pil(thumb, max_alloc_bytes=budget)
+    assert (image.mode, image.size) == (mode, (4, 2))
 
 
 def test_convert_thumbnail_to_pil_jpeg_rejects_non_jpeg_payloads() -> None:

@@ -18,8 +18,6 @@ Fixed
 
 - Rendering: ``topil()`` and ``composite()`` no longer raise ``ValueError`` for a Lab
   document with an ICC profile. (#740, #1414)
-- Rendering: ``composite()`` eases an RGB gradient with three or more stops as
-  Photoshop does. (#1388)
 - API: ``PSDImage.new()`` stores a translucent color of an RGB or grayscale
   document composited over white, as ``frompil()`` does. ``topil()`` and
   ``numpy()`` returned wrong colors. (#1415)

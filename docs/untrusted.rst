@@ -103,7 +103,8 @@ What it bounds
   peak of the call, including its intermediates, so it depends on the colour
   mode, depth and compression and is larger than the array returned.
 - :py:meth:`~psd_tools.PSDImage.thumbnail`, at the size of the
-  decoded image; the JPEG decoder's own intermediates are not counted.
+  decoded image, or twice that for an RGB JPEG saved by Photoshop 4; the JPEG
+  decoder's own intermediates are not counted.
 - Each layer's ``numpy()`` and ``topil()``, at the layer's own size, including
   the reads that :py:meth:`~psd_tools.PSDImage.composite` makes.
 - The canvas that ``composite()`` builds, and each canvas that a stroke size,
