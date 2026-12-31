@@ -21,6 +21,7 @@ from psd_tools.composite.adjustments import (
     apply_huesaturation,
     apply_levels,
     apply_posterize,
+    apply_selectivecolor,
     apply_threshold,
 )
 from psd_tools.constants import BlendMode, ColorMode, Tag
@@ -290,6 +291,178 @@ def test_channelmixer_leaves_grayscale_alone() -> None:
     layer = _channelmixer("rgb", [[0] * 5] * 4)
     image = np.full((2, 2, 1), 0.5, dtype=np.float32)
     assert apply_channelmixer(image, ColorMode.GRAYSCALE, layer) is image
+
+
+# Selective Color
+@pytest.mark.parametrize("colormode", ["rgb", "cmyk"])
+def test_selectivecolor_composite_matches_the_stored_preview(colormode: str) -> None:
+    psd = PSDImage.open(full_name(f"adjustments/selectivecolor_{colormode}.psd"))
+    composite_error(psd, STRICT, force=True)
+
+
+_NO_CORRECTION = (0, 0, 0, 0)
+_SELECTIVE_NAMES = (
+    "reds",
+    "yellows",
+    "greens",
+    "cyans",
+    "blues",
+    "magentas",
+    "whites",
+    "neutrals",
+    "blacks",
+)
+
+
+def _selectivecolor(
+    corrections: dict[str, tuple[int, int, int, int]],
+    method: int = 1,
+    colormode: str = "rgb",
+) -> adjustments.SelectiveColor:
+    psd = PSDImage.open(full_name(f"adjustments/selectivecolor_{colormode}.psd"))
+    layer = next(x for x in psd if isinstance(x, adjustments.SelectiveColor))
+    layer.corrections = {
+        **dict.fromkeys(_SELECTIVE_NAMES, _NO_CORRECTION),
+        **corrections,
+    }
+    layer.method = method
+    return layer
+
+
+def _selective_rgb(
+    pixel: list[float], layer: adjustments.SelectiveColor
+) -> list[float]:
+    image = np.array([[pixel]], dtype=np.float32)
+    return apply_selectivecolor(image, ColorMode.RGB, layer)[0, 0].tolist()
+
+
+@pytest.mark.parametrize(
+    ("name", "pixel", "weight"),
+    [
+        ("reds", [0.8, 0.4, 0.2], 0.4),
+        ("yellows", [0.8, 0.6, 0.2], 0.4),
+        ("greens", [0.4, 0.8, 0.2], 0.4),
+        ("cyans", [0.2, 0.6, 0.8], 0.4),
+        ("blues", [0.2, 0.4, 0.8], 0.4),
+        ("magentas", [0.8, 0.2, 0.6], 0.4),
+        ("whites", [0.9, 0.8, 0.7], 0.4),
+        ("neutrals", [0.8, 0.6, 0.3], 0.5),
+        ("blacks", [0.3, 0.2, 0.1], 0.4),
+    ],
+)
+def test_selectivecolor_ranges(name: str, pixel: list[float], weight: float) -> None:
+    layer = _selectivecolor({name: (10, 0, 0, 0)})
+    expected = [pixel[0] - 0.1 * weight, *pixel[1:]]
+    assert _selective_rgb(pixel, layer) == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "name", ["reds", "yellows", "greens", "cyans", "blues", "magentas"]
+)
+def test_selectivecolor_color_ranges_skip_grays(name: str) -> None:
+    layer = _selectivecolor({name: (50, 50, 50, 50)})
+    assert _selective_rgb([0.4, 0.4, 0.4], layer) == pytest.approx([0.4] * 3)
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    # Ink is (0.2, 0.6, 0.8) and the reds weight is 0.4.
+    [(0, [0.76, 0.328, 0.168]), (1, [0.6, 0.28, 0.16])],
+)
+def test_selectivecolor_relative_and_absolute(
+    method: int, expected: list[float]
+) -> None:
+    layer = _selectivecolor({"reds": (50, 30, 10, 0)}, method)
+    out = _selective_rgb([0.8, 0.4, 0.2], layer)
+    assert out == pytest.approx(expected, abs=1e-6)
+
+
+def test_selectivecolor_black_compounds_with_each_color_in_rgb() -> None:
+    layer = _selectivecolor({"reds": (50, 0, -50, 20)})
+    # (1 + color) * (1 + black) - 1 gives 0.8, 0.2 and -0.4.
+    out = _selective_rgb([0.8, 0.4, 0.2], layer)
+    assert out == pytest.approx([0.48, 0.32, 0.36], abs=1e-6)
+
+
+def test_selectivecolor_limits_each_range_before_weighting_it() -> None:
+    # The red channel holds no more than 0.8 extra ink, taken at the weight 0.4.
+    layer = _selectivecolor({"reds": (100, 0, 0, 100)})
+    out = _selective_rgb([0.8, 0.4, 0.2], layer)
+    assert out == pytest.approx([0.48, 0.24, 0.12], abs=1e-6)
+
+
+def test_selectivecolor_sums_ranges_from_the_input_pixel() -> None:
+    layer = _selectivecolor({"reds": (50, 0, 0, 0), "neutrals": (0, 50, 0, 0)})
+    # Both weights are 0.4; reds must not change the weight neutrals sees.
+    out = _selective_rgb([0.8, 0.4, 0.2], layer)
+    assert out == pytest.approx([0.6, 0.24, 0.2], abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [(0, [0.3, 0.4, 0.6, 0.1]), (1, [0.7, 0.4, 0.6, 0.0])],
+)
+def test_selectivecolor_adjusts_each_plate_in_cmyk(
+    method: int, expected: list[float]
+) -> None:
+    layer = _selectivecolor({"neutrals": (50, 0, 0, -50)}, method, "cmyk")
+    ink = np.array([[[0.2, 0.4, 0.6, 0.2]]], dtype=np.float32)
+    # The pixel reads as (0.64, 0.48, 0.32), a neutrals weight of 0.68.
+    out = 1 - apply_selectivecolor(1 - ink, ColorMode.CMYK, layer)
+    change = (np.array(expected) - ink[0, 0]) * 0.68
+    assert out[0, 0] == pytest.approx(ink[0, 0] + change, abs=1e-6)
+
+
+def test_selectivecolor_takes_black_ink_as_black_in_cmyk() -> None:
+    layer = _selectivecolor(
+        {"blacks": (0, 0, 0, -50), "whites": (50, 50, 50, 0)}, colormode="cmyk"
+    )
+    ink = np.array([[[0.0, 0.0, 0.0, 1.0]]], dtype=np.float32)
+    out = 1 - apply_selectivecolor(1 - ink, ColorMode.CMYK, layer)
+    assert out[0, 0] == pytest.approx([0.0, 0.0, 0.0, 0.5], abs=1e-6)
+
+
+@pytest.mark.parametrize("colormode", [ColorMode.RGB, ColorMode.CMYK])
+@pytest.mark.parametrize("method", [0, 1])
+def test_selectivecolor_without_corrections_is_identity(
+    colormode: Literal[ColorMode.CMYK, ColorMode.RGB], method: int
+) -> None:
+    layer = _selectivecolor({}, method)
+    image = np.random.default_rng(0).random(
+        (4, 4, ColorMode.channels(colormode)), dtype=np.float32
+    )
+    assert apply_selectivecolor(image, colormode, layer) is image
+
+
+def test_selectivecolor_keeps_alpha() -> None:
+    layer = _selectivecolor({"neutrals": (100, 100, 100, 0)})
+    image = np.full((1, 1, 4), 0.5, dtype=np.float32)
+    out = apply_selectivecolor(image, ColorMode.RGB, layer)
+    assert out[0, 0].tolist() == [0.0, 0.0, 0.0, 0.5]
+
+
+def test_selectivecolor_leaves_grayscale_alone() -> None:
+    layer = _selectivecolor({"neutrals": (100, 100, 100, 100)})
+    image = np.full((2, 2, 1), 0.5, dtype=np.float32)
+    assert apply_selectivecolor(image, ColorMode.GRAYSCALE, layer) is image
+
+
+def test_selectivecolor_with_missing_records() -> None:
+    layer = _selectivecolor({"reds": (10, 0, 0, 0)})
+    # Record 0 is unused, so this keeps reds alone.
+    del layer._data.data[2:]
+    out = _selective_rgb([0.8, 0.4, 0.2], layer)
+    assert out == pytest.approx([0.76, 0.4, 0.2], abs=1e-6)
+    del layer._data.data[:]
+    image = np.full((1, 1, 3), 0.5, dtype=np.float32)
+    assert apply_selectivecolor(image, ColorMode.RGB, layer) is image
+
+
+def test_selectivecolor_without_a_block_is_identity() -> None:
+    layer = _selectivecolor({})
+    del layer.tagged_blocks[Tag.SELECTIVE_COLOR]
+    image = np.full((1, 1, 3), 0.5, dtype=np.float32)
+    assert apply_selectivecolor(image, ColorMode.RGB, layer) is image
 
 
 # Exposure

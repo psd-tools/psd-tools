@@ -32,9 +32,6 @@ Fixed
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)
-- Parsing: a document with a clipping path keeps the path's flatness and fill
-  rule when saved, and the saved file opens again. A name of even length, such
-  as ``Path 1``, raised ``OSError``. (#1426)
 
 1.29.0 (2026-12-25)
 -------------------
