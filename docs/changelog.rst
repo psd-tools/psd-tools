@@ -33,7 +33,8 @@ Fixed
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)
 - Parsing: saving rounds vector path coordinates to the nearest value the file can
-  store instead of cutting them off, which could move an edge by a pixel. (#1421)
+  store instead of truncating them, so a reopened path is closer to the one
+  saved. (#1421)
 
 1.29.0 (2026-12-25)
 -------------------
