@@ -41,6 +41,12 @@ def test_get_color_mode(mode: str) -> None:
     assert isinstance(pil_io.get_color_mode(mode), ColorMode)
 
 
+@pytest.mark.parametrize("mode", ["RGBX", "YCbCr", "HSV", "I;16", "A", "unknown"])
+def test_get_color_mode_rejects_unknown_modes(mode: str) -> None:
+    with pytest.raises(ValueError, match=f"Unsupported PIL mode: {mode}"):
+        pil_io.get_color_mode(mode)
+
+
 @pytest.mark.parametrize(
     "mode, alpha, expected",
     [

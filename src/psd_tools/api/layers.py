@@ -794,6 +794,7 @@ class Layer(LayerProtocol):
         channel at ``layer._psd.depth`` like any other. Writing one at a fixed
         8 bits would give a 16-bit document half the rows it asked for (#867).
         """
+        pil_io.check_sample_range(image)
         if image.mode == "LAB":
             image = image.getchannel("L")  # "A" here is a*, not alpha
         if "A" in image.getbands():
@@ -867,7 +868,8 @@ class Layer(LayerProtocol):
         :param left: Left offset of the mask. Defaults to the layer's left.
         :param compression: Compression algorithm for the mask data.
         :return: The new :py:class:`~psd_tools.api.mask.Mask`.
-        :raises ValueError: If the layer already has a mask.
+        :raises ValueError: If the layer already has a mask, or the image is in
+            mode ``"I"`` or ``"F"``.
         """
         self._check_no_mask()
         channel_data, width, height = self._make_mask_channel_data(image, compression)
@@ -994,7 +996,8 @@ class Layer(LayerProtocol):
         :param left: New left offset of the mask. Defaults to current mask left.
         :param compression: Compression algorithm for the mask data.
         :return: The updated :py:class:`~psd_tools.api.mask.Mask`.
-        :raises ValueError: If the layer does not have a mask.
+        :raises ValueError: If the layer does not have a mask, or the image is in
+            mode ``"I"`` or ``"F"``.
         """
         self._check_has_mask()
         channel_data, width, height = self._make_mask_channel_data(image, compression)
@@ -2219,8 +2222,8 @@ class GroupMixin(GroupMixinProtocol, Protocol):
         :param blend_mode: Blend mode of the new layer, default is ``BlendMode.NORMAL``.
         :return: The created :py:class:`~psd_tools.api.layers.PixelLayer` object.
         :raises ValueError: If the document is in Bitmap, Indexed or
-            Multichannel mode, which cannot hold layers, or the name is longer
-            than 255 characters.
+            Multichannel mode, which cannot hold layers, the name is longer
+            than 255 characters, or the image is in mode ``"I"`` or ``"F"``.
         """
         # Checked before ``frompil`` appends the layer, so a rejected
         # argument leaves the document unchanged.
@@ -3288,8 +3291,9 @@ class PixelLayer(Layer):
         :return: A :py:class:`~psd_tools.api.layers.PixelLayer` object
         :raises TypeError: If image is not a PIL Image
         :raises ValueError: If parent is None or in a Bitmap, Indexed or
-            Multichannel document, which cannot hold layers, or the name is
-            longer than 255 characters
+            Multichannel document, which cannot hold layers, the name is
+            longer than 255 characters, or the image is in mode ``"I"`` or
+            ``"F"``; convert it to a supported mode first
 
         .. note::
             If the image has an alpha channel and the parent PSD mode supports
@@ -3317,6 +3321,7 @@ class PixelLayer(Layer):
         if parent is None:
             raise ValueError("Parent cannot be None")
         _check_holds_layers(parent._psd)
+        pil_io.check_sample_range(image)
 
         image = pil_io.narrow_16bit(image)
 
