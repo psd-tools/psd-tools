@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from psd_tools import PSDImage
 from psd_tools.constants import ColorMode, Resource
 from psd_tools.psd import PSD
 from psd_tools.psd.descriptor import UnitFloats
@@ -12,6 +13,7 @@ from psd_tools.psd.image_resources import (
     AlphaChannelMode,
     ImageResource,
     ImageResources,
+    PascalString,
     Slices,
     SliceV6,
     TransferFunction,
@@ -216,3 +218,29 @@ def test_slice_v6_probe_survives_a_bad_unit_in_a_truncated_descriptor() -> None:
     fp = io.BytesIO(payload)
     assert SliceV6.read(fp).data is None
     assert fp.tell() == len(SliceV6().tobytes())
+
+
+@pytest.mark.parametrize("name", ["", "Path 1", "Path 12"])
+@pytest.mark.parametrize("tail", [b"", b"\x00\x02\x80\x00\x00\x01"])
+def test_pascal_string_keeps_the_bytes_after_it(name: str, tail: bytes) -> None:
+    data = bytes([len(name)]) + name.encode("ascii") + tail
+    element = PascalString.frombytes(data)
+    assert element.value == name
+    assert element.tail == tail
+    assert element.tobytes() == data
+
+
+@pytest.mark.parametrize(
+    "key", [Resource.CAPTION_PASCAL, Resource.CLIPPING_PATH_NAME], ids=lambda x: x.name
+)
+def test_document_with_a_pascal_string_resource_reopens(key: Resource) -> None:
+    # An even-length name makes the string an odd number of bytes.
+    raw = b"\x06Path 1" + b"\x00\x02\x80\x00" + b"\x00\x01"
+    psd = PSDImage.new("RGB", (4, 4))
+    psd.image_resources[key] = ImageResource(key=key, data=raw)
+    for _ in range(2):
+        out = io.BytesIO()
+        psd.save(out)
+        psd = PSDImage.open(io.BytesIO(out.getvalue()))
+        assert psd.image_resources.get_data(key) == "Path 1"
+        assert psd.image_resources[key].data.tobytes() == raw

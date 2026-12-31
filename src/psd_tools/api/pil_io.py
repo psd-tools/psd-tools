@@ -26,6 +26,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Matrix for `Image.convert()` that exchanges the first and the third channel.
+_SWAP_RED_AND_BLUE = (0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0)
+
 
 def get_color_mode(mode: str) -> ColorMode:
     """Convert PIL mode to ColorMode."""
@@ -643,14 +646,21 @@ def convert_thumbnail_to_pil(
             # odd band counts (RGB serializes 3 bytes/pixel but is stored as
             # 4) and would silently undercount the real allocation.
             bytes_per_pixel = 1 if image.mode in ("1", "L", "P") else 4
+            # The JPEG of a BGR thumbnail was encoded from BGR pixels. Swapping
+            # them back takes a second image of the same size.
+            swap = thumbnail._RAW_MODE == "BGR" and image.mode == "RGB"
+            images = 2 if swap else 1
             check_pixel_size(
                 image.width,
                 image.height,
                 bytes_per_pixel,
                 max_alloc_bytes=max_alloc_bytes,
-                estimated_bytes=image.width * image.height * bytes_per_pixel,
+                estimated_bytes=image.width * image.height * bytes_per_pixel * images,
             )
             image.load()
+            if swap:
+                # Pasted in place to keep the format and info of the opened image.
+                image.paste(image.convert("RGB", _SWAP_RED_AND_BLUE))
     else:
         raise ValueError("Unknown thumbnail format %d" % (thumbnail.fmt))
     return image

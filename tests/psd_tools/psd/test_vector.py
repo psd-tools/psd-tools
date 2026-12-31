@@ -1,9 +1,16 @@
+import math
 import struct
 
 import pytest
 
 from psd_tools.psd.parse_limits import ParseLimitError
-from psd_tools.psd.vector import ClosedPath, OpenPath, Path
+from psd_tools.psd.vector import (
+    ClosedPath,
+    OpenPath,
+    Path,
+    decode_fixed_point,
+    encode_fixed_point,
+)
 
 from ..utils import check_read_write
 
@@ -39,3 +46,20 @@ def test_nested_subpaths_raise_a_parse_limit_error() -> None:
     payload = (struct.pack(">H", 0) + header) * 500 + b"\0" * 64
     with pytest.raises(ParseLimitError):
         Path.frombytes(payload)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_fixed_point_is_stored_as_the_nearest_value(sign: int) -> None:
+    size = 237
+    pixels = [sign * float(pixel) for pixel in range(size + 1)]
+
+    stored = decode_fixed_point(encode_fixed_point([x / size for x in pixels]))
+
+    half_step = 0.5 / 0x01000000
+    assert [x * size for x in stored] == pytest.approx(pixels, abs=half_step * size)
+
+
+def test_fixed_point_does_not_round_out_of_the_storable_range() -> None:
+    below = math.nextafter(128.0, 0.0)
+    assert encode_fixed_point([below, -128.0]) == (0x7FFFFFFF, -0x80000000)
+    assert encode_fixed_point([128.0]) == (0x80000000,)
