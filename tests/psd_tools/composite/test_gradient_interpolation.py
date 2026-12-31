@@ -1,6 +1,8 @@
 """A gradient mixes its stops in its method's color space, bent by its smoothness."""
 
+import json
 import tracemalloc
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -374,6 +376,28 @@ def test_classic_smoothness_follows_uneven_stops_as_in_photoshop() -> None:
     photoshop = [126, 26, 77, 178]
     np.testing.assert_allclose(color(z)[:, 0] * 255, photoshop, atol=MAX_ERROR)
     np.testing.assert_allclose(alpha(z) * 255, photoshop, atol=MAX_ERROR)
+
+
+def _stop_cases() -> list[str]:
+    spec = (
+        Path(__file__).parents[3] / "tools/photoshop/specs/gradient-overlay-stops.json"
+    )
+    return [case["name"] for case in json.loads(spec.read_text())["cases"]]
+
+
+@pytest.mark.parametrize("name", _stop_cases())
+def test_a_ramp_through_several_stops_matches_photoshop(name: str) -> None:
+    """Stops unevenly spaced, at a hard edge and beside a flat segment (#1388)."""
+    pytest.importorskip("aggdraw")
+    psd = PSDImage.open(full_name("effects/gradient-overlay-stops.psd"))
+    preview = psd.topil(apply_icc=False)
+    drawn = psd.composite(force=True, apply_icc=False)
+    assert preview is not None and drawn is not None
+    left, top, right, bottom = next(sub for sub in psd if sub.name == name).bbox
+    box = (left, (top + bottom) // 2, right, (top + bottom) // 2 + 1)
+    reference = np.asarray(preview.crop(box).convert("RGB"), float)
+    error = np.abs(np.asarray(drawn.crop(box).convert("RGB"), float) - reference)
+    assert error.max() <= MAX_ERROR
 
 
 def test_classic_smoothness_across_three_stops_matches_photoshop() -> None:

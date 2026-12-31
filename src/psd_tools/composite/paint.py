@@ -1231,8 +1231,9 @@ def _bent_interpolation(
     """Interpolate between stops in the ramp's space, bent away from straight lines.
 
     A bend of 0.5 is a spline. Its slope at a stop is the mean of the rises of the two
-    segments next to it, whatever their lengths, and past an end or a hard edge the
-    ramp counts as flat. Between two stops, a bend of 1 is a smoothstep.
+    segments next to it, whatever their lengths; a hard edge's jump counts as one of
+    them, and past an end the ramp counts as flat. A segment never leaves the range of
+    its two stops. Between two stops, a bend of 1 is a smoothstep.
     """
     space, bend = ramp
     into, out_of = _SPACE_CONVERSIONS[space]
@@ -1241,12 +1242,13 @@ def _bent_interpolation(
     xs = np.asarray(X, dtype=np.float64)[order]
     ys = into(np.asarray(Y, dtype=np.float64)[order])
     rise = np.diff(ys, axis=0)
-    sloped = np.diff(xs) > 0
     around = np.zeros((len(rise) + 2, *ys.shape[1:]))
-    around[1:-1][sloped] = rise[sloped]
+    around[1:-1] = rise
     # How far the slopes at a segment's two stops lean away from a straight line.
     enter = bend * (around[:-2] - rise)
     leave = bend * (around[2:] - rise)
+    # The curve never leaves the range of the two stops of its segment.
+    low, high = np.minimum(ys[:-1], ys[1:]), np.maximum(ys[:-1], ys[1:])
 
     def interpolate(z: np.ndarray) -> np.ndarray:
         z = np.asarray(z, dtype=np.float64)
@@ -1259,6 +1261,7 @@ def _bent_interpolation(
             u = u[..., None]
         mixed = (1.0 - u) * enter[index] - u * leave[index]
         mixed = ys[index] + u * (rise[index] + (1.0 - u) * mixed)
+        mixed = np.clip(mixed, low[index], high[index])
         return np.clip(out_of(mixed), 0.0, 1.0)
 
     return interpolate
