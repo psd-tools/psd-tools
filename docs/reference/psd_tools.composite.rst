@@ -53,8 +53,8 @@ Effects Rendering
 .. automodule:: psd_tools.composite.effects
     :members:
 
-Layer effects rendering including strokes, shadows, and glows. Requires
-scipy for the distance transform that places a stroke of any position.
+Layer effects rendering including strokes, shadows, and glows. Gradient
+fills, drop shadows and outer glows require scipy.
 
 Paint and Fill Rendering
 ------------------------

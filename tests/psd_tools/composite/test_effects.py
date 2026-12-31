@@ -1,5 +1,6 @@
 import logging
 import math
+import sys
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -542,6 +543,38 @@ def test_a_stroke_goes_around_a_corner_as_in_photoshop(filename: str) -> None:
     reference = np.asarray(preview.convert("RGBA"), dtype=np.int16)
     error = np.abs(np.asarray(drawn.convert("RGBA"), dtype=np.int16) - reference)
     assert error.max() <= 1
+
+
+@pytest.mark.parametrize("name", ["square-100", "disc-100", "square-250", "disc-250"])
+def test_a_wide_stroke_is_faceted_as_in_photoshop(name: str) -> None:
+    """Wide strokes keep the polygonal outline, not a circular arc (#1240)."""
+    psd = PSDImage.open(full_name("effects/stroke-wide.psd"))
+    preview = psd.topil()
+    drawn = psd.composite(force=True)
+    assert preview is not None and drawn is not None
+    layer = next(sub for sub in psd if sub.name == name)
+    size = int(name.rsplit("-", 1)[1])
+    left, top, right, bottom = layer.bbox
+    box = (left - size - 2, top - size - 2, right + size + 2, bottom + size + 2)
+    reference = np.asarray(preview.crop(box).convert("L"), dtype=np.int16)
+    error = np.abs(np.asarray(drawn.crop(box).convert("L"), dtype=np.int16) - reference)
+    # Antialiasing differs along the edge, and more of it at the widest size.
+    if size == 100:
+        assert error.max() <= 16
+    else:
+        assert (error > 32).mean() < 0.01
+
+
+def test_a_solid_stroke_needs_no_scipy(monkeypatch: pytest.MonkeyPatch) -> None:
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    for module in ("scipy", "scipy.ndimage", "scipy.spatial"):
+        monkeypatch.setitem(sys.modules, module, None)
+    monkeypatch.setattr(effects, "HAS_SCIPY", False)
+    preview = psd.topil(apply_icc=False)
+    drawn = psd.composite(force=True, apply_icc=False)
+    assert preview is not None and drawn is not None
+    reference = np.asarray(preview.convert("RGBA"), dtype=np.int16)
+    assert np.abs(np.asarray(drawn.convert("RGBA"), np.int16) - reference).max() <= 1
 
 
 def test_a_feathered_mask_takes_the_stroke_over_its_whole_ramp() -> None:

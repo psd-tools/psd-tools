@@ -6,7 +6,7 @@ This module implements rendering for Photoshop layer effects (also known as
 layer styles). Effects are non-destructive visual enhancements applied to layers
 such as strokes, shadows, glows, and overlays.
 
-**Note**: Drop shadows and outer glows require scipy. Install it with::
+**Note**: Gradient fills, drop shadows and outer glows require scipy. Install it with::
 
     pip install 'psd-tools[composite]'
 
@@ -312,10 +312,11 @@ def _tile_distance(alpha: np.ndarray, lo: float, hi: float) -> np.ndarray:
         return np.full(alpha.shape, -np.inf, dtype=np.float32)
     near = (0.5 - alpha).astype(np.float32)
     outward = np.where(alpha > 0, near, np.float32(np.inf))
-    if hi > 0:
+    # Only clear pixels read the outward field, and only opaque ones the inward.
+    if hi > 0 and alpha.min() <= 0:
         _nearest(outward, hi + 1.0)
     inward = np.where(alpha < 1, -near, np.float32(np.inf))
-    if lo < 0:
+    if lo < 0 and alpha.max() >= 1:
         _nearest(inward, 1.0 - lo)
     # A pixel with coverage of its own states its own boundary.
     return np.where(alpha <= 0, outward, np.where(alpha >= 1, -inward, near))
@@ -646,8 +647,8 @@ def _spread(alpha: np.ndarray, grow: float) -> np.ndarray:
             if inside.all():
                 reach = np.ones(alpha.shape, dtype=np.float32)
             else:
-                # Half a pixel past the centre of the nearest pixel inside,
-                # the way ``_signed_distance()`` measures a hard edge.
+                # Half a pixel past the centre of the nearest pixel inside.
+                # Euclidean, unlike a stroke's distance.
                 outside = distance_transform_edt(~inside).astype(np.float32)
                 reach = np.clip(grow + 1.0 - outside, 0.0, 1.0)
             previous = inside
