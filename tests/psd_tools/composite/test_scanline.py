@@ -120,6 +120,272 @@ def test_a_subpath_inside_another_cuts_a_hole_whichever_way_it_winds() -> None:
     assert deeper[8, 8] == 1.0
 
 
+def test_overlapping_contours_inside_one_pixel_follow_even_odd() -> None:
+    """Multiple windings inside one pixel cancel or combine under even-odd (#858)."""
+    subpixel = _rectangle(0.1, 0.1, 0.4, 0.9)
+    assert scanline.fill_coverage([subpixel], 1, 1)[0, 0] == pytest.approx(0.24)
+    # Drawn twice in either winding order, the enclosed region is outside.
+    assert scanline.fill_coverage([subpixel, subpixel], 1, 1)[0, 0] == 0.0
+    assert (
+        scanline.fill_coverage([subpixel, list(reversed(subpixel))], 1, 1)[0, 0] == 0.0
+    )
+
+    # Two sub-pixel contours of opposite winding inside one pixel must not cancel
+    # in the mean: both regions are wound once and remain covered.
+    left = _rectangle(0.1, 0.1, 0.4, 0.4)
+    right = list(reversed(_rectangle(0.6, 0.6, 0.9, 0.9)))
+    assert scanline.fill_coverage([left, right], 1, 1)[0, 0] == pytest.approx(0.18)
+
+    # Overlap across a row where interior columns contain no segments of their own.
+    wide_a = _rectangle(0.1, 0.1, 10.6, 0.9)
+    wide_b = _rectangle(0.2, 0.2, 10.8, 0.8)
+    coverage = scanline.fill_coverage([wide_a, wide_b], 12, 1)
+    assert coverage[0, 5] == pytest.approx(0.2)
+    assert coverage.sum() == pytest.approx(10.5 * 0.8 + 10.6 * 0.6 - 2 * 10.4 * 0.6)
+
+
+def test_self_intersecting_mid_pixel_bow_tie_is_exact() -> None:
+    """A self-crossing inside a pixel splits coverage at the intersection (#858)."""
+    vertical = [(2.5, 2.5), (12.5, 12.5), (12.5, 2.5), (2.5, 12.5)]
+    horizontal = [(2.5, 2.5), (12.5, 2.5), (2.5, 12.5), (12.5, 12.5)]
+    for bow_tie in (vertical, horizontal):
+        coverage = scanline.fill_coverage([bow_tie], 16, 16)
+        assert coverage.sum() == pytest.approx(50.0, abs=1e-5)
+        assert coverage[7, 7] == pytest.approx(0.5, abs=1e-5)
+
+    # Wide overlapping bow ties spanning many columns in a single row.
+    wide_pair = [
+        [(1.0, 0.1), (200.0, 0.9), (200.0, 0.1), (1.0, 0.9)],
+        [(1.5, 0.1), (199.5, 0.9), (199.5, 0.1), (1.5, 0.9)],
+    ]
+    wide_cov = scanline.fill_coverage(wide_pair, 202, 1)
+    banded = scanline.fill_coverage.__globals__
+    saved = banded["_BAND_PIECES"]
+    banded["_BAND_PIECES"] = 16
+    try:
+        assert scanline.fill_coverage(wide_pair, 202, 1) == pytest.approx(
+            wide_cov, abs=1e-6
+        )
+    finally:
+        banded["_BAND_PIECES"] = saved
+    assert wide_cov[0, 100] == pytest.approx(0.0, abs=1e-4)
+    expected_wide = 2 * (
+        0.5 * 0.5 * (0.8 + 0.8 * 99.0 / 99.5) + 0.5 * 99.0 * (0.4 / 99.5)
+    )
+    assert wide_cov.sum() == pytest.approx(expected_wide, abs=1e-5)
+
+
+def test_overlapping_discs_match_symmetric_difference_area() -> None:
+    """Curved overlapping contours preserve exact even-odd area (#858)."""
+    angle = np.linspace(0, 2 * np.pi, 512, endpoint=False)
+    disc_a = np.stack([8 + 5 * np.cos(angle), 8 + 5 * np.sin(angle)], axis=1)
+    disc_b = np.stack([11.3 + 5 * np.cos(angle), 8.3 + 5 * np.sin(angle)], axis=1)
+    coverage = scanline.fill_coverage([disc_a, disc_b], 20, 20)
+
+    distance = np.hypot(3.3, 0.3)
+    overlap = 2 * 25 * np.arccos(distance / 10) - 0.5 * distance * np.sqrt(
+        100 - distance**2
+    )
+    expected = 2 * (np.pi * 25 - overlap)
+    assert coverage.sum() == pytest.approx(expected, abs=0.05)
+
+    banded = scanline.fill_coverage.__globals__
+    saved = (banded["_BAND_CELLS"], banded["_BAND_PIECES"])
+    banded["_BAND_CELLS"], banded["_BAND_PIECES"] = 23 * 2, 3
+    try:
+        assert scanline.fill_coverage([disc_a, disc_b], 20, 20) == pytest.approx(
+            coverage, abs=1e-6
+        )
+    finally:
+        banded["_BAND_CELLS"], banded["_BAND_PIECES"] = saved
+
+
+def _reference(polylines: list, width: int, height: int) -> np.ndarray:
+    """Even-odd coverage from one cut of the whole path into slabs.
+
+    It is slow, exact and shares no code with the module. A slab ends at every
+    height where an edge ends, where the lines of two edges meet or where a row
+    of pixels does, so the edges inside it keep their order in x, and every
+    second gap between them is covered.
+    """
+    points = [np.asarray(p, dtype=float) for p in polylines]
+    a = np.concatenate(points)
+    b = np.concatenate([np.roll(p, -1, axis=0) for p in points])
+    a, b = a[a[:, 1] != b[:, 1]], b[a[:, 1] != b[:, 1]]
+    y0, y1 = np.sort([a[:, 1], b[:, 1]], axis=0)
+    slope = (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    at_zero = a[:, 0] - slope * a[:, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        meet = np.subtract.outer(at_zero, at_zero) / np.subtract.outer(slope, slope)
+    cuts = np.concatenate([y0, y1, -meet[np.isfinite(meet)], np.arange(height + 1)])
+    cuts = np.unique(cuts[(cuts >= 0) & (cuts <= height)])
+
+    coverage = np.zeros((height, width))
+    column = np.arange(width + 1.0)
+    for top, bottom in pairwise(cuts):
+        middle = 0.5 * (top + bottom)
+        here = (y0 < middle) & (middle < y1)
+        x = np.sort(np.outer([top, bottom], slope[here]) + at_zero[here], axis=0)
+        low, high = x[:, np.argsort(x.sum(axis=0)), None]
+        # What lies right of each edge and left of each column, on average.
+        partial = (np.clip(column, low, high) - low) ** 2
+        right = partial / (2 * np.maximum(high - low, 1e-300))
+        right += np.maximum(column - high, 0.0)
+        sign = 1.0 - 2.0 * (np.arange(len(low)) % 2)
+        coverage[int(top)] += (bottom - top) * np.diff(sign @ right)
+    return coverage
+
+
+def test_random_paths_match_the_reference() -> None:
+    """Several contours in a few pixels, on and off the grid (#858)."""
+    rng = np.random.default_rng(858)
+    for case in range(300):
+        width, height = rng.integers(1, 7, 2)
+        polylines = []
+        for _ in range(rng.integers(1, 4)):
+            points = rng.uniform(-1, 1 + max(width, height), (rng.integers(3, 8), 2))
+            if case % 3:
+                # Whole and half coordinates, so that edges and vertices meet.
+                points = np.round(points * (case % 3)) / (case % 3)
+            polylines.append(points)
+        if case % 5 == 0:
+            polylines.append(polylines[0][::-1])
+        coverage = scanline.fill_coverage(polylines, width, height)
+        expected = _reference(polylines, width, height)
+        assert coverage == pytest.approx(expected, abs=1e-6), f"case {case}"
+
+
+def test_a_crowded_pixel_is_sampled() -> None:
+    """A limit on the slabs of a pixel bounds the work for a crafted path."""
+    rng = np.random.default_rng(858)
+    # Many crossings, and many edges that run through all of a pixel.
+    tangle = [rng.uniform(0, 3, (200, 2))]
+    steep = rng.uniform(0, 1, (70, 4))
+    hatch = [np.stack([x, [-1.0, 3.0, 3.0, -1.0]], axis=1) for x in steep]
+    for polylines, width, height in ((tangle, 3, 3), (hatch, 1, 2)):
+        coverage = scanline.fill_coverage(polylines, width, height)
+        expected = _reference(polylines, width, height)
+        assert coverage == pytest.approx(expected, abs=0.01)
+        assert coverage != pytest.approx(expected, abs=1e-6), "nothing was sampled"
+
+
+def test_thin_strips_in_one_pixel_keep_their_area() -> None:
+    """A pixel with many edges is still exact if few of them share a height.
+
+    The strips lie on the middles of equal slabs. A pixel that is read only
+    there is either full of strips or empty.
+    """
+    for count in (8, 64, 1000):
+        for turn in (1, -1):
+            strips = [
+                _rectangle(0.1, (j + 0.49) / count, 0.9, (j + 0.51) / count)[:: turn**j]
+                for j in range(count)
+            ]
+            coverage = scanline.fill_coverage(strips, 1, 1)
+            assert coverage[0, 0] == pytest.approx(0.016, abs=1e-6)
+
+
+def test_a_grid_of_shapes_in_one_pixel_keeps_its_area() -> None:
+    """A regular pattern has no height in common with the ones that are read."""
+    side = (np.arange(32) + 0.1) / 32
+    squares = [_rectangle(x, y, x + 0.7 / 32, y + 0.7 / 32) for x in side for y in side]
+    # Wound alike, the mean winding tells the area.
+    alike = scanline.fill_coverage(squares, 1, 1)
+    assert alike[0, 0] == pytest.approx(0.49, abs=1e-6)
+    in_turn = [s[:: (-1) ** (i + i // 32)] for i, s in enumerate(squares)]
+    coverage = scanline.fill_coverage(in_turn, 1, 1)
+    assert coverage[0, 0] == pytest.approx(0.49, abs=0.005)
+
+
+def test_stacked_shapes_in_one_pixel_cancel() -> None:
+    """Too many to search for crossings, and thinner than the heights sampled."""
+    thin = _rectangle(0.1, 1 / 1024, 0.9, 11 / 1024)
+    assert scanline.fill_coverage([thin] * 128, 1, 1)[0, 0] == 0.0
+
+
+def test_a_pattern_that_beats_with_the_sampled_heights_keeps_its_area() -> None:
+    """Rows and columns that cross, spaced near a step of the sampled heights."""
+    rows = [_rectangle(0, (j + 0.001) / 49, 1, (j + 0.501) / 49) for j in range(49)]
+    columns = [_rectangle((i + 0.001) / 64, 0, (i + 0.021) / 64, 1) for i in range(64)]
+    coverage = scanline.fill_coverage(rows + columns, 1, 1)
+    # Half the height in rows, and 0.02 of the width in columns, less the overlap.
+    assert coverage[0, 0] == pytest.approx(0.5 + 0.02 - 2 * 0.5 * 0.02, abs=1e-6)
+
+
+def test_slanted_stripes_that_fit_the_regular_cuts_keep_their_area() -> None:
+    """Crossing stripes whose period in height is that of the cuts."""
+    period, lean = 2 * 0.1 / 128, 0.1
+    stripes = []
+    for i in range(int((1 - lean) / period)):
+        x, width = i * period, period / 2
+        for top, bottom in ((x, x + lean), (x + lean, x)):
+            stripes.append(
+                np.array([[top, 0], [top + width, 0], [bottom + width, 1], [bottom, 1]])
+            )
+    # Two half-covering families under even-odd, apart from the slanted ends.
+    coverage = scanline.fill_coverage(stripes, 1, 1)
+    assert coverage[0, 0] == pytest.approx(0.475, abs=0.01)
+
+
+def test_crossings_are_looked_for_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pairs of many pixels are not all held at once."""
+    pairs: list[int] = []
+    crossings = scanline._crossings
+
+    def spy(q0: np.ndarray, q1: np.ndarray, later: np.ndarray) -> np.ndarray:
+        pairs.append(int(later.sum()))
+        return crossings(q0, q1, later)
+
+    monkeypatch.setattr(scanline, "_crossings", spy)
+    corner = np.arange(100)[:, None, None] * [1, 0]
+    contours = corner + np.random.default_rng(858).uniform(0, 1, (100, 40, 2))
+    whole = scanline.fill_coverage(list(contours), 100, 1)
+    monkeypatch.setattr(scanline, "_BAND_PIECES", max(pairs) // 10)
+    pairs.clear()
+    assert scanline.fill_coverage(list(contours), 100, 1) == pytest.approx(
+        whole, abs=1e-6
+    )
+    assert max(pairs) <= scanline._BAND_PIECES
+
+
+def test_only_a_pixel_that_needs_it_is_read_on_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accumulation serves all the others, which is what keeps a path fast.
+
+    A contour that does not come close to another one or to itself needs no
+    such pixel. The one it starts in is read anyway, because two ends meet
+    there.
+    """
+    read: list[int] = []
+    even_odd = scanline._even_odd
+
+    def spy(*args: np.ndarray) -> np.ndarray:
+        read.append(len(args[-1]))
+        return even_odd(*args)
+
+    monkeypatch.setattr(scanline, "_even_odd", spy)
+    angle = np.linspace(0, 2 * np.pi, 128, endpoint=False)
+    circle = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    ring = [50.3 + 40 * circle, 50.3 + 20 * circle[::-1]]
+    beside = [_rectangle(9.5, 9.5, 40.5, 90.5), _rectangle(50.5, 9.5, 90.5, 90.5)]
+    crossing = [40.3 + 30 * circle, 60.3 + 30 * circle]
+    for polylines, most in ((ring, 2), (beside, 2), (crossing, 6)):
+        read.clear()
+        scanline.fill_coverage(polylines, 100, 100)
+        assert sum(read) <= most
+
+
+def test_a_nearly_horizontal_edge_does_not_overflow() -> None:
+    """The slope of an edge that rises by next to nothing is not finite."""
+    sliver = [(0.2, 0.0), (0.8, 5e-324), (0.5, 0.7)]
+    with np.errstate(divide="raise", over="raise", invalid="raise"):
+        once = scanline.fill_coverage([sliver], 1, 1)
+        twice = scanline.fill_coverage([sliver, sliver], 1, 1)
+    assert once[0, 0] == pytest.approx(0.21)
+    assert twice[0, 0] == 0.0
+
+
 @pytest.mark.parametrize(
     ("polyline", "area"),
     [

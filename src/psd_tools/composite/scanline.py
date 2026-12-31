@@ -24,14 +24,14 @@ itself, since it cuts a hole by reversing the subpath that makes it, but
 which a file from elsewhere can carry, and which Photoshop renders as a hole
 either way (see ``tests/psd_files/path-operations/nested-subpath-winding``).
 
-Where a single pixel holds more than one winding at once -- a contour
-crossing itself inside it, or two contours overlapping within it -- the
-answer is approximate, because a prefix sum carries the area-weighted mean
-winding of the pixel and not the distribution it came from. Aligned to the
-pixel grid the same overlap is exact; it is the part of it that falls inside
-one pixel that is not. The error is confined to those pixels, where asking
-aggdraw for a union instead is wrong over whole regions of the same shapes
-(#858).
+Where a single pixel holds more than two windings, or two that differ by more
+than one -- a contour crossing itself inside it, or two contours overlapping
+within it -- a prefix sum is not enough, because it carries the area-weighted
+mean winding of the pixel and not the distribution it came from (#858). Such a
+pixel is read on its own, from the pieces inside it: it is cut into slabs at
+every height where a piece starts, ends or crosses another, and each slab is
+read from left to right. An ordinary path has few of those pixels, so it costs
+about what the accumulation alone does.
 """
 
 import numpy as np
@@ -43,6 +43,26 @@ import numpy as np
 # and is the size the caller asked for.
 _BAND_CELLS = 1 << 22
 _BAND_PIECES = 1 << 19
+
+# Work that may go into one pixel, counted as the pieces met in all of its slabs:
+# this much, a little more for every piece, and what it takes to read the pixel at
+# ``_HEIGHTS`` heights. Where testing the pairs that could cross would cost more,
+# the pixel is not searched for crossings but cut at ``_HEIGHTS`` regular heights as
+# well, and its limit is raised to pay for them. A pixel still over its limit is only
+# read at ``_HEIGHTS`` heights, which keeps the work linear in the pieces, whatever
+# a file draws into it. There is one height in every slab of equal size, at steps of
+# the golden ratio inside it. A regular pattern can still keep in time with them.
+_PIXEL_WORK = 4096
+_PIECE_WORK = 8
+_HEIGHTS = 128
+_READ_AT = np.arange(_HEIGHTS) * 0.5 * (5**0.5 - 1) % 1
+_READ_AT = (np.arange(_HEIGHTS) + _READ_AT) / _HEIGHTS
+
+# Pairs of pieces tested for a crossing in one pixel, which bounds the memory.
+_MAX_PAIRS = 1 << 19
+
+# Windings that differ by less are the same.
+_SAME = 1e-6
 
 # Flatness of the polyline that stands in for a cubic, in pixels. A chord that
 # strays this far from its curve moves the coverage of the pixel it crosses by
@@ -97,41 +117,305 @@ def _chunks(sizes: np.ndarray, budget: int) -> list[tuple[int, int]]:
 
 def _split(
     p0: np.ndarray, p1: np.ndarray, axis: int, lo: float, hi: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Cut every segment where coordinate ``axis`` crosses an integer."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Cut every segment where coordinate ``axis`` crosses an integer.
+
+    Returns both ends of every piece and the segment it belongs to. Pieces
+    that meet share the exact point, and a cut lies exactly on its integer.
+    """
     c0, c1 = p0[:, axis], p1[:, axis]
     first, last, cuts = _cuts(c0, c1, lo, hi)
 
-    total_cuts = int(cuts.sum())
-    at = np.cumsum(cuts) - cuts
     owner = np.repeat(np.arange(len(p0)), cuts)
-    rank = np.arange(total_cuts) - at[owner]
+    rank = np.arange(len(owner)) - (np.cumsum(cuts) - cuts)[owner]
     # The cut coordinates ascend, so a descending segment takes them in
-    # reverse to keep the parameters sorted along it.
+    # reverse to keep the points sorted along it.
     descending = c1[owner] < c0[owner]
     crossed = np.where(descending, last[owner] - rank, first[owner] + rank)
-    t_cut = (crossed - c0[owner]) / (c1[owner] - c0[owner])
-    # One slot of padding, so both ends of a piece can be looked up
-    # unconditionally -- including when nothing was cut at all and the lookup
-    # is masked away entirely.
-    t_cut = np.concatenate([t_cut, np.zeros(1)])
+    t = (crossed - c0[owner]) / (c1[owner] - c0[owner])
+    cut = p0[owner] + t[:, None] * (p1 - p0)[owner]
+    cut[:, axis] = crossed
 
-    pieces = cuts + 1
-    at_piece = np.cumsum(pieces) - pieces
-    owner = np.repeat(np.arange(len(p0)), pieces)
-    rank = np.arange(int(pieces.sum())) - at_piece[owner]
-    base = at[owner]
-    t0 = np.where(rank == 0, 0.0, t_cut[np.clip(base + rank - 1, 0, total_cuts)])
-    t1 = np.where(
-        rank == pieces[owner] - 1, 1.0, t_cut[np.clip(base + rank, 0, total_cuts)]
+    # Every segment lists its two ends with its cuts between them.
+    size = cuts + 2
+    at = np.cumsum(size) - size
+    points = np.empty((int(size.sum()), 2))
+    points[at], points[at + size - 1] = p0, p1
+    points[at[owner] + 1 + rank] = cut
+    starts, ends = np.ones((2, len(points)), dtype=bool)
+    starts[at + size - 1] = ends[at] = False
+    return points[starts], points[ends], np.repeat(np.arange(len(p0)), cuts + 1)
+
+
+def _spread(first: np.ndarray, count: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """List ``count`` numbers from ``first`` on for every item, after the item."""
+    item = np.repeat(np.arange(len(count)), count)
+    return item, np.arange(len(item)) + (first - np.cumsum(count) + count)[item]
+
+
+def _crossings(q0: np.ndarray, q1: np.ndarray, later: np.ndarray) -> np.ndarray:
+    """Heights at which two pieces cross inside both.
+
+    The pieces are sorted by their upper ends, so one can only cross the
+    ``later`` pieces that follow it and start above its lower end.
+    """
+    i, j = _spread(np.arange(1, len(later) + 1), later)
+    gap_x, gap_y = (q0[j] - q0[i]).T
+    dx_i, dy_i = (q1[i] - q0[i]).T
+    dx_j, dy_j = (q1[j] - q0[j]).T
+    area = dx_i * dy_j - dy_i * dx_j
+    sign, size = np.sign(area), np.abs(area)
+    along = sign * (gap_x * dy_j - gap_y * dx_j)
+    across = sign * (gap_x * dy_i - gap_y * dx_i)
+    # Compared before the division, which a tiny ``size`` would overflow.
+    cross = (along > 0) & (along < size) & (across > 0) & (across < size)
+    i, j, t = i[cross], j[cross], along[cross] / size[cross]
+    # Rounding must not carry a crossing out of its pixel.
+    top = np.minimum(q0[j, 1], q1[j, 1])
+    bottom = np.maximum(q0[i, 1], q1[i, 1])
+    return np.clip(q0[i, 1] + t * dy_i[cross], top, bottom)
+
+
+def _tangled(cell: np.ndarray, q0: np.ndarray, q1: np.ndarray) -> np.ndarray:
+    """Pixels whose mean winding may not be enough to tell their coverage.
+
+    The pieces come in order along the contours, and those of one pixel that
+    continue each other form a run. A run that never turns back in height, or
+    that is a single corner, cannot cross itself. A pixel with nothing but one
+    such run holds one winding on either side of it, and those differ by one,
+    so its mean is enough. Every other pixel is reported.
+    """
+    follows = np.zeros(len(cell), dtype=bool)
+    follows[1:] = (cell[1:] == cell[:-1]) & (q0[1:] == q1[:-1]).all(axis=1)
+    start = np.flatnonzero(~follows)
+    rise = q1[:, 1] - q0[:, 1]
+    turns = (np.minimum.reduceat(rise, start) < 0) & (
+        np.maximum.reduceat(rise, start) > 0
     )
+    corner = np.diff(start, append=len(cell)) <= 2
+    pixels, runs = np.unique(cell[start], return_counts=True)
+    return np.union1d(pixels[runs > 1], cell[start[turns & ~corner]])
 
-    step = (p1 - p0)[owner]
-    return p0[owner] + t0[:, None] * step, p0[owner] + t1[:, None] * step
+
+def _even_odd(
+    pixel: np.ndarray, q0: np.ndarray, q1: np.ndarray, mean: np.ndarray
+) -> np.ndarray:
+    """Even-odd coverage of single pixels, from all the pieces inside each.
+
+    ``mean`` holds the area-weighted winding of every pixel and ``pixel`` the
+    index into it for every piece. The pixels are stacked into one column, so
+    a piece of pixel ``k`` lies between the heights ``k`` and ``k + 1`` and
+    between 0 and 1 in x. The pieces are sorted by pixel and by upper end.
+    """
+    n = len(mean)
+    top, bottom = np.minimum(q0[:, 1], q1[:, 1]), np.maximum(q0[:, 1], q1[:, 1])
+    # Only pieces that share a height can cross, and to test two of them takes
+    # about as much work as to read both.
+    later = np.searchsorted(top, bottom) - np.arange(1, len(top) + 1)
+    np.maximum(later, 0, out=later)
+    count = np.bincount(pixel, minlength=n)
+    pairs = np.bincount(pixel, weights=later, minlength=n)
+    heights = _HEIGHTS * np.bincount(pixel, weights=bottom - top, minlength=n)
+    limit = heights + _PIXEL_WORK + _PIECE_WORK * count
+    searched = (2 * pairs + count <= limit) & (pairs <= _MAX_PAIRS)
+    later[~searched[pixel]] = 0
+    pairs[~searched] = 0
+    limit[~searched] += (heights + count)[~searched]
+
+    coverage = np.empty(n)
+    for start, stop in _chunks(count + pairs, _BAND_PIECES):
+        part = slice(*np.searchsorted(pixel, (start, stop)))
+        q0[part, 1] -= start
+        q1[part, 1] -= start
+        coverage[start:stop] = _read(
+            pixel[part] - start,
+            q0[part],
+            q1[part],
+            _crossings(q0[part], q1[part], later[part]),
+            searched[start:stop],
+            limit[start:stop],
+            mean[start:stop],
+        )
+    return coverage
+
+
+def _read(
+    pixel: np.ndarray,
+    q0: np.ndarray,
+    q1: np.ndarray,
+    crossed: np.ndarray,
+    searched: np.ndarray,
+    limit: np.ndarray,
+    mean: np.ndarray,
+) -> np.ndarray:
+    """Coverage of stacked pixels, read slab by slab.
+
+    The column is cut into slabs at every height where a piece starts, ends or
+    crosses another. Within a slab the pieces keep their order in x, and each
+    of them turns inside to outside or back, so the coverage is the
+    alternating sum of the distances to the right edge. It is linear in the
+    height, and its value at the middle is exact. A pixel that was not
+    ``searched`` for crossings is cut at regular heights too, and its slabs are
+    read at the height of ``_READ_AT`` where they hold one. One that would take
+    more work than its ``limit`` is read at ``_HEIGHTS`` heights only.
+    """
+    n = len(mean)
+    x0, y0, x1, y1 = q0[:, 0], q0[:, 1], q1[:, 0], q1[:, 1]
+    top, bottom = np.minimum(y0, y1), np.maximum(y0, y1)
+    crowded = np.zeros(n, dtype=bool)
+    even = np.arange(1, _HEIGHTS) / _HEIGHTS
+    regular = np.add.outer(np.flatnonzero(~searched), even).ravel()
+    cuts = np.unique(np.concatenate([np.arange(n + 1.0), y0, y1, crossed, regular]))
+    while True:
+        if crowded.any():
+            whole = np.floor(cuts)
+            drop = (cuts > whole) & crowded[np.minimum(whole, n - 1).astype(np.int64)]
+            stacked = np.add.outer(np.flatnonzero(crowded), even)
+            cuts = np.union1d(cuts[~drop], stacked)
+        # Rounding must not put the middle of a thin slab onto its lower end.
+        at = np.minimum(0.5 * (cuts[1:] + cuts[:-1]), np.nextafter(cuts[1:], 0.0))
+        owner = np.floor(at).astype(np.int64)
+        at[crowded[owner]] = np.add.outer(np.flatnonzero(crowded), _READ_AT).ravel()
+        # Without its crossings a slab is not linear, and reading at even steps
+        # would keep in time with a regular pattern.
+        loose = np.flatnonzero(~searched[owner] & ~crowded[owner])
+        step = ((at[loose] - owner[loose]) * _HEIGHTS).astype(np.int64)
+        height = owner[loose] + _READ_AT[np.minimum(step, _HEIGHTS - 1)]
+        inside = (height > cuts[loose]) & (height < cuts[loose + 1])
+        at[loose[inside]] = height[inside]
+        # Every piece crosses the slabs from ``first`` up to, not including, ``last``.
+        first, last = np.searchsorted(at, top), np.searchsorted(at, bottom)
+        work = np.bincount(pixel, weights=last - first, minlength=n)
+        if (crowded | (work <= limit)).all():
+            break
+        crowded |= work > limit
+    del top, bottom, regular
+
+    # The winding on the left edge of a pixel is a whole number that changes
+    # where a contour passes that edge. What the pieces inside do not account
+    # for in the mean is its value at the top.
+    enters, leaves = x0 == 0, x1 == 0
+    inside = (y1 - y0) * (1.0 - (0.5 * (x0 + x1)).clip(0.0, 1.0))
+    inside += leaves * (pixel + 1 - y1) - enters * (pixel + 1 - y0)
+    edge = np.rint(mean - np.bincount(pixel, weights=inside, minlength=n))
+    size, bounds = len(at), np.searchsorted(cuts, np.arange(n + 1))
+    change = np.zeros(size)
+    for passed, y, turn in ((enters, y0, -1), (leaves, y1, 1)):
+        slab = np.searchsorted(at, y[passed])
+        slab = slab[slab < bounds[pixel[passed] + 1]]
+        change += turn * np.bincount(slab, minlength=size)
+    change = np.append(0, np.cumsum(change))
+    wound = edge[owner] + change[1:] - change[bounds[owner]]
+    odd = wound.astype(np.int64) & 1
+    share = odd.astype(np.float64)
+    del enters, leaves, inside, change
+
+    active = np.bincount(first, minlength=size + 1)
+    active = np.cumsum(active - np.bincount(last, minlength=size + 1))[:size]
+    for start, stop in _chunks(active, _BAND_PIECES):
+        low, high = np.maximum(first, start), np.minimum(last, stop)
+        k, slab = _spread(low - start, np.maximum(high - low, 0))
+        rise = y1[k] - y0[k]
+        t = (at[start:stop][slab] - y0[k]) / rise
+        x = (x0[k] + t * (x1[k] - x0[k])).clip(0.0, 1.0)
+        wound[start:stop] += np.bincount(
+            slab, weights=np.sign(rise) * (1.0 - x), minlength=stop - start
+        )
+        # Sorted by slab and x at once, as one number.
+        x = np.sort(slab + 0.5 * x)
+        # Every other distance to the right edge counts with a minus.
+        x = 1.0 - 2.0 * (x - np.floor(x))
+        x[1::2] *= -1.0
+        ends = np.append(0, np.cumsum(active[start:stop]))
+        total = np.diff(np.append(0.0, np.cumsum(x))[ends])
+        share[start:stop] += total * (1 - 2 * ((odd[start:stop] + ends[:-1]) & 1))
+
+    # Where every height shows the same two neighbouring windings, the mean is
+    # enough after all. It is exact for shapes side by side, however many.
+    whole = bounds[:-1]
+    low = np.floor(np.minimum.reduceat(wound, whole) + _SAME)
+    high = np.ceil(np.maximum.reduceat(wound, whole) - _SAME)
+    mixed = np.maximum.reduceat(np.abs(_fold(wound) - share), whole) > _SAME
+    mixed |= high - low > 1
+    share = np.bincount(owner, weights=share * np.diff(cuts), minlength=n)
+    return np.where(mixed, share, _fold(mean.copy()))
+
+
+def _fold(winding: np.ndarray) -> np.ndarray:
+    """Even-odd coverage where only two neighbouring windings meet, in place.
+
+    A pixel wound twice is outside again, so the winding is folded into
+    ``[0, 1]`` rather than clamped there. Clamping is the non-zero rule, and
+    Photoshop does not use it -- see the module docstring.
+    """
+    np.abs(winding, out=winding)
+    np.mod(winding, 2.0, out=winding)
+    return np.subtract(1.0, np.abs(winding - 1.0), out=winding)
+
+
+def _accumulate(
+    p0: np.ndarray, p1: np.ndarray, left: int, top: int, right: int, bottom: int
+) -> tuple[np.ndarray, ...]:
+    """Winding of the pixels in one tile by segments that are cut into rows.
+
+    Also returns the tangled pixels and their pieces, as :py:func:`_even_odd`
+    takes them.
+    """
+    here = np.minimum(p0[:, 0], p1[:, 0]) < right
+    p0, p1 = p0[here], p1[here]
+    row = np.floor(np.minimum(p0[:, 1], p1[:, 1]))
+    q0, q1, owner = _split(p0, p1, 0, left, right)
+    row = row[owner]
+
+    # A piece left of the tile still turns every pixel of its row. Column -1
+    # is where it is kept; one to the right lands past the last column and
+    # falls out of the slice below.
+    width = right - left
+    col = np.clip(np.floor(np.minimum(q0[:, 0], q1[:, 0])), left - 1, right)
+    share = np.clip(0.5 * (q0[:, 0] + q1[:, 0]) - col, 0.0, 1.0)
+    rise = q1[:, 1] - q0[:, 1]
+
+    stride = width + 3
+    cells = (bottom - top) * stride
+    cell = ((row - top) * stride + (col - left + 1)).astype(np.int64)
+    acc = np.zeros(cells)
+    acc += np.bincount(cell, weights=rise * (1.0 - share), minlength=cells)
+    acc += np.bincount(cell + 1, weights=rise * share, minlength=cells)
+    rows = acc.reshape(bottom - top, stride)
+    np.cumsum(rows, axis=1, out=rows)
+
+    visible = (col >= left) & (col < right)
+    tangled = np.zeros(0, dtype=np.int64)
+    if visible.any():
+        tangled = _tangled(cell[visible], q0[visible], q1[visible])
+    inside = np.flatnonzero(np.isin(cell, tangled))
+    upper = np.minimum(q0[inside, 1], q1[inside, 1])
+    inside = inside[np.lexsort((upper, cell[inside]))]
+    pixel = np.searchsorted(tangled, cell[inside])
+    corner = np.stack([col[inside], row[inside] - pixel], axis=1)
+    starts, ends = q0[inside] - corner, q1[inside] - corner
+    for point in (starts, ends):
+        # Rounding can put a cut just outside of its row.
+        np.clip(point[:, 1], pixel, pixel + 1, out=point[:, 1])
+    return rows, tangled, pixel, starts, ends
+
+
+def _fill_tile(
+    p0: np.ndarray, p1: np.ndarray, left: int, top: int, right: int, bottom: int
+) -> np.ndarray:
+    """Coverage of the pixels in one tile by segments that are cut into rows."""
+    rows, tangled, pixel, q0, q1 = _accumulate(p0, p1, left, top, right, bottom)
+    if len(tangled):
+        exact = _even_odd(pixel, q0, q1, rows.ravel()[tangled])
+    _fold(rows)
+    if len(tangled):
+        rows.ravel()[tangled] = exact
+    rows[rows <= _RESIDUE] = 0.0
+    return rows[:, 1:-2]
 
 
 def fill_coverage(polylines: list, width: int, height: int) -> np.ndarray:
-    """Area of ``polylines`` inside each pixel, under the non-zero rule.
+    """Area of ``polylines`` inside each pixel, under the even-odd rule.
 
     Each polyline is an ``(n, 2)`` array of ``(x, y)`` vertices and is closed
     implicitly. Together they describe one path: a subpath wound against its
@@ -163,49 +447,28 @@ def fill_coverage(polylines: list, width: int, height: int) -> np.ndarray:
         reaches = (lowest > top) & (highest < bottom)
         if not reaches.any():
             continue
-        rows0, rows1 = _split(p0[reaches], p1[reaches], 1, top, bottom)
+        rows0, rows1, _ = _split(p0[reaches], p1[reaches], 1, top, bottom)
+        row = np.floor(np.minimum(rows0[:, 1], rows1[:, 1]))
+        first = np.minimum(rows0[:, 0], rows1[:, 0])
+        inside = (row >= top) & (row < bottom) & (first < width)
+        if not inside.any():
+            continue
+        rows0, rows1, first = rows0[inside], rows1[inside], first[inside]
 
         # Cutting those at every column they cross multiplies them again, by
         # as much as the width of the canvas for a single piece that spans
         # it. Banding the rows does not bound that, so the second cut is
-        # taken a span of pieces at a time, each span sized from the cuts it
-        # is about to make.
-        cells = (bottom - top) * stride
-        acc = np.zeros(cells)
-        columns = _cuts(rows0[:, 0], rows1[:, 0], 0, width)[2] + 1
-        for start, stop in _chunks(columns, _BAND_PIECES):
-            q0, q1 = _split(rows0[start:stop], rows1[start:stop], 0, 0, width)
-
-            middle = 0.5 * (q0 + q1)
-            row = np.floor(middle[:, 1]).astype(np.int64)
-            inside = (row >= top) & (row < bottom)
-            if not inside.any():
-                continue
-            row, middle = row[inside] - top, middle[inside]
-            rise = (q1[:, 1] - q0[:, 1])[inside]
-
-            # A piece left of the canvas still turns every pixel of its row.
-            # Column -1 is where it is kept, though the ``share`` clamp just
-            # below would carry it into column 0 on its own; one to the right
-            # lands past the last column and falls out of the slice below.
-            col = np.clip(np.floor(middle[:, 0]), -1, width).astype(np.int64)
-            share = np.clip(middle[:, 0] - col, 0.0, 1.0)
-
-            cell = row * stride + (col + 1)
-            acc += np.bincount(cell, weights=rise * (1.0 - share), minlength=cells)
-            acc += np.bincount(cell + 1, weights=rise * share, minlength=cells)
-
-        rows = acc[:cells].reshape(bottom - top, stride)
-        np.cumsum(rows, axis=1, out=rows)
-        np.abs(rows, out=rows)
-        # Even-odd: a pixel wound twice is outside again, so the winding is
-        # folded into [0, 1] rather than clamped there. Clamping is the
-        # non-zero rule, and Photoshop does not use it -- see the module
-        # docstring.
-        np.mod(rows, 2.0, out=rows)
-        np.subtract(1.0, np.abs(rows - 1.0), out=rows)
-        rows[rows <= _RESIDUE] = 0.0
-        coverage[top:bottom] = rows[:, 1 : width + 1]
+        # taken a span of columns at a time, each span sized from the pieces
+        # it is about to make.
+        last = np.maximum(rows0[:, 0], rows1[:, 0])
+        opens = np.clip(np.floor(first), 0, width).astype(np.int64)
+        closes = np.clip(np.floor(last) + 1, 0, width).astype(np.int64)
+        pieces = np.bincount(opens, minlength=width + 1)
+        pieces -= np.bincount(closes, minlength=width + 1)
+        for left, right in _chunks(np.cumsum(pieces)[:width], _BAND_PIECES):
+            coverage[top:bottom, left:right] = _fill_tile(
+                rows0, rows1, left, top, right, bottom
+            )
     return coverage
 
 
