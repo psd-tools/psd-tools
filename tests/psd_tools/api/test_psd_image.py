@@ -1141,6 +1141,26 @@ def test_new_multichannel_accepts_a_sequence() -> None:
     assert PSDImage.new("MULTICHANNEL", (4, 4), color=0.5).background_color == 0.5
 
 
+@pytest.mark.parametrize("compression", list(Compression))
+@pytest.mark.parametrize("mode", ["I;16", "I;16B", "I;16N"])
+def test_frompil_keeps_16bit_grayscale(mode: str, compression: Compression) -> None:
+    values = np.array([[0, 100, 300], [20000, 40001, 65535]], dtype=np.uint16)
+    dtype = {"I;16": "<u2", "I;16B": ">u2", "I;16N": "=u2"}[mode]
+    image = Image.frombytes(mode, (3, 2), values.astype(dtype).tobytes())
+
+    stream = io.BytesIO()
+    PSDImage.frompil(image, compression=compression).save(stream)
+    stream.seek(0)
+    psd = PSDImage.open(stream)
+
+    assert (psd.color_mode, psd.depth) == (ColorMode.GRAYSCALE, 16)
+    stored = np.rint(psd.toarray()[:, :, 0] * 65535).astype(np.uint16)
+    assert stored.tolist() == values.tolist()
+    preview = psd.topil()
+    assert preview is not None
+    assert np.array(preview).tolist() == (values >> 8).tolist()
+
+
 @pytest.mark.parametrize("colors", [5, 256])
 def test_frompil_keeps_the_palette(colors: int) -> None:
     """A mode "P" image keeps its indices and colors, also with a short palette."""

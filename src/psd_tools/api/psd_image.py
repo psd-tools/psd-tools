@@ -258,7 +258,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         Create a new layer-less PSD document from PIL Image.
 
         The color of an ``RGBA`` or ``LA`` image is stored composited over
-        white, as :py:meth:`fromarray` stores it.
+        white, as :py:meth:`fromarray` stores it. A 16-bit grayscale image
+        (``"I;16"``) makes a 16-bit grayscale document.
 
         :param image: PIL Image object. The palette of a mode ``"P"`` image is
             kept, but not its transparent color.
@@ -273,7 +274,10 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
         image.load()  # loading can change the size, e.g. a rotated TIFF
-        header = cls._make_header(image.mode, image.size)
+        if image.mode.startswith("I;16"):
+            header = cls._make_header("L", image.size, 16)
+        else:
+            header = cls._make_header(image.mode, image.size)
         # TODO: Add default metadata.
         # TODO: Perhaps make this smart object.
         image_data = ImageData(compression=compression)
@@ -285,6 +289,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             planes = [pil_io.encode_channel(channel, 1) for channel in image.split()]
         elif image.mode in ("RGBA", "LA"):
             planes = pil_io.encode_matted_channels(image)
+        elif header.depth == 16:
+            planes = [np.asarray(image).astype(">u2").tobytes()]
         else:
             planes = [channel.tobytes() for channel in image.split()]
         image_data.set_data(planes, header)
