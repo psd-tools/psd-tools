@@ -16,6 +16,7 @@ from psd_tools.api.psd_image import PSDImage
 from psd_tools.api.smart_object import SmartObject
 from psd_tools.constants import LinkedLayerType, Tag
 from psd_tools.psd.linked_layer import LinkedLayer, LinkedLayers
+from psd_tools.psd.tagged_blocks import TaggedBlock
 
 from ..utils import full_name
 
@@ -79,6 +80,36 @@ def test_smart_object_external(
     assert external_object.filesize == 17272
     with external_object.open(full_name("")) as f:
         assert f.read() == linked_layer_png
+
+
+def test_placed_layer_without_descriptor(linked_layer_png: bytes) -> None:
+    """A file from before Photoshop CS3 names the linked file in ``plLd`` alone."""
+    psdimage = PSDImage.open(full_name("placedLayer.psd"))
+    blocks = psdimage[3].tagged_blocks
+    placed = blocks[Tag.PLACED_LAYER2].data
+    del blocks[Tag.SMART_OBJECT_LAYER_DATA1], blocks[Tag.PLACED_LAYER2]
+    blocks[Tag.PLACED_LAYER1] = TaggedBlock(key=Tag.PLACED_LAYER1, data=placed)
+    with io.BytesIO() as f:
+        psdimage.save(f)
+        f.seek(0)
+        layer = PSDImage.open(f)[3]
+    assert isinstance(layer, SmartObjectLayer)
+    smart_object = layer.smart_object
+    assert smart_object.unique_id == "5a96c404-ab9c-1177-97ef-96ca454b82b7"
+    assert smart_object.kind == "data"
+    assert smart_object.filename == "linked-layer.png"
+    assert smart_object.data == linked_layer_png
+
+
+def test_smart_object_without_any_block_has_no_id() -> None:
+    psdimage = PSDImage.open(full_name("placedLayer.psd"))
+    blocks = psdimage[3].tagged_blocks
+    del blocks[Tag.SMART_OBJECT_LAYER_DATA1], blocks[Tag.PLACED_LAYER2]
+    smart_object = SmartObject(psdimage[3])
+    with pytest.raises(ValueError, match="config not found"):
+        smart_object.unique_id
+    with pytest.raises(ValueError, match="data not found"):
+        smart_object.data
 
 
 # ---------------------------------------------------------------------------
