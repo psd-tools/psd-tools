@@ -1320,6 +1320,15 @@ def test_group_insert(
     )  # Negative index insert the item before the one currently at the given index.
 
 
+def test_move_down_unsigned_offset() -> None:
+    psd = PSDImage.new("RGB", (10, 10))
+    first = psd.create_group(name="first")
+    second = psd.create_group(name="second")
+
+    second.move_down(np.uint8(1))  # type: ignore[arg-type]
+    assert list(psd) == [second, first]
+
+
 def test_non_integer_index_keeps_the_layer() -> None:
     psd = PSDImage.new("RGB", (10, 10), color=1.0)
     first = psd.create_pixel_layer(Image.new("RGB", (2, 2)), name="first")
