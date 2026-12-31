@@ -1,0 +1,13 @@
+{
+  "name": "stroke-wide",
+  "photoshop_version": "28.0.1",
+  "backdrop": [255, 255, 255],
+  "cell": [540, 540],
+  "columns": 2,
+  "cases": [
+    {"name": "square-100", "size": [20, 20], "color": [255, 255, 0], "stroke": {"position": "outside", "size": 100, "fill": "color", "color": [0, 0, 0]}},
+    {"name": "disc-100", "shape": "ellipse", "size": [60, 60], "color": [255, 255, 0], "stroke": {"position": "outside", "size": 100, "fill": "color", "color": [0, 0, 0]}},
+    {"name": "square-250", "size": [20, 20], "color": [255, 255, 0], "stroke": {"position": "outside", "size": 250, "fill": "color", "color": [0, 0, 0]}},
+    {"name": "disc-250", "shape": "ellipse", "size": [30, 30], "color": [255, 255, 0], "stroke": {"position": "outside", "size": 250, "fill": "color", "color": [0, 0, 0]}}
+  ]
+}

@@ -103,7 +103,7 @@ Optional dependencies
 ---------------------
 
 The ``composite`` extra supplies ``aggdraw``, which draws vector strokes, and
-``scipy``, which places stroke effects. Without them, a stored preview and
+``scipy``, which draws gradients, drop shadows and outer glows. Without them, a stored preview and
 pixel layers still render, and a feature that needs a missing package raises
 ``ImportError`` with the install command::
 

@@ -1,14 +1,13 @@
 import logging
 import math
+import sys
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
-import scipy.ndimage  # type: ignore[import-untyped]
-import scipy.spatial  # type: ignore[import-untyped]
 from PIL import Image
 
 from psd_tools.api.effects import ColorOverlay, GradientOverlay, Stroke, _Effect
@@ -22,7 +21,6 @@ from psd_tools.composite.composite import (
 from psd_tools.composite.effects import (
     _BANDS,
     _distance_band,
-    _grow,
     _signed_distance,
     stroke_bbox,
 )
@@ -516,14 +514,67 @@ def test_hard_edged_stroke_matches_photoshop(filename: str) -> None:
     """A stroke on a hard-edged mask lands where Photoshop puts it (#799).
 
     Every file holds squares with no partial alpha, so the boundary the stroke is
-    measured from is a fact, not a modelling choice. Straight runs match
-    Photoshop exactly, since a ramp linear in distance is the exact area of a
-    pixel cut by a straight edge. Only the corner arcs, where the ramp
-    approximates a curved cut, differ, hence a bound rather than equality; the
-    bound is tighter than the 0.01 used elsewhere. The inset files have no arcs
-    (an inset of a convex polygon is a polygon) and match exactly.
+    measured from is a fact, not a modelling choice. The bound is tighter than
+    the 0.01 used elsewhere.
     """
     check_composite_quality(filename, threshold=1e-4)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "stroke-positions.psd",
+        "outside-stroke.psd",
+        "center-stroke-sizes.psd",
+        "inset-stroke-sizes.psd",
+        "antialiased-stroke-edge.psd",
+        "feathered-stroke.psd",
+        "group-stroke-off-canvas.psd",
+        "group-clips-child-stroke.psd",
+        "shape-stroke-raster-mask.psd",
+    ],
+)
+def test_a_stroke_goes_around_a_corner_as_in_photoshop(filename: str) -> None:
+    """Every pixel of a solid stroke, its corners included (#1240)."""
+    psd = PSDImage.open(full_name(f"effects/{filename}"))
+    preview = psd.topil(apply_icc=False)
+    drawn = psd.composite(force=True, apply_icc=False)
+    assert preview is not None and drawn is not None
+    reference = np.asarray(preview.convert("RGBA"), dtype=np.int16)
+    error = np.abs(np.asarray(drawn.convert("RGBA"), dtype=np.int16) - reference)
+    assert error.max() <= 1
+
+
+@pytest.mark.parametrize("name", ["square-100", "disc-100", "square-250", "disc-250"])
+def test_a_wide_stroke_is_faceted_as_in_photoshop(name: str) -> None:
+    """Wide strokes keep the polygonal outline, not a circular arc (#1240)."""
+    psd = PSDImage.open(full_name("effects/stroke-wide.psd"))
+    preview = psd.topil()
+    drawn = psd.composite(force=True)
+    assert preview is not None and drawn is not None
+    layer = next(sub for sub in psd if sub.name == name)
+    size = int(name.rsplit("-", 1)[1])
+    left, top, right, bottom = layer.bbox
+    box = (left - size - 2, top - size - 2, right + size + 2, bottom + size + 2)
+    reference = np.asarray(preview.crop(box).convert("L"), dtype=np.int16)
+    error = np.abs(np.asarray(drawn.crop(box).convert("L"), dtype=np.int16) - reference)
+    # Antialiasing differs along the edge, and more of it at the widest size.
+    if size == 100:
+        assert error.max() <= 16
+    else:
+        assert (error > 32).mean() < 0.01
+
+
+def test_a_solid_stroke_needs_no_scipy(monkeypatch: pytest.MonkeyPatch) -> None:
+    psd = PSDImage.open(full_name("effects/outside-stroke.psd"))
+    for module in ("scipy", "scipy.ndimage", "scipy.spatial"):
+        monkeypatch.setitem(sys.modules, module, None)
+    monkeypatch.setattr(effects, "HAS_SCIPY", False)
+    preview = psd.topil(apply_icc=False)
+    drawn = psd.composite(force=True, apply_icc=False)
+    assert preview is not None and drawn is not None
+    reference = np.asarray(preview.convert("RGBA"), dtype=np.int16)
+    assert np.abs(np.asarray(drawn.convert("RGBA"), np.int16) - reference).max() <= 1
 
 
 def test_a_feathered_mask_takes_the_stroke_over_its_whole_ramp() -> None:
@@ -1093,7 +1144,7 @@ def test_the_nearest_pixel_is_not_the_nearest_boundary() -> None:
     Each partial pixel states a boundary up to half a pixel either side of its
     own centre, so a pixel one further away can state one a whole pixel
     nearer. Taking the nearest *pixel*'s word for it hands the answer to
-    whichever of two equidistant ones ``distance_transform_edt`` happens to
+    whichever of two equidistant ones a distance transform happens to
     return, which is not a choice the mask makes: mirror the mask and the
     stroke moves.
 
@@ -1141,10 +1192,9 @@ def test_a_stroke_does_not_depend_on_which_way_the_mask_faces() -> None:
 
     for mask in (alpha, scattered):
         for limits in ((0.0, 3.0), (-3.0, 0.0), (-1.5, 1.5)):
-            reach = max(abs(limits[0]), abs(limits[1])) + 1.0
-            band = _distance_band(_signed_distance(mask, reach), *limits)
+            band = _distance_band(_signed_distance(mask), *limits)
             for axis in (0, 1):
-                turned = _signed_distance(np.flip(mask, axis), reach)
+                turned = _signed_distance(np.flip(mask, axis))
                 flipped = _distance_band(turned, *limits)
                 assert np.array_equal(band, np.flip(flipped, axis)), (limits, axis)
 
@@ -1152,17 +1202,11 @@ def test_a_stroke_does_not_depend_on_which_way_the_mask_faces() -> None:
 def test_a_mask_does_not_meet_itself_around_the_array_edge() -> None:
     """The first row is not the last row's neighbour (#799 review).
 
-    :py:func:`_grow` marks the hard 0-to-1 steps, and rolling rather than
-    slicing makes a layer flush against one side of its viewport a neighbour
-    of the transparency against the other -- which puts a phantom boundary
-    between them and measures the whole stroke from it. Nothing in the corpus
-    reaches that, because :py:func:`stroke_bbox` grants a pixel of clear
-    border on every side, so it takes a test of its own.
+    A layer flush against one side of its viewport must not meet the
+    transparency against the other. Nothing in the corpus reaches that, because
+    :py:func:`stroke_bbox` grants a pixel of clear border on every side, so it
+    takes a test of its own.
     """
-    mask = np.zeros((1, 6), dtype=bool)
-    mask[0, 5] = True
-    assert _grow(mask)[0].tolist() == [False, False, False, False, True, True]
-
     opaque = np.zeros((4, 6), dtype=np.float32)
     opaque[:, 0] = 1.0  # opaque against one edge, clear against the other
     distance = _signed_distance(opaque)
@@ -1170,53 +1214,29 @@ def test_a_mask_does_not_meet_itself_around_the_array_edge() -> None:
     assert distance[0].tolist() == [-0.5, 0.5, 1.5, 2.5, 3.5, 4.5]
 
 
-def _antialiased_disc(size: int, radius: float) -> np.ndarray:
-    """A disc centred on a ``size`` square, its edge antialiased over a pixel."""
-    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
-    distance = np.hypot(y - size / 2, x - size / 2)
-    return np.clip(radius - distance + 0.5, 0, 1).astype(np.float32)
+def _full_search(alpha: np.ndarray) -> np.ndarray:
+    """``_signed_distance`` the long way: every pair of pixels.
 
-
-def _full_search(
-    alpha: np.ndarray, partial: np.ndarray, near: np.ndarray, radius: float
-) -> np.ndarray:
-    """``_nearest_boundary`` the long way: every offset within ``radius``.
-
-    The float32 lengths are rounded before the cutoff, and a seed's cost is
-    rounded again when ``near`` is added, which is the arithmetic the k-d tree
-    search has to reproduce rather than approximate.
+    The length of a run of straight, diagonal and knight's moves in closed form,
+    for ``long >= short``: the two moves on either side of the direction.
     """
-    height, width = alpha.shape
-    field = np.where(partial, near, np.where(alpha >= 1, -np.inf, np.inf)).astype(
-        np.float32
+    y, x = np.indices(alpha.shape).reshape(2, -1)
+    dy, dx = np.abs(y[:, None] - y), np.abs(x[:, None] - x)
+    long, short = np.maximum(dy, dx), np.minimum(dy, dx)
+    length = np.where(
+        long >= 2 * short,
+        long - 2 * short + short * np.sqrt(5.0),
+        (long - short) * np.sqrt(5.0) + (2 * short - long) * np.sqrt(2.0),
     )
-    rows, cols = np.nonzero(~partial)
-    reach = int(min(math.ceil(radius), max(height, width)))
-    outward = np.full(rows.shape, np.inf, dtype=np.float32)
-    inward = np.full(rows.shape, -np.inf, dtype=np.float32)
-    for dy in range(-reach, reach + 1):
-        for dx in range(-reach, reach + 1):
-            length = np.float32(math.hypot(dy, dx))
-            if length > radius:
-                continue
-            r, c = rows + dy, cols + dx
-            valid = (r >= 0) & (r < height) & (c >= 0) & (c < width)
-            hit = np.zeros(rows.shape, dtype=bool)
-            hit[valid] = partial[r[valid], c[valid]]
-            stated = np.zeros(rows.shape, dtype=np.float32)
-            stated[hit] = near[r[hit], c[hit]]
-            outward = np.where(hit, np.minimum(outward, stated + length), outward)
-            inward = np.where(hit, np.maximum(inward, stated - length), inward)
-    # Only pixels whose nearest seed is in reach are answered for.
-    within = scipy.ndimage.distance_transform_edt(~partial) <= radius
-    solid = alpha[rows, cols] >= 1
-    stated = np.where(solid, inward, outward)
-    keep = within[rows, cols]
-    field[rows[keep], cols[keep]] = stated[keep]
-    return field
+    flat = alpha.ravel().astype(np.float64)
+    near = 0.5 - flat
+    outward = np.where(flat > 0, length + near, np.inf).min(axis=1)
+    inward = np.where(flat < 1, length - near, np.inf).min(axis=1)
+    field = np.where(flat <= 0, outward, np.where(flat >= 1, -inward, near))
+    return field.reshape(alpha.shape)
 
 
-def _soft_masks() -> list[tuple[str, np.ndarray]]:
+def _masks() -> list[tuple[str, np.ndarray]]:
     rng = np.random.default_rng(897)
     masks: list[tuple[str, np.ndarray]] = []
     for index in range(24):
@@ -1241,115 +1261,30 @@ def _soft_masks() -> list[tuple[str, np.ndarray]]:
     single = np.zeros((9, 11), dtype=np.float32)
     single[4, 5] = 0.3
     masks.append(("single", single))
-    masks.append(("flat", np.full((7, 7), 0.5, dtype=np.float32)))
-    return [(name, a) for name, a in masks if ((a > 0) & (a < 1)).any()]
+    for value in (0.0, 0.5, 1.0):
+        masks.append((f"flat-{value}", np.full((7, 7), value, dtype=np.float32)))
+    hard = np.zeros((40, 30), dtype=np.float32)
+    hard[12:20, 9:17] = 1.0
+    masks.append(("hard", hard))
+    return masks
 
 
-@pytest.mark.parametrize(
-    "radius", [0.5, 1.0, math.sqrt(2), 2.0, math.sqrt(5), 5.0, 5.5, 9.3]
-)
-def test_the_nearest_boundary_matches_a_search_of_every_offset(radius: float) -> None:
-    """Reach edges, hypot-exact radii and masks of every density agree bitwise.
-
-    A radius sitting on a hypot (``sqrt(2)``, ``5.0``) is where a float32
-    length and its float64 query disagree about whether a seed is in reach,
-    and a radius under 1 reaches no seed at all.
-    """
-    for name, alpha in _soft_masks():
-        partial = (alpha > 0) & (alpha < 1)
-        near = (0.5 - alpha).astype(np.float32)
-        expected = _full_search(alpha, partial, near, radius)
-        found = effects._nearest_boundary(alpha, partial, near, radius)
-        assert np.array_equal(found, expected), (name, radius)
+def test_the_distance_matches_a_search_of_every_pixel() -> None:
+    for name, alpha in _masks():
+        found = _signed_distance(alpha)
+        np.testing.assert_allclose(found, _full_search(alpha), atol=1e-5, err_msg=name)
 
 
-_REAL_TREE = scipy.spatial.cKDTree
-
-
-class _CountingTree:
-    """``cKDTree`` that keeps what each query returned, patched in by a test."""
-
-    returned: ClassVar[list[int]] = []
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._tree = _REAL_TREE(*args, **kwargs)
-
-    def query_ball_point(self, *args: Any, **kwargs: Any) -> Any:
-        found = self._tree.query_ball_point(*args, **kwargs)
-        self.returned.append(sum(len(hits) for hits in found))
-        return found
-
-
-def test_the_search_is_bounded_by_the_seeds_in_reach(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("limits", [(0.0, 1.0), (0.0, 2.5), (-3.0, 0.0), (-4.0, 4.0)])
+def test_a_stroke_has_no_seam_where_its_mask_is_cut(
+    limits: tuple[float, float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A wide stroke on a small shape evaluates a seed annulus, not the reach (#897).
-
-    The candidates per pixel are the seeds in an annulus one pixel wide, not
-    the ``(2 * reach + 1) ** 2`` offsets around it, and a batch never holds
-    more than :py:data:`effects._BATCH_CANDIDATES` of them.
-    """
-    monkeypatch.setattr(_CountingTree, "returned", [])
-    monkeypatch.setattr(scipy.spatial, "cKDTree", _CountingTree)
-    monkeypatch.setattr(effects, "_BATCH_CANDIDATES", 5000)
-    reach = 100.0
-    disc = _antialiased_disc(300, 100.0)
-    partial = (disc > 0) & (disc < 1)
-    near = (0.5 - disc).astype(np.float32)
-
-    field = effects._nearest_boundary(disc, partial, near, reach)
-
-    returned = _CountingTree.returned
-    assert len(returned) > 1, "the tree was never queried in batches"
-    assert max(returned) <= 5000
-    # Each pixel's annulus is at most 12 * (reach + 2) lattice points.
-    answered = np.count_nonzero(np.isfinite(field) & ~partial)
-    assert answered > 0
-    assert sum(returned) <= answered * 12 * (reach + 2)
-
-
-@pytest.mark.parametrize("batch", [1, 7, 4096])
-def test_a_batch_boundary_does_not_change_the_field(
-    monkeypatch: pytest.MonkeyPatch, batch: int
-) -> None:
-    disc = _antialiased_disc(40, 15.0)
-    partial = (disc > 0) & (disc < 1)
-    near = (0.5 - disc).astype(np.float32)
-    whole = effects._nearest_boundary(disc, partial, near, 9.0)
-    monkeypatch.setattr(effects, "_BATCH_CANDIDATES", batch)
-    assert np.array_equal(effects._nearest_boundary(disc, partial, near, 9.0), whole)
-
-
-def test_a_large_canvas_is_still_cut_into_bounded_batches() -> None:
-    """Pixels far from any seed do not swallow the batches of those after them.
-
-    A running sum in float32 stops growing once it passes the size of its
-    increments times 2**24, and every pixel after that would fall in one batch.
-    Millions of pixels at the widest reach, then many near a seed, is how a
-    large canvas gets there.
-    """
-    far, near = 4_000_000, 1_000_000
-    queried = np.r_[np.full(far, 251.0), np.full(near, 1.0)]
-
-    bounds = effects._batch_bounds(queried)
-
-    assert bounds[0] == 0 and bounds[-1] == queried.size
-    estimate = np.add.reduceat(12.0 * (queried + 2.0), bounds[:-1])
-    # A batch holds the cap plus the pixel that crossed it.
-    assert estimate.max() <= effects._BATCH_CANDIDATES + 12.0 * (251.0 + 2.0)
-    assert len(bounds) - 1 > far * 12 * 253 // effects._BATCH_CANDIDATES
-
-
-def test_a_feathered_mask_is_searched_exactly() -> None:
-    """Every pixel of the layer a seed, with the widest spread of weights."""
-    rng = np.random.default_rng(1)
-    alpha = np.zeros((40, 40), dtype=np.float32)
-    alpha[10:30, 10:30] = rng.random((20, 20), dtype=np.float32)
-    partial = (alpha > 0) & (alpha < 1)
-    near = (0.5 - alpha).astype(np.float32)
-    expected = _full_search(alpha, partial, near, 30.0)
-    found = effects._nearest_boundary(alpha, partial, near, 30.0)
-    assert np.array_equal(found, expected)
+    """A band is the same whichever squares it is measured in, and how far."""
+    monkeypatch.setattr(effects, "_STROKE_TILE", 1)
+    for name, alpha in _masks():
+        found = _distance_band(_signed_distance(alpha, *limits), *limits)
+        whole = _distance_band(_full_search(alpha), *limits)
+        np.testing.assert_allclose(found, whole, atol=1e-5, err_msg=name)
 
 
 def test_every_stroke_position_draws() -> None:
@@ -1370,20 +1305,6 @@ def test_every_stroke_position_draws() -> None:
     for desc in (_stroke_descriptor(b"nope", 2.0), omitted):
         _, mask = effects.draw_stroke_effect((0, 0, 8, 8), shape, desc, psd)
         assert mask.sum() > 0, "an unrecognised position drew nothing"
-
-
-def test_a_stroke_asks_for_scipy_by_name_when_it_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The one package a stroke still needs has to say so itself.
-
-    Asserted because the obvious way to guard the band is ``@require_scipy``,
-    whose message tells the reader to install scipy for *gradient fills* --
-    accurate about the package and misleading about why.
-    """
-    monkeypatch.setattr(effects, "HAS_SCIPY", False)
-    with pytest.raises(ImportError, match="Stroke effects require: scipy"):
-        check_composite_quality("effects/outside-stroke.psd", threshold=1.0)
 
 
 def _rendered(

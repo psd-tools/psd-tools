@@ -16,8 +16,8 @@ The ``composite`` extra installs ``aggdraw`` and ``scipy``::
     pip install 'psd-tools[composite]'
 
 ``aggdraw`` draws vector strokes; filled shapes and pattern fills do not need
-it. ``scipy`` is needed for gradients, stroke effects, and some adjustments,
-including brightness/contrast and hue/saturation.
+it. ``scipy`` is needed for gradients (those of a stroke included), drop shadows, outer glows, and some
+adjustments, including brightness/contrast and hue/saturation.
 
 Without them, the stored preview and pixel layers still render. A feature that
 needs a missing package raises ``ImportError`` with this install command. See

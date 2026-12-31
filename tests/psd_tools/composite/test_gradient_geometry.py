@@ -309,12 +309,13 @@ def test_a_gradient_stroke_at_an_angle_matches_photoshop(name: str) -> None:
     reference, drawn = _renders("effects/gradient-angle-box.psd")
     doc = PSDImage.open(full_name("effects/gradient-angle-box.psd"))
     layer = next(x for x in doc if x.name == name)
-    error = np.abs(drawn - reference)
-    # The corners are left out: a stroke covers them differently with any paint.
     reach = 9
-    across = np.s_[layer.top - reach : layer.bottom + reach, layer.left : layer.right]
-    down = np.s_[layer.top : layer.bottom, layer.left - reach : layer.right + reach]
-    assert max(error[across].max(), error[down].max()) <= 1.1
+    area = np.s_[
+        layer.top - reach : layer.bottom + reach,
+        layer.left - reach : layer.right + reach,
+    ]
+    # A corner rounds the ramp and the coverage both.
+    assert np.abs(drawn[area] - reference[area]).max() <= 2
 
 
 @pytest.mark.parametrize("toward", [-4, 4])
