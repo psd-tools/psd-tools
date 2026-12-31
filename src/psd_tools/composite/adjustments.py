@@ -20,6 +20,7 @@ from psd_tools.api.adjustments import (
     Invert,
     Levels,
     Posterize,
+    SelectiveColor,
     Threshold,
 )
 from psd_tools.api.layers import Layer
@@ -797,6 +798,58 @@ def apply_channelmixer(
 
 
 @_preserve_alpha
+def apply_selectivecolor(
+    img: np.ndarray,
+    colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
+    layer: SelectiveColor,
+) -> np.ndarray:
+    """Apply a selective color adjustment to an image."""
+    if colormode not in (ColorMode.CMYK, ColorMode.RGB):
+        return img
+
+    corrections = layer.corrections
+    if not corrections or not any(any(v) for v in corrections.values()):
+        return img
+
+    # CMYK images store ink inverted; K darkens all three colors when picking ranges.
+    rgb = img[..., :3] * img[..., 3:] if colormode == ColorMode.CMYK else img
+    weights = _selective_color_weights(rgb)
+    ink = _1 - img
+    change = np.zeros_like(img)
+    for name, values in corrections.items():
+        if not any(values):
+            continue
+        amount = np.array(values, dtype=np.float32) / _100
+        if colormode == ColorMode.RGB:
+            # Black goes on top of each of cyan, magenta and yellow.
+            amount = amount[:3] + amount[3] * (_1 + amount[:3])
+        # Relative scales the ink already there, absolute adds to it.
+        delta = amount * ink if layer.method == 0 else amount
+        # Each range is limited on its own, before its weight.
+        change += np.clip(delta, -ink, _1 - ink) * weights[name]
+
+    return _1 - np.clip(ink + change, _0, _1)
+
+
+def _selective_color_weights(rgb: np.ndarray) -> dict[str, np.ndarray]:
+    """How strongly each pixel belongs to each selective color range."""
+    r, g, b = rgb[..., 0:1], rgb[..., 1:2], rgb[..., 2:3]
+    low, mid, high = np.split(np.sort(rgb, axis=2), 3, axis=2)
+    primary, secondary = high - mid, mid - low
+    return {
+        "reds": np.where(r == high, primary, _0),
+        "yellows": np.where(b == low, secondary, _0),
+        "greens": np.where(g == high, primary, _0),
+        "cyans": np.where(r == low, secondary, _0),
+        "blues": np.where(b == high, primary, _0),
+        "magentas": np.where(g == low, secondary, _0),
+        "whites": np.maximum(low * 2 - _1, _0),
+        "neutrals": _1 - (np.abs(high - _HALF) + np.abs(low - _HALF)),
+        "blacks": np.maximum(_1 - high * 2, _0),
+    }
+
+
+@_preserve_alpha
 def apply_posterize(
     img: np.ndarray,
     colormode: Literal[ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB],
@@ -1062,6 +1115,7 @@ ADJUSTMENT_FUNC: dict[str, AdjustmentFn] = {
     "invert": apply_invert,
     "blackandwhite": apply_blackandwhite,
     "channelmixer": apply_channelmixer,
+    "selectivecolor": apply_selectivecolor,
     "posterize": apply_posterize,
     "threshold": apply_threshold,
     "colorlookup": apply_colorlookup,

@@ -6,7 +6,7 @@ This module implements rendering for Photoshop layer effects (also known as
 layer styles). Effects are non-destructive visual enhancements applied to layers
 such as strokes, shadows, glows, and overlays.
 
-**Note**: Effects rendering requires scipy. Install it with::
+**Note**: Gradient fills, drop shadows and outer glows require scipy. Install it with::
 
     pip install 'psd-tools[composite]'
 
@@ -71,7 +71,6 @@ automatically applied when rendering layers that have effects enabled.
 
 import logging
 import math
-from itertools import chain, pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -116,21 +115,31 @@ _MAX_STROKE_SIZE = 250.0
 _MAX_SHADOW_SIZE = 250.0
 
 # What a shadow canvas costs per pixel at its peak: the silhouette, the blurred
-# and the shifted copies, and the coverage pasted from it. Spread adds the
-# distance transforms of a stroke, so it is budgeted as one.
+# and the shifted copies, and the coverage pasted from it. Spread adds
+# distance transforms, so it is budgeted as a stroke.
 _SHADOW_BYTES = 32
 
-# What a stroke canvas costs per pixel at its peak: the signed-distance
-# transients (the transform's float64 planes and the seed index) dwarf the
-# float32 canvas and colour planes, so a budget is checked against this, not
-# 4 bytes. It is the peak RSS of the widest stroke on a thick ring and on a
-# fully feathered mask, with headroom: tracemalloc misses the transform's own
-# buffers.
+# What a stroke canvas costs per pixel at its peak, with headroom.
 _STROKE_BYTES = 128
 
-# Candidate seeds :py:func:`_nearest_boundary` holds at once, which bounds the
-# memory of its queries whatever the reach (#897).
-_BATCH_CANDIDATES = 1 << 18
+# The moves Photoshop measures a stroke in, as ``(row, column, length)``:
+# straight, diagonal and the knight's move of a chess piece. The distance is the
+# shortest run of them, so it is a straight line's along those directions and a
+# little longer between them.
+_MOVES = (
+    (0, 1, 1.0),
+    (1, 0, 1.0),
+    (1, 1, math.sqrt(2.0)),
+    (1, -1, math.sqrt(2.0)),
+    (1, 2, math.sqrt(5.0)),
+    (1, -2, math.sqrt(5.0)),
+    (2, 1, math.sqrt(5.0)),
+    (2, -1, math.sqrt(5.0)),
+)
+
+# The least side of the squares a stroke is measured in. Working on a square that
+# fits the processor's cache is faster, and one with no edge in it is skipped.
+_STROKE_TILE = 256
 
 
 def _enum(desc: Descriptor, key: bytes) -> bytes:
@@ -217,216 +226,100 @@ def stroke_bbox(
     return grown
 
 
-def _grow(mask: np.ndarray) -> np.ndarray:
-    """``mask`` widened by one pixel along each axis.
+def _nearest(cost: np.ndarray, reach: float) -> None:
+    """Lower each ``cost`` to the least ``cost[p]`` plus the distance to ``p``.
 
-    Sliced rather than rolled, so the first row does not count the last one as
-    its neighbour: a layer flush against one side of its viewport and
-    transparent against the other would otherwise read as a boundary between
-    them. No stroke effect can reach that today -- :py:func:`stroke_bbox`
-    grants a pixel of clear border on every side -- so this is stated here
-    rather than relied on there, because widening that margin away is the kind
-    of change nothing else would notice.
+    In place, and exact for every ``p`` within ``reach``. A shortest run takes at
+    most two kinds of :py:data:`_MOVES`, in either order, and stays in the box
+    between its ends. So taking the kinds one after another finds it, each in
+    strides that double.
     """
-    grown = mask.copy()
-    for axis in range(mask.ndim):
-        lead: list[slice] = [slice(None)] * mask.ndim
-        trail: list[slice] = [slice(None)] * mask.ndim
-        lead[axis], trail[axis] = slice(1, None), slice(None, -1)
-        grown[tuple(lead)] |= mask[tuple(trail)]
-        grown[tuple(trail)] |= mask[tuple(lead)]
-    return grown
+    height, width = cost.shape
+    reach = min(reach, height + width)
+    buffer = np.empty_like(cost)
+    for dy, dx, length in _MOVES:
+        left, stride = int(reach / length), 1
+        while left > 0:
+            count = min(stride, left)
+            down, across = count * dy, count * abs(dx)
+            if down >= height or across >= width:
+                break
+            near, far = slice(across, None), slice(width - across)
+            if dx < 0:
+                near, far = far, near
+            here, there = cost[down:, near], cost[: height - down, far]
+            moved = buffer[: height - down, : width - across]
+            np.add(there, count * length, out=moved)
+            np.minimum(here, moved, out=here)
+            np.add(here, count * length, out=moved)
+            np.minimum(there, moved, out=there)
+            left -= count
+            stride *= 2
 
 
-def _batch_bounds(queried: np.ndarray) -> np.ndarray:
-    """Indices that cut pixels with these query radii into bounded batches.
-
-    An annulus one pixel wide holds at most ``4 * (2r + 3) + pi * (2r + 1)``
-    lattice points, under ``12 * (r + 2)``; a batch holds pixels until those
-    sum past :py:data:`_BATCH_CANDIDATES`. The running sum is float64: in
-    float32 it stops growing once it is large, and every later pixel would
-    land in one batch.
-    """
-    ends = np.cumsum(12.0 * (queried + 2.0))
-    steps = np.arange(0.0, ends[-1] + _BATCH_CANDIDATES, _BATCH_CANDIDATES)
-    return np.unique(np.append(np.searchsorted(ends, steps), queried.size))
-
-
-def _nearest_boundary(
-    alpha: np.ndarray, partial: np.ndarray, near: np.ndarray, radius: float
+def _signed_distance(
+    alpha: np.ndarray, lo: float = -math.inf, hi: float = math.inf
 ) -> np.ndarray:
-    """The nearest boundary within ``radius``, as distance, negative inside.
-
-    Every partial pixel states one boundary, ``near`` from its own centre and
-    so up to half a pixel either side of it. A pixel with no coverage of its
-    own is ``min`` over those of ``|x - p| + near[p]`` -- the nearest
-    *boundary*, which is not the nearest pixel stating one: the offsets span a
-    pixel, so a pixel one further away can win. Taking the nearest pixel's
-    word for it leaves the answer to whichever of two equidistant pixels a
-    distance transform happens to return, which is not a choice the mask
-    makes; Photoshop's render of such a mask is mirror-exact, and this is the
-    value it renders. The dual, the nearest boundary from *inside*, is the
-    same minimum over ``|x - p| - near[p]``, negated.
-
-    A seed farther than ``d0 + spread`` from a pixel, ``d0`` being the
-    distance to its nearest seed and ``spread`` the range of ``near``, costs
-    more than that nearest seed does, so only the seeds in that annulus are
-    evaluated, found with a k-d tree. Cost and memory follow the seeds in it
-    rather than ``radius`` squared, and the batches below bound the lists a
-    query returns.
-
-    The result is the float32 arithmetic of a full search over every offset
-    within ``radius``: the lengths are rounded before the cutoff, which is why
-    the query is widened by a margin and the cutoff is applied again to what
-    it returns.
-    """
-    from scipy.ndimage import (  # type: ignore[import-untyped]  # noqa: PLC0415
-        distance_transform_edt,
-    )
-    from scipy.spatial import cKDTree  # type: ignore[import-untyped]  # noqa: PLC0415
-
-    field = np.where(partial, near, np.where(alpha >= 1, -np.inf, np.inf)).astype(
-        np.float32
-    )
-    distance = distance_transform_edt(~partial)
-    active = (distance <= radius) & ~partial
-    if not active.any():
-        return field
-
-    width = alpha.shape[1]
-    pixels = np.flatnonzero(active)
-    del active
-    spread = float(near[partial].max()) - float(near[partial].min())
-    # Lengths are float32 and compared with ``radius`` as such, so a seed can
-    # pass at a true length a rounding above it.
-    cutoff = max(radius, float(np.float32(radius)))
-    margin = max(1e-3, 8.0 * float(np.spacing(np.float32(cutoff + 1.0))))
-    queried = np.minimum(distance.ravel()[pixels] + spread, cutoff) + margin
-    del distance
-    bounds = _batch_bounds(queried)
-
-    seed_pixels = np.flatnonzero(partial)
-    seeds = np.empty((seed_pixels.size, 2), dtype=np.float64)
-    seeds[:, 0], seeds[:, 1] = np.divmod(seed_pixels, width)
-    del seed_pixels
-    weights = near[partial]
-    tree = cKDTree(seeds, balanced_tree=False, compact_nodes=False, copy_data=False)
-
-    for lo, hi in pairwise(bounds):
-        rows, cols = np.divmod(pixels[lo:hi], width)
-        inside = alpha[rows, cols] >= 1
-        points = np.column_stack([rows, cols]).astype(np.float64)
-        found = tree.query_ball_point(points, queried[lo:hi])
-        counts = np.fromiter(map(len, found), np.intp, count=hi - lo)
-        flat = np.fromiter(chain.from_iterable(found), np.intp, count=counts.sum())
-        del found
-        owner = np.repeat(np.arange(hi - lo), counts)
-        length = np.hypot(*(seeds[flat] - points[owner]).T).astype(np.float32)
-        weight = weights[flat]
-        # The inward minimum runs over ``length - near`` and is negated below.
-        stated = np.where(inside[owner], length - weight, weight + length)
-        stated = np.where(length <= radius, stated, np.inf)
-        best = np.full(hi - lo, np.inf, dtype=np.float32)
-        found_any = counts > 0
-        starts = (np.cumsum(counts) - counts)[found_any]
-        best[found_any] = np.minimum.reduceat(stated, starts)
-        field[rows, cols] = np.where(inside, -best, best)
-    return field
-
-
-def _signed_distance(alpha: np.ndarray, reach: float | None = None) -> np.ndarray:
     """Distance from each pixel to the mask boundary, negative inside.
 
     Photoshop reads that boundary off the mask's **coverage**, not off its 0.5
     iso-contour: a pixel at ``alpha`` states that the boundary runs
     ``0.5 - alpha`` from its own centre, and its neighbours measure outward
-    from there. On a hard-edged mask the two readings name the same line --
-    one partial pixel, and the boundary is where its coverage puts it. On a
-    *feathered* one they diverge without limit: a 16 px alpha ramp runs 8 px
-    from the iso-contour at either end and half a pixel from the boundary
-    everywhere, so a stroke of any size covers all of it.
-    ``effects/feathered-stroke.psd`` and
+    from there. That covers a hard edge too, where an opaque pixel puts the
+    boundary half a pixel out. On a *feathered* one the two readings diverge
+    without limit: a 16 px alpha ramp runs 8 px from the iso-contour at either
+    end and half a pixel from the boundary everywhere, so a stroke of any size
+    covers all of it. ``effects/feathered-stroke.psd`` and
     ``effects/antialiased-stroke-edge.psd`` are the fixtures this is measured
     against (#799).
 
-    Coverage says nothing about an edge that has none, so a mask stepping
-    0 -> 1 keeps the exact Euclidean distance to the iso-contour, ``base``.
-    One mask can carry both -- a shape antialiased along one side and butted
-    against its own bounding box along another -- so the two are chosen
-    between per pixel, by which boundary is nearer. Seeding a single transform
-    from both instead costs the corners, where a feathered edge meets a hard
-    one.
+    A clear pixel takes the nearest *boundary*, which is not the nearest pixel
+    stating one: the offsets span a pixel, so a pixel one further away can win.
+    An opaque pixel does the same from the other side.
 
-    A pixel outside the partial band takes the nearest of the boundaries the
-    band states, which :py:func:`_nearest_boundary` solves for outright. What
-    stays approximate is that a partial pixel's ``near`` is applied along the
-    line to that pixel rather than along the boundary's own normal, which
-    parts company with the truth around a curve the way
-    ``_distance_band`` does when it paints the arc.
+    The distance is Photoshop's too, which is not the Euclidean one: see
+    :py:data:`_MOVES`. The two agree along a straight edge and part around a
+    corner (#1240).
 
-    A mask that is flat at 0 or 1 has no boundary at all. That is not a case
-    to fall through: ``distance_transform_edt`` is undefined on an input with
-    no zeros and reports distances to a phantom feature off the array corner,
-    which a band paints as a wedge in the corner of the canvas. Being
-    uniformly infinitely far from the boundary leaves every band empty, which
-    is right. A mask flat at a *partial* value is not one of these -- every
-    pixel of it states a boundary, so it takes a stroke over all of it.
+    Only the band from ``lo`` to ``hi`` is measured. A pixel outside it gets some
+    distance that is outside it too, infinite where no boundary is in reach. A
+    mask that is flat at 0 or 1 has no boundary at all, which leaves every band
+    empty. A mask flat at a *partial* value is not one of these -- every pixel of
+    it states a boundary, so it takes a stroke over all of it.
     """
-    if reach is None:
-        # No band named, so no bound: far enough that nothing is out of range.
-        reach = float(math.hypot(*alpha.shape))
-    if not HAS_SCIPY:
-        raise ImportError(
-            "Stroke effects require: scipy\n\n"
-            "Install with:\n"
-            "    pip install 'psd-tools[composite]'\n"
-            "Or:\n"
-            "    pip install scipy"
-        )
-    from scipy.ndimage import (  # type: ignore[import-untyped]  # noqa: PLC0415
-        distance_transform_edt,
-    )
+    height, width = alpha.shape
+    distance = np.empty(alpha.shape, dtype=np.float32)
+    # A square is measured with the pixels around it that can state a boundary in
+    # the band: those less than a pixel past it, as they are at most half a pixel
+    # nearer than their centres and the band's ramp is half a pixel more.
+    halo = min(math.ceil(min(max(-lo, hi), height + width)), max(height, width))
+    side = max(_STROKE_TILE, 4 * halo)
+    for top in range(0, height, side):
+        for left in range(0, width, side):
+            y, x = max(top - halo, 0), max(left - halo, 0)
+            part = alpha[y : top + side + halo, x : left + side + halo]
+            distance[top : top + side, left : left + side] = _tile_distance(
+                part, lo, hi
+            )[top - y : top - y + side, left - x : left - x + side]
+    return distance
 
-    partial = (alpha > 0) & (alpha < 1)
-    # The boundary segments no coverage describes: a step from opaque straight
-    # to clear. Every pixel of a smoothly antialiased shape has coverage, so
-    # this is usually empty and the iso-contour below is never computed --
-    # which is what keeps the field to one transform rather than three.
-    hard = (alpha >= 1) & _grow(alpha <= 0)
-    hard |= (alpha <= 0) & _grow(alpha >= 1)
 
-    if not partial.any() or hard.any():
-        # ``distance_transform_edt`` measures to the nearest pixel of the other
-        # class, so the two pixels straddling the boundary both come back 1.0
-        # rather than the 0.5 their centres really sit at. The magnitude is
-        # shrunk to put the boundary back between them; subtracting 0.5
-        # outright would be right outside and a full pixel wrong inside, where
-        # the sign is negative.
-        inside = alpha >= 0.5
-        if inside.all():
-            base = np.full(alpha.shape, -np.inf, dtype=np.float32)
-        elif not inside.any():
-            base = np.full(alpha.shape, np.inf, dtype=np.float32)
-        else:
-            base = distance_transform_edt(~inside).astype(np.float32)
-            base -= distance_transform_edt(inside).astype(np.float32)
-            base = np.sign(base) * np.maximum(np.abs(base) - 0.5, 0.0)
-        if not partial.any():
-            return base
-
-    # What a partial pixel states, and what a pixel with none of its own takes
-    # from the nearest boundary any of them states.
+def _tile_distance(alpha: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """:py:func:`_signed_distance` of a mask small enough to take in one go."""
+    if alpha.max() <= 0:
+        return np.full(alpha.shape, np.inf, dtype=np.float32)
+    if alpha.min() >= 1:
+        return np.full(alpha.shape, -np.inf, dtype=np.float32)
     near = (0.5 - alpha).astype(np.float32)
-    stated = _nearest_boundary(alpha, partial, near, reach)
-    if not hard.any():
-        return stated
-
-    # ``base`` is exact along a hard step, and is the better answer for any
-    # pixel nearer one of them than it is to the partial band.
-    distance = distance_transform_edt(~partial)
-    to_hard = distance_transform_edt(~hard)
-    field = np.where(partial, near, np.where(distance <= to_hard, stated, base))
-    return field.astype(np.float32)
+    outward = np.where(alpha > 0, near, np.float32(np.inf))
+    # Only clear pixels read the outward field, and only opaque ones the inward.
+    if hi > 0 and alpha.min() <= 0:
+        _nearest(outward, hi + 1.0)
+    inward = np.where(alpha < 1, -near, np.float32(np.inf))
+    if lo < 0 and alpha.max() >= 1:
+        _nearest(inward, 1.0 - lo)
+    # A pixel with coverage of its own states its own boundary.
+    return np.where(alpha <= 0, outward, np.where(alpha >= 1, -inward, near))
 
 
 def _distance_band(distance: np.ndarray, lo: float, hi: float) -> np.ndarray:
@@ -539,9 +432,7 @@ def draw_stroke_effect_split(
         logger.debug("Unrecognised stroke position %r; drawing it as outset", style)
         limits = _UNRECOGNISED
     lo, hi = limits[0] * size, limits[1] * size
-    # A boundary further out than the band's widest limit, plus the half
-    # pixel a partial pixel can state either side of itself, cannot show.
-    distance = _signed_distance(shape[:, :, 0], max(abs(lo), abs(hi)) + 1.0)
+    distance = _signed_distance(shape[:, :, 0], lo, hi)
     coverage = _distance_band(distance, lo, hi)
     if hi <= 0.0:
         inside = coverage
@@ -756,8 +647,8 @@ def _spread(alpha: np.ndarray, grow: float) -> np.ndarray:
             if inside.all():
                 reach = np.ones(alpha.shape, dtype=np.float32)
             else:
-                # Half a pixel past the centre of the nearest pixel inside,
-                # the way ``_signed_distance()`` measures a hard edge.
+                # Half a pixel past the centre of the nearest pixel inside.
+                # Euclidean, unlike a stroke's distance.
                 outside = distance_transform_edt(~inside).astype(np.float32)
                 reach = np.clip(grow + 1.0 - outside, 0.0, 1.0)
             previous = inside

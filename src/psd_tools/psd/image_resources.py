@@ -86,6 +86,7 @@ from psd_tools.psd.bin_utils import (
     read_fmt,
     read_length_block,
     read_pascal_string,
+    read_remaining,
     read_unicode_string,
     trimmed_repr,
     write_bytes,
@@ -630,17 +631,29 @@ class ShortInteger(ShortIntegerElement):
 
 @register(Resource.CAPTION_PASCAL)
 @register(Resource.CLIPPING_PATH_NAME)
+@define(repr=False, eq=False, order=False)
 class PascalString(ValueElement):
-    """Pascal string element."""
+    """
+    Pascal string element.
+
+    .. py:attribute:: value
+    .. py:attribute:: tail
+
+        Bytes after the string, kept as read. A clipping path name is followed
+        by its flatness and fill rule.
+    """
+
+    tail: bytes = b""
 
     @classmethod
     def read(cls, fp: IO[bytes], **kwargs: Any) -> "PascalString":
         """Read the structure from a file-like object."""
-        return cls(read_pascal_string(fp, "macroman"))
+        return cls(read_pascal_string(fp, "macroman", padding=1), read_remaining(fp))
 
     def write(self, fp: IO[bytes], **kwargs: Any) -> int:
         """Write the structure to a file-like object and return the bytes written."""
-        return write_pascal_string(fp, self.value, "macroman", padding=1)  # type: ignore[arg-type]
+        written = write_pascal_string(fp, self.value, "macroman", padding=1)  # type: ignore[arg-type]
+        return written + write_bytes(fp, self.tail)
 
 
 @register(Resource.PIXEL_ASPECT_RATIO)

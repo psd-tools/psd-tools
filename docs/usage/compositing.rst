@@ -84,10 +84,11 @@ Adjustment layers
 -----------------
 
 Brightness/contrast, levels, curves, exposure, hue/saturation, black and white,
-invert, channel mixer, posterize, threshold and color lookup are applied. Other
-adjustment layers are skipped. Black and white approximates its tint and leaves CMYK
-and grayscale unchanged. Channel mixer leaves grayscale unchanged. Color lookup draws
-from the profile stored with the layer.
+invert, channel mixer, selective color, posterize, threshold and color lookup are
+applied. Other adjustment layers are skipped. Black and white approximates its tint
+and leaves CMYK and grayscale unchanged. Channel mixer and selective color leave
+grayscale unchanged. Selective color approximates which colors a CMYK pixel belongs
+to. Color lookup draws from the profile stored with the layer.
 
 Dithering
 ---------
@@ -102,7 +103,7 @@ Optional dependencies
 ---------------------
 
 The ``composite`` extra supplies ``aggdraw``, which draws vector strokes, and
-``scipy``, which places stroke effects. Without them, a stored preview and
+``scipy``, which draws gradients, drop shadows and outer glows. Without them, a stored preview and
 pixel layers still render, and a feature that needs a missing package raises
 ``ImportError`` with the install command::
 
