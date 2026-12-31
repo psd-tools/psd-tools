@@ -199,6 +199,7 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             256 interleaved RGB entries with values in 0-255. Default is a
             gray ramp, in which each index is its own gray level.
         :return: A :py:class:`~psd_tools.PSDImage` object.
+        :raises ValueError: If *mode* or another argument is not supported.
 
         .. note::
             A ``depth=32`` document carries the default ``hdrt`` (HDR toning)
@@ -273,10 +274,11 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
             :py:meth:`~PSDImage.save` will composite layers against an
             opaque backdrop of this color.
         :return: A :py:class:`~psd_tools.PSDImage` object.
+        :raises ValueError: If the image is in a mode no document can hold,
+            ``"I"`` and ``"F"`` included
         """
         image.load()  # loading can change the size, e.g. a rotated TIFF
-        if image.mode in ("I", "F"):
-            raise ValueError(f"Unsupported PIL mode: {image.mode}")
+        pil_io.check_sample_range(image)
         if image.mode.startswith("I;16"):
             header = cls._make_header("L", image.size, 16)
         else:

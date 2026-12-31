@@ -2754,3 +2754,29 @@ def test_composite_rejects_viewport_with_include_effects() -> None:
     layer = PSDImage.open(full_name("effects/outside-stroke.psd"))[0]
     with pytest.raises(ValueError, match="viewport"):
         layer.composite(viewport=layer.bbox, include_effects=True)
+
+
+@pytest.mark.parametrize("mode", ["I", "F"])
+def test_layer_and_mask_reject_unranged_modes(mode: str) -> None:
+    psd = PSDImage.new("RGB", (2, 2))
+    layer = psd.create_pixel_layer(Image.new("RGB", (2, 2)))
+    image = Image.new(mode, (2, 2))
+    revision = psd.revision
+
+    with pytest.raises(ValueError, match=f"Unsupported PIL mode: {mode}"):
+        psd.create_pixel_layer(image)
+    with pytest.raises(ValueError, match=f"Unsupported PIL mode: {mode}"):
+        layer.create_mask(image)
+    assert len(psd) == 1
+    assert not layer.has_mask()
+    assert psd.revision == revision
+
+    layer.create_mask(Image.new("L", (2, 2), 128))
+    revision = psd.revision
+    with pytest.raises(ValueError, match=f"Unsupported PIL mode: {mode}"):
+        layer.update_mask(image)
+    assert layer.mask is not None
+    mask = layer.mask.topil()
+    assert mask is not None
+    assert mask.getpixel((0, 0)) == 128
+    assert psd.revision == revision

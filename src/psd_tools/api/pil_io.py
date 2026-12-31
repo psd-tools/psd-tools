@@ -31,11 +31,27 @@ _SWAP_RED_AND_BLUE = (0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0)
 
 
 def get_color_mode(mode: str) -> ColorMode:
-    """Convert PIL mode to ColorMode."""
+    """Convert PIL mode to ColorMode.
+
+    :raises ValueError: If no color mode corresponds to *mode*
+    """
     name = mode.upper()
     name = name.rstrip("A")  # Trim alpha.
     name = {"1": "BITMAP", "L": "GRAYSCALE", "P": "INDEXED"}.get(name, name)
-    return getattr(ColorMode, name)
+    if name not in ColorMode.__members__:
+        raise ValueError(f"Unsupported PIL mode: {mode}")
+    return ColorMode[name]
+
+
+def check_sample_range(image: Image.Image) -> None:
+    """Reject ``"I"`` and ``"F"``, whose sample range is not defined.
+
+    ``convert()`` would clip them.
+
+    :raises ValueError: If the image is in one of those modes
+    """
+    if image.mode in ("I", "F"):
+        raise ValueError(f"Unsupported PIL mode: {image.mode}")
 
 
 def get_pil_mode(color_mode: ColorMode, alpha: bool = False) -> str:
