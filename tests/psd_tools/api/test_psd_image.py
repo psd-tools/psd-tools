@@ -1141,6 +1141,12 @@ def test_new_multichannel_accepts_a_sequence() -> None:
     assert PSDImage.new("MULTICHANNEL", (4, 4), color=0.5).background_color == 0.5
 
 
+@pytest.mark.parametrize("mode", ["I", "F"])
+def test_frompil_rejects_unsupported_numeric_modes(mode: str) -> None:
+    with pytest.raises(ValueError, match=f"Unsupported PIL mode: {mode}"):
+        PSDImage.frompil(Image.new(mode, (1, 1)))
+
+
 @pytest.mark.parametrize("compression", list(Compression))
 @pytest.mark.parametrize("mode", ["I;16", "I;16B", "I;16N"])
 def test_frompil_keeps_16bit_grayscale(mode: str, compression: Compression) -> None:

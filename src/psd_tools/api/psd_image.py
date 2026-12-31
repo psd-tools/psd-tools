@@ -259,7 +259,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
 
         The color of an ``RGBA`` or ``LA`` image is stored composited over
         white, as :py:meth:`fromarray` stores it. A 16-bit grayscale image
-        (``"I;16"``) makes a 16-bit grayscale document.
+        (``"I;16"``) makes a 16-bit grayscale document. For ``"I"`` and ``"F"``,
+        choose a sample range and convert to a supported mode before import.
 
         :param image: PIL Image object. The palette of a mode ``"P"`` image is
             kept, but not its transparent color.
@@ -274,6 +275,8 @@ class PSDImage(layers.GroupMixin, PSDProtocol):
         :return: A :py:class:`~psd_tools.PSDImage` object.
         """
         image.load()  # loading can change the size, e.g. a rotated TIFF
+        if image.mode in ("I", "F"):
+            raise ValueError(f"Unsupported PIL mode: {image.mode}")
         if image.mode.startswith("I;16"):
             header = cls._make_header("L", image.size, 16)
         else:
