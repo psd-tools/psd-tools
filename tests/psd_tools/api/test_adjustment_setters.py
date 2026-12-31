@@ -1745,18 +1745,17 @@ def test_an_invalid_selective_color_value_leaves_the_document_unchanged(
     assert not psd.is_updated()
 
 
-def test_a_selective_color_edit_counts_as_an_edit_but_keeps_the_stored_preview() -> (
-    None
-):
+def test_a_selective_color_edit_marks_the_preview_stale_and_a_no_op_does_not() -> None:
     psd = _open()
     layer = _at(psd, _SELECTIVE_COLOR)
     layer.corrections = layer.corrections
     layer.method = layer.method
     assert psd.revision == 0
+    assert not psd.is_updated()
     layer.method = 1
     layer.corrections = {"reds": (1, 2, 3, 4)}
     assert psd.revision == 2
-    assert not psd.is_updated()
+    assert psd.is_updated()
 
 
 def test_a_block_with_fewer_records_refuses_a_missing_color() -> None:

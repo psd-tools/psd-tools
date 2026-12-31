@@ -1450,7 +1450,6 @@ class SelectiveColor(AdjustmentLayer):
     """
 
     _kind = "selectivecolor"
-    _rendered = False
     _color_modes = (ColorMode.CMYK, ColorMode.RGB)
 
     @property
