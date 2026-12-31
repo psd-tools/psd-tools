@@ -1052,10 +1052,10 @@ _SMOOTH_RAMP: _Ramp = ("smooth", 0.0)
 def _gradient_ramp(color_mode: ColorMode, desc: Descriptor) -> _Ramp:
     """The color space a gradient mixes its stops in, and how far its ramp bends.
 
-    The bend leans each segment's position from linear toward smoothstep by
-    half the smoothness; Smooth ignores the smoothness. A descriptor that names no
-    method was written before Photoshop did, when every gradient was Classic. A
-    method that is not modelled mixes sRGB values linearly. Only RGB is modelled.
+    The bend is half the smoothness: 0 is a linear ramp and 0.5 a spline through the
+    stops. Smooth ignores the smoothness. A descriptor that names no method was
+    written before Photoshop did, when every gradient was Classic. A method that is
+    not modelled mixes sRGB values linearly. Only RGB is modelled.
     """
     # A fill and a stroke name the method under the long key and an effect overlay
     # under `gs99`; Photoshop ignores `gs99` on a fill or stroke.
@@ -1228,13 +1228,27 @@ def _collect_stops(
 def _bent_interpolation(
     X: list[float], Y: list[np.ndarray] | list[float], ramp: _Ramp
 ) -> Callable[[np.ndarray], np.ndarray]:
-    """Interpolate between stops in the ramp's space, each segment bent toward smoothstep."""
+    """Interpolate between stops in the ramp's space, bent away from straight lines.
+
+    A bend of 0.5 is a spline. Its slope at a stop is the mean of the rises of the two
+    segments next to it, whatever their lengths; a hard edge's jump counts as one of
+    them, and past an end the ramp counts as flat. A segment never leaves the range of
+    its two stops. Between two stops, a bend of 1 is a smoothstep.
+    """
     space, bend = ramp
     into, out_of = _SPACE_CONVERSIONS[space]
     # Stable, so stops at one location keep their order across the edge.
     order = np.argsort(X, kind="stable")
     xs = np.asarray(X, dtype=np.float64)[order]
     ys = into(np.asarray(Y, dtype=np.float64)[order])
+    rise = np.diff(ys, axis=0)
+    around = np.zeros((len(rise) + 2, *ys.shape[1:]))
+    around[1:-1] = rise
+    # How far the slopes at a segment's two stops lean away from a straight line.
+    enter = bend * (around[:-2] - rise)
+    leave = bend * (around[2:] - rise)
+    # The curve never leaves the range of the two stops of its segment.
+    low, high = np.minimum(ys[:-1], ys[1:]), np.maximum(ys[:-1], ys[1:])
 
     def interpolate(z: np.ndarray) -> np.ndarray:
         z = np.asarray(z, dtype=np.float64)
@@ -1243,10 +1257,11 @@ def _bent_interpolation(
         u = np.clip((z - xs[index]) / np.where(span > 0, span, 1.0), 0.0, 1.0)
         # Only the last segment can be empty: past a hard edge at the end.
         u = np.where(span > 0, u, z >= xs[index])
-        u = (1.0 - bend) * u + bend * u * u * (3.0 - 2.0 * u)
         if ys.ndim > 1:
             u = u[..., None]
-        mixed = ys[index] + u * (ys[index + 1] - ys[index])
+        mixed = (1.0 - u) * enter[index] - u * leave[index]
+        mixed = ys[index] + u * (rise[index] + (1.0 - u) * mixed)
+        mixed = np.clip(mixed, low[index], high[index])
         return np.clip(out_of(mixed), 0.0, 1.0)
 
     return interpolate
