@@ -181,6 +181,26 @@ def test_copy_carries_the_smart_object_data() -> None:
     assert len(_linked(source)) == 1
 
 
+@pytest.mark.parametrize("clash", [False, True])
+def test_copy_carries_the_data_of_a_placed_layer_without_descriptor(
+    clash: bool,
+) -> None:
+    source, layer = _smart_source()
+    del layer.tagged_blocks[Tag.SMART_OBJECT_LAYER_DATA1]
+    dest = PSDImage.new("RGB", source.size)
+    if clash:
+        dest, _ = _smart_source()
+        _linked(dest)[0].filename = "forged.png"
+
+    copy = layer.copy_to(dest)
+
+    placed = copy.tagged_blocks.get_data(Tag.PLACED_LAYER2)
+    assert placed.uuid.decode() == _linked(dest)[-1].uuid
+    assert (copy.smart_object.unique_id != layer.smart_object.unique_id) is clash
+    assert copy.smart_object.filename == layer.smart_object.filename
+    assert copy.smart_object.data == layer.smart_object.data
+
+
 def test_a_clashing_smart_object_id_is_remapped() -> None:
     _source, layer = _smart_source()
     dest, other = _smart_source()

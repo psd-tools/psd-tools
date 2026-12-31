@@ -265,18 +265,22 @@ class SmartObject:
                 return f.read()
 
     def _read_unique_id(self) -> str | None:
-        if self.low_level is None:
-            return None
-        value = get_scalar(self.low_level.data, b"Idnt", str, None)
+        if self.low_level is not None:
+            value = get_scalar(self.low_level.data, b"Idnt", str, None)
+        elif self._placed_layer is not None:
+            # A file from before Photoshop CS3 has no descriptor.
+            value = self._placed_layer.uuid.decode("macroman")
+        else:
+            value = None
         return None if value is None else value.strip("\x00")
 
     @property
     def unique_id(self) -> str:
         """UUID of the object."""
-        if self.low_level is None:
-            raise ValueError("Smart object config not found")
         unique_id = self._read_unique_id()
         if unique_id is None:
+            if self.low_level is None:
+                raise ValueError("Smart object config not found")
             raise ValueError("Smart object identifier not found")
         return unique_id
 
