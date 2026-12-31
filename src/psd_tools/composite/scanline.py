@@ -46,10 +46,12 @@ _BAND_PIECES = 1 << 19
 
 # Work that may go into one pixel, counted as the pieces met in all of its slabs:
 # this much, a little more for every piece, and what it takes to read the pixel at
-# ``_HEIGHTS`` heights. One that would take more is only read at those heights. That
-# keeps the work linear in the pieces, whatever a file draws into a pixel. There is
-# one height in every slab of equal size, at steps of the golden ratio inside it, so
-# that no regular pattern keeps in time with them.
+# ``_HEIGHTS`` heights. Where testing the pairs that could cross would cost more,
+# the pixel is not searched for crossings but cut at ``_HEIGHTS`` regular heights as
+# well, and its limit is raised to pay for them. A pixel still over its limit is only
+# read at ``_HEIGHTS`` heights, which keeps the work linear in the pieces, whatever
+# a file draws into it. There is one height in every slab of equal size, at steps of
+# the golden ratio inside it. A regular pattern can still keep in time with them.
 _PIXEL_WORK = 4096
 _PIECE_WORK = 8
 _HEIGHTS = 128
@@ -213,11 +215,12 @@ def _even_odd(
     np.maximum(later, 0, out=later)
     count = np.bincount(pixel, minlength=n)
     pairs = np.bincount(pixel, weights=later, minlength=n)
-    limit = _HEIGHTS * np.bincount(pixel, weights=bottom - top, minlength=n)
-    limit += _PIXEL_WORK + _PIECE_WORK * count
-    limit[(2 * pairs + count > limit) | (pairs > _MAX_PAIRS)] = 0
-    later[limit[pixel] == 0] = 0
-    pairs[limit == 0] = 0
+    heights = _HEIGHTS * np.bincount(pixel, weights=bottom - top, minlength=n)
+    limit = heights + _PIXEL_WORK + _PIECE_WORK * count
+    searched = (2 * pairs + count <= limit) & (pairs <= _MAX_PAIRS)
+    later[~searched[pixel]] = 0
+    pairs[~searched] = 0
+    limit[~searched] += (heights + count)[~searched]
 
     coverage = np.empty(n)
     for start, stop in _chunks(count + pairs, _BAND_PIECES):
@@ -229,6 +232,7 @@ def _even_odd(
             q0[part],
             q1[part],
             _crossings(q0[part], q1[part], later[part]),
+            searched[start:stop],
             limit[start:stop],
             mean[start:stop],
         )
@@ -240,6 +244,7 @@ def _read(
     q0: np.ndarray,
     q1: np.ndarray,
     crossed: np.ndarray,
+    searched: np.ndarray,
     limit: np.ndarray,
     mean: np.ndarray,
 ) -> np.ndarray:
@@ -249,34 +254,42 @@ def _read(
     crosses another. Within a slab the pieces keep their order in x, and each
     of them turns inside to outside or back, so the coverage is the
     alternating sum of the distances to the right edge. It is linear in the
-    height, and its value at the middle is exact. A pixel that would take more
-    work than its ``limit`` is read at ``_HEIGHTS`` heights only.
+    height, and its value at the middle is exact. A pixel that was not
+    ``searched`` for crossings is cut at regular heights too, and its slabs are
+    read at the height of ``_READ_AT`` where they hold one. One that would take
+    more work than its ``limit`` is read at ``_HEIGHTS`` heights only.
     """
     n = len(mean)
     x0, y0, x1, y1 = q0[:, 0], q0[:, 1], q1[:, 0], q1[:, 1]
     top, bottom = np.minimum(y0, y1), np.maximum(y0, y1)
-    crowded, solved = limit == 0, limit[pixel] > 0
-    cuts = np.unique(
-        np.concatenate([np.arange(n + 1.0), y0[solved], y1[solved], crossed])
-    )
+    crowded = np.zeros(n, dtype=bool)
+    even = np.arange(1, _HEIGHTS) / _HEIGHTS
+    regular = np.add.outer(np.flatnonzero(~searched), even).ravel()
+    cuts = np.unique(np.concatenate([np.arange(n + 1.0), y0, y1, crossed, regular]))
     while True:
         if crowded.any():
             whole = np.floor(cuts)
             drop = (cuts > whole) & crowded[np.minimum(whole, n - 1).astype(np.int64)]
-            even = np.arange(1, _HEIGHTS) / _HEIGHTS
             stacked = np.add.outer(np.flatnonzero(crowded), even)
             cuts = np.union1d(cuts[~drop], stacked)
         # Rounding must not put the middle of a thin slab onto its lower end.
         at = np.minimum(0.5 * (cuts[1:] + cuts[:-1]), np.nextafter(cuts[1:], 0.0))
         owner = np.floor(at).astype(np.int64)
         at[crowded[owner]] = np.add.outer(np.flatnonzero(crowded), _READ_AT).ravel()
+        # Without its crossings a slab is not linear, and reading at even steps
+        # would keep in time with a regular pattern.
+        loose = np.flatnonzero(~searched[owner] & ~crowded[owner])
+        step = ((at[loose] - owner[loose]) * _HEIGHTS).astype(np.int64)
+        height = owner[loose] + _READ_AT[np.minimum(step, _HEIGHTS - 1)]
+        inside = (height > cuts[loose]) & (height < cuts[loose + 1])
+        at[loose[inside]] = height[inside]
         # Every piece crosses the slabs from ``first`` up to, not including, ``last``.
         first, last = np.searchsorted(at, top), np.searchsorted(at, bottom)
         work = np.bincount(pixel, weights=last - first, minlength=n)
         if (crowded | (work <= limit)).all():
             break
         crowded |= work > limit
-    del top, bottom, solved
+    del top, bottom, regular
 
     # The winding on the left edge of a pixel is a whole number that changes
     # where a contour passes that edge. What the pieces inside do not account

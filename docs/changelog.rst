@@ -32,8 +32,6 @@ Fixed
 - API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
   16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
   white. (#1408)
-- Rendering: a filled vector shape has the right coverage in a pixel where its
-  outline crosses itself or several contours overlap. (#858)
 
 1.29.0 (2026-12-25)
 -------------------

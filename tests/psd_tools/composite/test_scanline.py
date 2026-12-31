@@ -297,6 +297,36 @@ def test_a_grid_of_shapes_in_one_pixel_keeps_its_area() -> None:
     assert coverage[0, 0] == pytest.approx(0.49, abs=0.005)
 
 
+def test_stacked_shapes_in_one_pixel_cancel() -> None:
+    """Too many to search for crossings, and thinner than the heights sampled."""
+    thin = _rectangle(0.1, 1 / 1024, 0.9, 11 / 1024)
+    assert scanline.fill_coverage([thin] * 128, 1, 1)[0, 0] == 0.0
+
+
+def test_a_pattern_that_beats_with_the_sampled_heights_keeps_its_area() -> None:
+    """Rows and columns that cross, spaced near a step of the sampled heights."""
+    rows = [_rectangle(0, (j + 0.001) / 49, 1, (j + 0.501) / 49) for j in range(49)]
+    columns = [_rectangle((i + 0.001) / 64, 0, (i + 0.021) / 64, 1) for i in range(64)]
+    coverage = scanline.fill_coverage(rows + columns, 1, 1)
+    # Half the height in rows, and 0.02 of the width in columns, less the overlap.
+    assert coverage[0, 0] == pytest.approx(0.5 + 0.02 - 2 * 0.5 * 0.02, abs=1e-6)
+
+
+def test_slanted_stripes_that_fit_the_regular_cuts_keep_their_area() -> None:
+    """Crossing stripes whose period in height is that of the cuts."""
+    period, lean = 2 * 0.1 / 128, 0.1
+    stripes = []
+    for i in range(int((1 - lean) / period)):
+        x, width = i * period, period / 2
+        for top, bottom in ((x, x + lean), (x + lean, x)):
+            stripes.append(
+                np.array([[top, 0], [top + width, 0], [bottom + width, 1], [bottom, 1]])
+            )
+    # Two half-covering families under even-odd, apart from the slanted ends.
+    coverage = scanline.fill_coverage(stripes, 1, 1)
+    assert coverage[0, 0] == pytest.approx(0.475, abs=0.01)
+
+
 def test_crossings_are_looked_for_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     """The pairs of many pixels are not all held at once."""
     pairs: list[int] = []
