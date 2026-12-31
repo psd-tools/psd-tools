@@ -1855,7 +1855,7 @@ class Layer(LayerProtocol):
                     for side, value in zip(_SIDES, sides, strict=True):
                         if value is not None:
                             shift = dx if side in ("left", "right") else dy
-                            _checked_coordinate(side, value + shift)
+                            _checked_coordinate(f"mask {prefix}{side}", value + shift)
         if unmoved:
             warnings.warn(
                 f"Layer {self.name!r} holds {' and '.join(sorted(unmoved))}, "

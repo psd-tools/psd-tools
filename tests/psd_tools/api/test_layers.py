@@ -1443,6 +1443,43 @@ def test_rejected_coordinates_leave_the_document_unchanged() -> None:
     assert first.left == 3
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("top", 2**31), ("offset", (2**31, 0)), ("offset", (0, 2**31))],
+)
+def test_position_setters_reject_an_unstorable_total(
+    name: str, value: int | tuple[int, int]
+) -> None:
+    psd = PSDImage.new("RGB", (10, 10))
+    layer = psd.create_pixel_layer(Image.new("RGB", (2, 2)))
+    layer.offset = (2**30, 2**30)
+
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        setattr(layer, name, value)
+    assert layer.offset == (2**30, 2**30)
+
+
+def test_a_move_that_only_the_mask_cannot_follow_is_rejected() -> None:
+    psd = PSDImage.new("RGB", (10, 10))
+    layer = psd.create_pixel_layer(Image.new("RGB", (2, 2)))
+    layer.create_mask(Image.new("L", (2, 2), 128), left=2**31 - 3)
+    assert layer.mask is not None
+
+    with pytest.raises(ValueError, match="mask right"):
+        layer.left = 1
+    assert layer.bbox == (0, 0, 2, 2)
+    assert layer.mask.bbox == (2**31 - 3, 0, 2**31 - 1, 2)
+
+
+def test_a_duplicate_whose_far_edge_is_unstorable_is_rejected() -> None:
+    psd = PSDImage.new("RGB", (10, 10))
+    layer = psd.create_pixel_layer(Image.new("RGB", (2, 2)), left=2**31 - 3)
+
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        layer.duplicate(offset=(1, 0))
+    assert list(psd) == [layer]
+
+
 def test_create_group_with_a_reference_loop_adds_nothing() -> None:
     psd = PSDImage.new("RGB", (10, 10), color=1.0)
     outer = psd.create_group(name="outer")
