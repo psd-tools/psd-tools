@@ -124,29 +124,29 @@ match — see #891. This is the [Changelog](#changelog) policy applied to source
 
 ## Changelog
 
-`docs/changelog.rst` follows [Keep a Changelog](https://keepachangelog.com/). It is
-**maintained by hand**: the `release` workflow's `git log` notes go to the GitHub Release
-only.
+`docs/changelog.rst` follows [Keep a Changelog](https://keepachangelog.com/). It is written at
+release time from the `## Changelog` section of each merged PR body; the `release` workflow's
+`git log` notes go to the GitHub Release only.
 
 It tells users and developers what changed for them. It is not a record of every PR.
 
-**A PR that changes user-visible behaviour updates it**, under a `X.Y.Z (unreleased)`
-heading at the top of the file. Extend an existing entry about the same topic before adding
-one.
+**Every PR fills the `## Changelog` section** of
+[the PR template](.github/pull_request_template.md), including one whose body is passed to
+`gh pr create`. Do not edit `docs/changelog.rst` outside a release.
 
-```rst
-1.19.0 (unreleased)
--------------------
+```markdown
+## Changelog
 
-Fixed
-~~~~~
-
-- Short description of what a user sees (#123)
+- Fixed: API: Short description of what a user sees
 ```
+
+Write `none` when users see no change. The release adds the PR number.
+
+The rules for entries, both in a PR body and in the file:
 
 - Sections, in this order, only those needed: `Added`, `Changed`, `Deprecated`,
   `Removed`, `Fixed`, `Security`.
-- End each entry with its issue or PR numbers, or its GHSA id for an advisory.
+- In the file, end each entry with its issue or PR numbers, or its GHSA id for an advisory.
 - Start each entry with its area, and keep entries of one area together, in this order:
   `Rendering:` (composite output and previews), `API:` (`PSDImage` and layers),
   `Parsing:` (reading and writing files), `Install:` (wheels, dependencies, builds).

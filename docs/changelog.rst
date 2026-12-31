@@ -12,8 +12,6 @@ Added
 
 - Rendering: ``composite()`` draws ``ChannelMixer`` adjustments in RGB and
   CMYK. (#1294)
-- Rendering: ``composite()`` draws ``SelectiveColor`` adjustments in RGB and
-  CMYK. (#1295)
 
 Fixed
 ~~~~~
@@ -31,6 +29,9 @@ Fixed
   when they reject an argument. (#1407)
 - API: ``SmartObject`` finds a linked file by Photoshop's ``fullPath`` on Windows
   and macOS, and prefers it over ``relPath``. (#1406)
+- API: ``create_pixel_layer()``, ``create_mask()`` and ``update_mask()`` scale a
+  16-bit grayscale PIL image (``"I;16"``) instead of turning values above 255
+  white. (#1408)
 
 1.29.0 (2026-12-25)
 -------------------

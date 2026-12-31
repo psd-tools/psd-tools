@@ -2,7 +2,7 @@ import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -563,6 +563,50 @@ def test_create_mask() -> None:
     mask_pil = mask.topil()
     assert mask_pil is not None
     assert mask_pil.tobytes() == mask_img.tobytes()
+
+
+@pytest.mark.parametrize("depth", [8, 16, 32])
+@pytest.mark.parametrize("mode", ["I;16", "I;16B", "I;16N"])
+def test_pil_16bit_grayscale_is_scaled(mode: str, depth: Literal[8, 16, 32]) -> None:
+    values = np.array([[0, 300, 20000, 65535]], dtype=np.uint16)
+    dtype = {"I;16": "<u2", "I;16B": ">u2", "I;16N": "=u2"}[mode]
+    image = Image.frombytes(mode, (4, 1), values.astype(dtype).tobytes())
+    expected = (values >> 8).tolist()
+
+    psd = PSDImage.new("L", (4, 1), depth=depth)
+    layer = psd.create_pixel_layer(image)
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == expected
+
+    mask = layer.create_mask(image)
+    stored = mask.topil()
+    assert stored is not None
+    assert np.array(stored).tolist() == expected
+
+    layer.update_mask(Image.new("L", (4, 1)))
+    updated = layer.update_mask(image).topil()
+    assert updated is not None
+    assert np.array(updated).tolist() == expected
+
+
+@pytest.mark.parametrize("key", [0, 78, 300])
+@pytest.mark.parametrize("mode", ["L", "RGB", "RGBA"])
+def test_pil_16bit_transparent_color_hides_no_pixels(mode: str, key: int) -> None:
+    """The key 0 would hide the value 100, and 78 the value 20000."""
+    values = np.array([[0, 100, 20000, 65535]], dtype=np.uint16)
+    file = io.BytesIO()
+    Image.fromarray(values).save(file, "PNG", transparency=key)
+    image = Image.open(file)
+    assert (image.mode, image.info["transparency"]) == ("I;16", key)
+
+    layer = PSDImage.new(mode, (4, 1)).create_pixel_layer(image)
+    assert not layer.has_mask()
+    pixels = layer.topil()
+    assert pixels is not None
+    assert np.array(pixels.getchannel(0)).tolist() == (values >> 8).tolist()
+    if mode == "RGBA":
+        assert pixels.getchannel("A").getextrema() == (255, 255)
 
 
 def test_create_mask_raises_if_already_has_mask() -> None:
