@@ -2003,7 +2003,7 @@ class Layer(LayerProtocol):
         :raises IndexError: If the new index is out of bounds
         :return: self
         """
-        return self.move_up(-1 * offset)
+        return self.move_up(-operator.index(offset))
 
 
 ADJUSTMENT_COLOR_MODES = (ColorMode.CMYK, ColorMode.GRAYSCALE, ColorMode.RGB)
