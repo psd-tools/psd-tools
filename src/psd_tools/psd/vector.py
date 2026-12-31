@@ -27,16 +27,32 @@ T_VectorStrokeContentSetting = TypeVar(
 )
 
 
+_FIXED_POINT_SCALE = 1 << 24
+
+
+def _pixel_coordinate(value: float, size: int) -> float:
+    """Recover whole pixels from their nearest 8.24 representation."""
+    position = value * size
+    nearest = round(position)
+    # A neighbouring fixed-point value is a distinct subpixel position.
+    if (
+        size
+        and round(nearest * _FIXED_POINT_SCALE / size) == value * _FIXED_POINT_SCALE
+    ):
+        return float(nearest)
+    return position
+
+
 def decode_fixed_point(numbers: Sequence[int]) -> tuple[float, ...]:
     """Convert 8.24 fixed point numbers to floats."""
-    return tuple(float(x) / 0x01000000 for x in numbers)
+    return tuple(float(x) / _FIXED_POINT_SCALE for x in numbers)
 
 
 def encode_fixed_point(numbers: Sequence[float]) -> tuple[int, ...]:
     """Convert floats to the nearest 8.24 fixed point numbers."""
 
     def encode(x: float) -> int:
-        value = round(x * 0x01000000)
+        value = round(x * _FIXED_POINT_SCALE)
         # Just below 128.0 the nearest number is one the signed field cannot hold.
         return min(value, 0x7FFFFFFF) if x < 128 else value
 

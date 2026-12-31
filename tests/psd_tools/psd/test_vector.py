@@ -8,6 +8,7 @@ from psd_tools.psd.vector import (
     ClosedPath,
     OpenPath,
     Path,
+    _pixel_coordinate,
     decode_fixed_point,
     encode_fixed_point,
 )
@@ -63,3 +64,12 @@ def test_fixed_point_does_not_round_out_of_the_storable_range() -> None:
     below = math.nextafter(128.0, 0.0)
     assert encode_fixed_point([below, -128.0]) == (0x7FFFFFFF, -0x80000000)
     assert encode_fixed_point([128.0]) == (0x80000000,)
+
+
+def test_only_the_nearest_fixed_point_code_recovers_a_whole_pixel() -> None:
+    width = 330
+    (code,) = encode_fixed_point([30 / width])
+    left, center, right = decode_fixed_point([code - 1, code, code + 1])
+    assert _pixel_coordinate(center, width) == 30
+    assert _pixel_coordinate(left, width) == left * width
+    assert _pixel_coordinate(right, width) == right * width

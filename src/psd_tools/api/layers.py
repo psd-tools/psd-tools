@@ -156,7 +156,7 @@ from psd_tools.psd.tagged_blocks import (
     TaggedBlocks,
     TypeToolObjectSetting,
 )
-from psd_tools.psd.vector import ClipboardRecord, Knot, Subpath
+from psd_tools.psd.vector import ClipboardRecord, Knot, Subpath, _pixel_coordinate
 from psd_tools.terminology import Key
 
 logger = logging.getLogger(__name__)
@@ -1809,7 +1809,8 @@ class Layer(LayerProtocol):
         for knot in self._vector_knots():
             for point in ("preceding", "anchor", "leaving"):
                 y, x = getattr(knot, point)
-                y, x = y * source[1] / dest[1], x * source[0] / dest[0]
+                y = _pixel_coordinate(y, source[1]) / dest[1]
+                x = _pixel_coordinate(x, source[0]) / dest[0]
                 if not (-_MAX_KNOT <= y < _MAX_KNOT and -_MAX_KNOT <= x < _MAX_KNOT):
                     raise ValueError(
                         "a vector path is too far outside the destination's canvas to be stored"
