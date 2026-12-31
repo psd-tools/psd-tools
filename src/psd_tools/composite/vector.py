@@ -12,7 +12,7 @@ from psd_tools.api.utils import check_pixel_size, dimension_limit
 from psd_tools.composite import scanline
 from psd_tools.composite._compat import require_aggdraw
 from psd_tools.constants import StrokeAlignment
-from psd_tools.psd.vector import Knot
+from psd_tools.psd.vector import Knot, _pixel_coordinate
 from psd_tools.terminology import Unit
 
 if TYPE_CHECKING:
@@ -517,6 +517,13 @@ def _fill_subpath(
     return np.expand_dims(coverage, 2)
 
 
+def _point_in_pixels(
+    point: tuple[float, float], width: int, height: int
+) -> tuple[float, float]:
+    """Convert a (y, x) knot to (x, y) for both fill and stroke."""
+    return _pixel_coordinate(point[1], width), _pixel_coordinate(point[0], height)
+
+
 def _flatten_subpath(subpath, width: int, height: int) -> np.ndarray:
     """
     Polyline through one subpath, in document coordinates, x first.
@@ -536,7 +543,7 @@ def _flatten_subpath(subpath, width: int, height: int) -> np.ndarray:
 
     def scaled(points) -> np.ndarray:
         return np.array(
-            [(p[1] * width, p[0] * height) for p in points], dtype=np.float64
+            [_point_in_pixels(p, width, height) for p in points], dtype=np.float64
         )
 
     polyline = scanline.flatten_cubics(
@@ -598,8 +605,7 @@ def _generate_symbol(
 
     # Initial point.
     yield "M"
-    yield knots[0].anchor[1] * width
-    yield knots[0].anchor[0] * height
+    yield from _point_in_pixels(knots[0].anchor, width, height)
     yield command
 
     # Closed path or open path
@@ -611,12 +617,9 @@ def _generate_symbol(
 
     # Rest of the points.
     for p1, p2 in points:
-        yield p1.leaving[1] * width
-        yield p1.leaving[0] * height
-        yield p2.preceding[1] * width
-        yield p2.preceding[0] * height
-        yield p2.anchor[1] * width
-        yield p2.anchor[0] * height
+        yield from _point_in_pixels(p1.leaving, width, height)
+        yield from _point_in_pixels(p2.preceding, width, height)
+        yield from _point_in_pixels(p2.anchor, width, height)
 
     if path.is_closed():
         yield "Z"

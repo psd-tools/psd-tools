@@ -285,13 +285,13 @@ def test_copy_keeps_a_vector_path_in_place_on_another_canvas(
     assert _path_in_pixels(reopened) == pytest.approx(path, abs=1e-3)
 
 
-def test_rounding_keeps_a_copied_edge_in_place_at_one_canvas_size() -> None:
-    # This size only shows the rounding: at 330x330 a reopened edge still moves (#1421).
+@pytest.mark.parametrize("size", [(237, 311), (330, 330)])
+def test_copied_edge_stays_in_place_after_reopening(size: tuple[int, int]) -> None:
     pytest.importorskip("aggdraw")
     pytest.importorskip("scipy")
     source = PSDImage.open(full_name("effects/drop-shadow-stroke-outer.psd"))
     layer = next(layer for layer in source.descendants() if layer.has_vector_mask())
-    dest = PSDImage.new("RGB", (237, 311))
+    dest = PSDImage.new("RGB", size)
     layer.copy_to(dest)
 
     buffer = io.BytesIO()
