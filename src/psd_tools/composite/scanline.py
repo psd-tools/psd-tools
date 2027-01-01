@@ -239,6 +239,101 @@ def _even_odd(
     return coverage
 
 
+def _read_slab(
+    s: int,
+    first: np.ndarray,
+    last: np.ndarray,
+    x0: np.ndarray,
+    y0: np.ndarray,
+    x1: np.ndarray,
+    y1: np.ndarray,
+    y_at: float,
+    odd_s: int,
+    budget: int,
+) -> tuple[float, float]:
+    """Accumulate winding and coverage deltas for one slab within ``budget`` pieces."""
+    pieces = np.flatnonzero((first <= s) & (last > s))
+    if not len(pieces):
+        return 0.0, 0.0
+
+    def eval_batch(
+        idx: np.ndarray, lo: float, hi: float, hi_closed: bool
+    ) -> np.ndarray:
+        rise = y1[idx] - y0[idx]
+        t = (y_at - y0[idx]) / rise
+        xs = (x0[idx] + t * (x1[idx] - x0[idx])).clip(0.0, 1.0)
+        return xs[(xs >= lo) & (xs <= hi if hi_closed else xs < hi)]
+
+    wound_delta = 0.0
+    for a in range(0, len(pieces), budget):
+        idx = pieces[a : a + budget]
+        rise = y1[idx] - y0[idx]
+        t = (y_at - y0[idx]) / rise
+        xs = (x0[idx] + t * (x1[idx] - x0[idx])).clip(0.0, 1.0)
+        wound_delta += float(np.sum(np.sign(rise) * (1.0 - xs)))
+
+    share_delta = 0.0
+    parity = odd_s & 1
+    stack: list[tuple[float, float, bool]] = [(0.0, 1.0, True)]
+    while stack:
+        lo, hi, hi_closed = stack.pop()
+        count = 0
+        xmin = 1.0
+        xmax = 0.0
+        for a in range(0, len(pieces), budget):
+            xs = eval_batch(pieces[a : a + budget], lo, hi, hi_closed)
+            c = len(xs)
+            if c:
+                count += c
+                bmin = float(xs.min())
+                bmax = float(xs.max())
+                if bmin < xmin:
+                    xmin = bmin
+                if bmax > xmax:
+                    xmax = bmax
+        if count == 0:
+            continue
+        if xmin == xmax:
+            if count & 1:
+                share_delta += (1.0 - xmin) * (1 - 2 * parity)
+            parity ^= count & 1
+            continue
+        if count <= budget:
+            vals = np.empty(count)
+            pos = 0
+            for a in range(0, len(pieces), budget):
+                xs = eval_batch(pieces[a : a + budget], lo, hi, hi_closed)
+                c = len(xs)
+                if c:
+                    vals[pos : pos + c] = xs
+                    pos += c
+            vals.sort()
+            signed = 1.0 - vals
+            signed[1::2] *= -1.0
+            share_delta += float(signed.sum()) * (1 - 2 * parity)
+            parity ^= count & 1
+            continue
+        mid = 0.5 * (xmin + xmax)
+        if mid == xmin or mid == xmax:
+            c_lo = 0
+            c_hi = 0
+            for a in range(0, len(pieces), budget):
+                xs = eval_batch(pieces[a : a + budget], lo, hi, hi_closed)
+                c_lo += int(np.count_nonzero(xs == xmin))
+                c_hi += int(np.count_nonzero(xs == xmax))
+            if c_lo & 1:
+                share_delta += (1.0 - xmin) * (1 - 2 * parity)
+            parity ^= c_lo & 1
+            if c_hi & 1:
+                share_delta += (1.0 - xmax) * (1 - 2 * parity)
+            parity ^= c_hi & 1
+            continue
+        stack.append((mid, xmax, True))
+        stack.append((xmin, mid, False))
+
+    return wound_delta, share_delta
+
+
 def _read(
     pixel: np.ndarray,
     q0: np.ndarray,
@@ -313,6 +408,22 @@ def _read(
     active = np.bincount(first, minlength=size + 1)
     active = np.cumsum(active - np.bincount(last, minlength=size + 1))[:size]
     for start, stop in _chunks(active, _BAND_PIECES):
+        if stop - start == 1 and active[start] > _BAND_PIECES:
+            w_delta, s_delta = _read_slab(
+                start,
+                first,
+                last,
+                x0,
+                y0,
+                x1,
+                y1,
+                float(at[start]),
+                int(odd[start]),
+                _BAND_PIECES,
+            )
+            wound[start] += w_delta
+            share[start] += s_delta
+            continue
         low, high = np.maximum(first, start), np.minimum(last, stop)
         k, slab = _spread(low - start, np.maximum(high - low, 0))
         rise = y1[k] - y0[k]
@@ -354,7 +465,13 @@ def _fold(winding: np.ndarray) -> np.ndarray:
 
 
 def _accumulate(
-    p0: np.ndarray, p1: np.ndarray, left: int, top: int, right: int, bottom: int
+    p0: np.ndarray,
+    p1: np.ndarray,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    carry: np.ndarray | None = None,
 ) -> tuple[np.ndarray, ...]:
     """Winding of the pixels in one tile by segments that are cut into rows.
 
@@ -382,6 +499,8 @@ def _accumulate(
     acc += np.bincount(cell, weights=rise * (1.0 - share), minlength=cells)
     acc += np.bincount(cell + 1, weights=rise * share, minlength=cells)
     rows = acc.reshape(bottom - top, stride)
+    if carry is not None:
+        rows[:, 0] += carry
     np.cumsum(rows, axis=1, out=rows)
 
     visible = (col >= left) & (col < right)
@@ -401,10 +520,16 @@ def _accumulate(
 
 
 def _fill_tile(
-    p0: np.ndarray, p1: np.ndarray, left: int, top: int, right: int, bottom: int
+    p0: np.ndarray,
+    p1: np.ndarray,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    carry: np.ndarray | None = None,
 ) -> np.ndarray:
     """Coverage of the pixels in one tile by segments that are cut into rows."""
-    rows, tangled, pixel, q0, q1 = _accumulate(p0, p1, left, top, right, bottom)
+    rows, tangled, pixel, q0, q1 = _accumulate(p0, p1, left, top, right, bottom, carry)
     if len(tangled):
         exact = _even_odd(pixel, q0, q1, rows.ravel()[tangled])
     _fold(rows)
@@ -465,9 +590,26 @@ def fill_coverage(polylines: list, width: int, height: int) -> np.ndarray:
         closes = np.clip(np.floor(last) + 1, 0, width).astype(np.int64)
         pieces = np.bincount(opens, minlength=width + 1)
         pieces -= np.bincount(closes, minlength=width + 1)
+        carry = np.zeros(bottom - top)
         for left, right in _chunks(np.cumsum(pieces)[:width], _BAND_PIECES):
+            behind = last < left
+            if behind.any():
+                row_idx = (
+                    np.floor(np.minimum(rows0[behind, 1], rows1[behind, 1])).astype(
+                        np.int64
+                    )
+                    - top
+                )
+                carry += np.bincount(
+                    row_idx,
+                    weights=rows1[behind, 1] - rows0[behind, 1],
+                    minlength=bottom - top,
+                )
+                keep = ~behind
+                rows0, rows1 = rows0[keep], rows1[keep]
+                first, last = first[keep], last[keep]
             coverage[top:bottom, left:right] = _fill_tile(
-                rows0, rows1, left, top, right, bottom
+                rows0, rows1, left, top, right, bottom, carry
             )
     return coverage
 
