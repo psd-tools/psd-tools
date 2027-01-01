@@ -101,6 +101,14 @@ def get_pil_depth(pil_mode: str) -> int:
     }.get(pil_mode, 8)
 
 
+def convert_layer_mode(image: Image.Image, mode: str) -> Image.Image:
+    """Convert layer pixels to the document mode."""
+    # Pillow's LAB transform only targets RGB modes.
+    if image.mode == "LAB" and mode in ("L", "LA", "CMYK"):
+        image = image.convert("RGB")
+    return image.convert(mode)
+
+
 def has_alpha_band(image: Image.Image) -> bool:
     """Whether a PIL image has an alpha band. The ``"A"`` of ``"LAB"`` is a*."""
     return image.mode != "LAB" and "A" in image.getbands()
