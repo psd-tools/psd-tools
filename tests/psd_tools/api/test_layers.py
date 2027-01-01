@@ -999,6 +999,19 @@ def test_layer_sheet_color(pixel_layer: PixelLayer) -> None:
     assert pixel_layer.sheet_color == SheetColorType.NO_COLOR
 
 
+@pytest.mark.parametrize("direction", ["move_up", "move_down"])
+def test_zero_offset_preserves_preview(direction: str) -> None:
+    psd = PSDImage.open(full_name("adjustments/adjustment_clipping.psd"))
+    layer = psd[0]
+    revision = psd.revision
+    assert not psd.is_updated()
+
+    assert getattr(layer, direction)(0) is layer
+    assert psd[0] is layer
+    assert not psd.is_updated()
+    assert psd.revision == revision
+
+
 def test_layer_move_up(
     group: Group,
     pixel_layer: PixelLayer,
