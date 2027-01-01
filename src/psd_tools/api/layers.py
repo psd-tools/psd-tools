@@ -1988,9 +1988,8 @@ class Layer(LayerProtocol):
             raise IndexError("Cannot move layer beyond the bottom of the group")
         elif newindex >= len(self.parent):
             raise IndexError("Cannot move layer beyond the top of the group")
-        parent = self.parent
-        parent.remove(self)
-        parent.insert(newindex, self)
+        if offset:
+            self.parent.insert(newindex, self)
         return self
 
     def move_down(self, offset: int = 1) -> Self:
