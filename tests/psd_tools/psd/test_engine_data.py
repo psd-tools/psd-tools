@@ -8,6 +8,7 @@ from psd_tools.psd.engine_data import (
     EngineData2,
     EngineToken,
     Float,
+    Integer,
     String,
     Tokenizer,
 )
@@ -183,6 +184,19 @@ def test_string_ending_in_escape_does_not_merge_with_the_next() -> None:
     data["A"] = String("x\\")
     data["B"] = String("y")
     assert EngineData.frombytes(data.tobytes()) == data
+
+
+def test_engine_data_string_keys() -> None:
+    data = EngineData.frombytes(b"<< /A 1 /B 2 /C 3 >>")
+    del data["A"]
+    assert data.pop("B") == 2
+    assert data.pop("B", None) is None
+    assert data.setdefault("C", Integer(4)) == 3
+    data.setdefault("D", Integer(5))
+    data.update({"C": Integer(6), "E": Integer(7)})
+    assert EngineData.frombytes(data.tobytes()) == EngineData.frombytes(
+        b"<< /C 6 /D 5 /E 7 >>"
+    )
 
 
 def test_engine_data_property_without_a_value_raises_value_error() -> None:

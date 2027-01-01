@@ -130,3 +130,10 @@ def test_unit_rejects_a_bad_code_at_construction(cls: type[Any], unit: Any) -> N
     """Construction complains, rather than ``write()`` with ``AttributeError``."""
     with pytest.raises(ValueError, match="is not a valid Unit or Enum"):
         cls(unit=unit)
+
+
+def test_descriptor_update_converts_keys() -> None:
+    value = Descriptor()
+    value.update({"enab": Bool(True)})
+    assert value[b"enab"].value is True
+    assert Descriptor.frombytes(value.tobytes()) == value

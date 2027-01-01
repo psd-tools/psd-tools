@@ -669,7 +669,8 @@ class DictElement(BaseElement):
 
     def update(self, *args: Any) -> None:
         """Update from a mapping or an iterable of pairs."""
-        return self._items.update(*args)
+        for key, value in OrderedDict(*args).items():
+            self[key] = value
 
     def values(self) -> Any:
         """Return the view of the values."""
