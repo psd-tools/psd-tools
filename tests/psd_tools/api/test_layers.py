@@ -654,6 +654,24 @@ def test_frompil_reads_no_alpha_from_the_a_band_of_lab(
         assert mask is not None and mask.getextrema() == (alpha, alpha)
 
 
+@pytest.mark.parametrize("mode", ["L", "LA", "CMYK"])
+@pytest.mark.parametrize("copy", [False, True])
+def test_lab_pixels_in_grayscale_and_cmyk_layers(mode: str, copy: bool) -> None:
+    image = Image.new("LAB", (2, 2), (150, 160, 90))
+    dest = PSDImage.new(mode, image.size)
+    if copy:
+        source = PSDImage.new("LAB", image.size).create_pixel_layer(image)
+        layer = source.copy_to(dest)
+    else:
+        layer = dest.create_pixel_layer(image)
+
+    expected = image.convert("RGB").convert("CMYK" if mode == "CMYK" else "LA")
+    actual = layer.topil()
+    assert actual is not None and actual.mode == expected.mode
+    assert actual.tobytes() == expected.tobytes()
+    assert not layer.has_mask()
+
+
 def test_a_lab_image_gives_its_lightness_as_a_mask() -> None:
     image = Image.new("LAB", (2, 2), (150, 160, 90))
     layer = PSDImage.new("RGB", (2, 2)).create_pixel_layer(image)

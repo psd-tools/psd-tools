@@ -1222,7 +1222,7 @@ class Layer(LayerProtocol):
                 image = self.topil()
                 if not isinstance(image, Image.Image):
                     raise ValueError("Failed to render the image for mode conversion.")
-                color = image.convert(mode)
+                color = pil_io.convert_layer_mode(image, mode)
             else:
                 color = Image.new(mode, (0, 0))
             if color.mode == "CMYK":
@@ -3337,7 +3337,7 @@ class PixelLayer(Layer):
         # Convert 1-bit images to 8-bit grayscale
         if image.mode == "1":
             image = image.convert("L")
-        image = image.convert(parent._psd.pil_mode)
+        image = pil_io.convert_layer_mode(image, parent._psd.pil_mode)
         if image.mode == "CMYK":
             image = ImageChops.invert(image)
 
