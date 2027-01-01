@@ -245,26 +245,9 @@ class Dict(DictElement):
             return 0
         return write_bytes(fp, b"\n")
 
-    def __getitem__(self, key: str | Property) -> Any:
-        key = key if isinstance(key, Property) else Property(key)
-        return super().__getitem__(key)
-
-    def __setitem__(self, key: str | Property, value: Any) -> None:
-        key = key if isinstance(key, Property) else Property(key)
-        super().__setitem__(key, value)
-
-    def __detitem__(self, key: str | Property) -> None:
-        key = key if isinstance(key, Property) else Property(key)
-        super().__delitem__(key)
-
-    def __contains__(self, key: str | Property) -> bool:  # type: ignore[override]
-        key = key if isinstance(key, Property) else Property(key)
-        return self._items.__contains__(key)
-
-    def get(self, key: str | Property, *args: Any) -> Any:
-        """Return the value of a key given as a string or a `Property`."""
-        key = key if isinstance(key, Property) else Property(key)
-        return super().get(key, *args)
+    @classmethod
+    def _key_converter(cls, key: str | Property) -> Property:
+        return key if isinstance(key, Property) else Property(key)
 
 
 class EngineData(Dict):
