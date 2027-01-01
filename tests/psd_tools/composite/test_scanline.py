@@ -348,6 +348,122 @@ def test_crossings_are_looked_for_in_batches(monkeypatch: pytest.MonkeyPatch) ->
     assert max(pairs) <= scanline._BAND_PIECES
 
 
+def test_segments_left_of_a_tile_are_not_split_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Segments wholly left of a tile carry their winding without re-splitting (#1436)."""
+    left_shapes = [_rectangle(-5.0, 0.1, -4.0, 0.9) for _ in range(40)]
+    spanning = [_rectangle(-2.0, 0.0, 20.0, 1.0)]
+    interior = [[(1.0, 0.1), (18.0, 0.9), (18.0, 0.1), (1.0, 0.9)]]
+    polylines = left_shapes + spanning + interior
+    expected = scanline.fill_coverage(polylines, 24, 1)
+
+    split_lengths: list[int] = []
+    orig_split = scanline._split
+
+    def spy_split(
+        p0: np.ndarray, p1: np.ndarray, axis: int, lo: float, hi: float
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        if axis == 0:
+            split_lengths.append(len(p0))
+        return orig_split(p0, p1, axis, lo, hi)
+
+    monkeypatch.setattr(scanline, "_BAND_PIECES", 8)
+    monkeypatch.setattr(scanline, "_split", spy_split)
+    actual = scanline.fill_coverage(polylines, 24, 1)
+
+    assert actual == pytest.approx(expected, abs=1e-6)
+    assert len(split_lengths) > 1
+    assert max(split_lengths) <= 10
+
+
+def test_empty_tile_keeps_carried_winding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tile with no segments of its own still receives the carried winding (#1436)."""
+    shape = [_rectangle(-5.0, 0.0, 12.0, 1.0)]
+    expected = scanline.fill_coverage(shape, 16, 1)
+
+    monkeypatch.setattr(scanline, "_BAND_PIECES", 2)
+    actual = scanline.fill_coverage(shape, 16, 1)
+
+    assert actual == pytest.approx(expected, abs=1e-6)
+    assert actual[0, :12] == pytest.approx(1.0, abs=1e-6)
+    assert actual[0, 12:] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_oversized_single_slab_is_subdivided(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A single slab with more than _BAND_PIECES active pieces uses _read_slab (#1436)."""
+    stripes = [_rectangle(i / 40.0, 0.0, (i + 0.5) / 40.0, 1.0) for i in range(40)]
+    # Add a shape extending off the left edge so odd_s == 1 is exercised too.
+    left_cover = [_rectangle(-1.0, 0.0, 0.25, 1.0)]
+    orig_read_slab = scanline._read_slab
+    called: list[int] = []
+
+    def spy_read_slab(
+        s: int,
+        first: np.ndarray,
+        last: np.ndarray,
+        x0: np.ndarray,
+        y0: np.ndarray,
+        x1: np.ndarray,
+        y1: np.ndarray,
+        y_at: float,
+        odd_s: int,
+        budget: int,
+    ) -> tuple[float, float]:
+        called.append(budget)
+        return orig_read_slab(s, first, last, x0, y0, x1, y1, y_at, odd_s, budget)
+
+    for name, shapes in (("even", stripes), ("odd", stripes + left_cover)):
+        with monkeypatch.context() as mp:
+            expected = scanline.fill_coverage(shapes, 1, 1)
+            called.clear()
+            mp.setattr(scanline, "_BAND_PIECES", 16)
+            mp.setattr(scanline, "_read_slab", spy_read_slab)
+            actual = scanline.fill_coverage(shapes, 1, 1)
+
+        assert actual == pytest.approx(expected, abs=1e-6), name
+        assert called == [16], name
+
+
+@pytest.mark.parametrize("budget", [1, 2, 5, 100])
+@pytest.mark.parametrize("odd_s", [0, 1])
+def test_read_slab_handles_duplicates_and_adjacent_floats(
+    budget: int, odd_s: int
+) -> None:
+    """_read_slab matches exact alternating sum across degenerate x distributions."""
+    base = 0.5
+    xs_vals = np.array(
+        [
+            0.0,
+            0.0,
+            0.25,
+            base,
+            base,
+            base,
+            np.nextafter(base, 1.0),
+            np.nextafter(base, 1.0),
+            1.0,
+        ]
+    )
+    n = len(xs_vals)
+    x0 = xs_vals.copy()
+    x1 = xs_vals.copy()
+    y0 = np.zeros(n)
+    y1 = np.ones(n)
+    first = np.zeros(n, dtype=np.int64)
+    last = np.ones(n, dtype=np.int64)
+
+    w_delta, s_delta = scanline._read_slab(
+        0, first, last, x0, y0, x1, y1, 0.5, odd_s, budget
+    )
+    expected_w = float(np.sum(1.0 - xs_vals))
+    signed = 1.0 - np.sort(xs_vals)
+    signed[1::2] *= -1.0
+    expected_s = float(signed.sum()) * (1 - 2 * odd_s)
+    assert w_delta == pytest.approx(expected_w, abs=1e-12)
+    assert s_delta == pytest.approx(expected_s, abs=1e-12)
+
+
 def test_only_a_pixel_that_needs_it_is_read_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
